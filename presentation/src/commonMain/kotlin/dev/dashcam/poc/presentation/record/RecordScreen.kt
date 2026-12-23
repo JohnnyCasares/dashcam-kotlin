@@ -61,6 +61,7 @@ private val SmallestButtonText = 12.dp
 fun RecordScreen(
     viewModel: RecordViewModel,
     platformViews: PlatformViews,
+    question: @Composable () -> Unit,
     onOpenGallery: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -79,7 +80,7 @@ fun RecordScreen(
         is RecordUiState.NeedsPermission -> 
             PermissionContent(current.permanent, viewModel, onOpenGallery, onOpenSettings)
         is RecordUiState.Camera -> 
-            CameraContent(current, viewModel, platformViews, onOpenGallery, onOpenSettings)
+            CameraContent(current, viewModel, platformViews, question, onOpenGallery, onOpenSettings)
     }
 }
 
@@ -117,6 +118,7 @@ private fun CameraContent(
     state: RecordUiState.Camera,
     viewModel: RecordViewModel,
     platformViews: PlatformViews,
+    question: @Composable () -> Unit,
     onOpenGallery: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -150,6 +152,8 @@ private fun CameraContent(
                     MessageBar(Strings.notice(notice), viewModel::dismissNotice)
                 } else if (state.lensLocked) {
                     MessageBar(Strings.LENS_LOCKED, viewModel::dismissLensLocked)
+                } else if (!phase.isBusy) {
+                    question()
                 }
             },
             zoomControl = { isVertical ->

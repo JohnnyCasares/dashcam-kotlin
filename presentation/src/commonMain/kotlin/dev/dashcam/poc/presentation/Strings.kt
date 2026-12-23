@@ -5,6 +5,8 @@ import dev.dashcam.poc.domain.CameraProblem
 import dev.dashcam.poc.domain.ClipLength
 import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.Notice
+import dev.dashcam.poc.domain.RetentionPeriod
+import dev.dashcam.poc.domain.RetentionUnit
 import dev.dashcam.poc.domain.StopReason
 import dev.dashcam.poc.domain.VideoQuality
 
@@ -52,6 +54,8 @@ object Strings {
     const val KEEP = "Keep"
     const val KEPT = "Kept"
     const val KEEP_FAILED = "Couldn't change this. Try again."
+    const val RELEASE = "Stop keeping"
+    const val RELEASE_TITLE = "Stop keeping this clip?"
     const val RECORDING_NOW = "Recording now"
 
     const val SETTINGS = "Settings"
@@ -66,6 +70,12 @@ object Strings {
     const val USE_REAR_ONLY = "Use rear camera only"
     const val CLIP_LENGTH = "Clip length"
     const val CLIP_LENGTH_TEXT = "Long recordings are saved as several files, without gaps."
+    const val DELETE_OLD = "Delete old videos"
+    const val DELETE_OLD_TEXT = "Checked when you open the app and while recording. Kept videos are never deleted."
+    const val NEVER = "Never"
+    const val DELETE_AFTER = "Older than"
+    const val SAVE = "Save"
+    const val NOT_NOW = "Not now"
     const val NOTIFICATION_SECTION = "Recording notification"
     const val NOTIFICATION_TEXT = "Turn on to see and stop a recording from other apps"
     const val TURN_ON = "Turn on"
@@ -104,6 +114,34 @@ object Strings {
 
     fun clipLengthName(length: ClipLength) =
         length.duration?.let { "${it.inWholeMinutes} min" } ?: "Do not split"
+
+    fun unitName(unit: RetentionUnit) = when (unit) {
+        RetentionUnit.Days -> "Days"
+        RetentionUnit.Weeks -> "Weeks"
+        RetentionUnit.Months -> "Months"
+        RetentionUnit.Years -> "Years"
+    }
+
+    private fun period(period: RetentionPeriod): String {
+        val unit = unitName(period.unit).lowercase()
+        return if (period.count == 1) "1 ${unit.dropLast(1)}" else "${period.count} $unit"
+    }
+
+    private fun videoCount(count: Int) = if (count == 1) "1 video" else "$count videos"
+
+    fun deleteNow(count: Int) = "Delete ${videoCount(count)} now?"
+
+    fun deleteNowDetails(count: Int, period: RetentionPeriod, size: String): String {
+        val subject = if (count == 1) "It is" else "They are"
+        return "$subject older than ${period(period)} ($size). Kept videos stay."
+    }
+
+    fun askAboutAge(count: Int, period: RetentionPeriod) =
+        if (count == 1) "1 video is older than ${period(period)}. Delete it?"
+        else "$count videos are older than ${period(period)}. Delete them?"
+
+    fun releaseDetails(period: RetentionPeriod) =
+        "This clip is older than ${period(period)} and will be deleted soon."
 
     fun cameraModeName(mode: CameraMode) = when (mode) {
         CameraMode.RearOnly -> "Rear only"

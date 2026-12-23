@@ -2,15 +2,11 @@ package dev.dashcam.poc.presentation.gallery
 
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import dev.dashcam.poc.presentation.ConfirmDialog
 import dev.dashcam.poc.presentation.DashCamColors
 import dev.dashcam.poc.presentation.MessageBar
 import dev.dashcam.poc.presentation.Strings
@@ -34,6 +30,15 @@ internal fun BoxScope.GalleryMessages(state: GalleryUiState, viewModel: GalleryV
             background = DashCamColors.Warning,
             color = DashCamColors.Background,
             modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
+        )
+    }
+    state.releaseRequest?.let {
+        ConfirmDialog(
+            title = Strings.RELEASE_TITLE,
+            text = Strings.releaseDetails(it.period),
+            confirm = Strings.RELEASE,
+            onConfirm = viewModel::confirmRelease,
+            onCancel = viewModel::cancelRelease,
         )
     }
     state.deleteRequest?.let { DeleteDialog(it, viewModel::confirmDelete, viewModel::cancelDelete) }
@@ -64,30 +69,4 @@ private fun DeleteDialog(request: DeleteRequest, onConfirm: () -> Unit, onCancel
             onCancel = onCancel,
         )
     }
-}
-
-/** For decisions that cannot be undone. */
-@Composable
-internal fun ConfirmDialog(
-    title: String,
-    text: String,
-    confirm: String,
-    onConfirm: () -> Unit,
-    onCancel: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onCancel,
-        title = { Text(title) },
-        text = { Text(text) },
-        confirmButton = {
-            Button(
-                onClick = onConfirm,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = DashCamColors.Record,
-                    contentColor = DashCamColors.Text,
-                ),
-            ) { Text(confirm) }
-        },
-        dismissButton = { TextButton(onCancel) { Text(Strings.CANCEL) } },
-    )
 }

@@ -4,14 +4,18 @@ import dev.dashcam.poc.domain.AppPermission
 import dev.dashcam.poc.domain.CameraMode
 import dev.dashcam.poc.domain.ClipLength
 import dev.dashcam.poc.domain.DualLayout
+import dev.dashcam.poc.domain.ExpiredVideos
 import dev.dashcam.poc.domain.PermissionStatus.Denied
 import dev.dashcam.poc.domain.PermissionStatus.Granted
 import dev.dashcam.poc.domain.PermissionStatus.PermanentlyDenied
 import dev.dashcam.poc.domain.RecordingLimits
 import dev.dashcam.poc.domain.RecordingSession
+import dev.dashcam.poc.domain.RetentionPeriod
+import dev.dashcam.poc.domain.RetentionUnit
 import dev.dashcam.poc.domain.VideoQuality
 import dev.dashcam.poc.presentation.settings.CamerasUiState
 import dev.dashcam.poc.presentation.settings.QualitySupport
+import dev.dashcam.poc.presentation.settings.RetentionChoice
 import dev.dashcam.poc.presentation.settings.SettingsViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -26,12 +30,15 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.days
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsViewModelTest {
     private val repository = FakeRecordingRepository()
     private val settings = FakeSettingsRepository()
+    private val cleanupStore = FakeCleanupStore()
     private val capabilities = FakeCameraCapabilities()
     private val permissions = FakePermissionGateway(permissions())
     private val dispatcher = UnconfinedTestDispatcher()
@@ -43,10 +50,12 @@ class SettingsViewModelTest {
     fun tearDown() = Dispatchers.resetMain()
 
     private inner class Harness(private val test: TestScope) {
+        private val cleanup = videoCleanup(repository, settings, test.backgroundScope, cleanupStore)
         val session = RecordingSession(
             FakeVideoRecorder(),
             repository,
             FakeBackgroundCapture,
+            cleanup,
             settings.settings,
             test.backgroundScope,
         )
@@ -54,6 +63,7 @@ class SettingsViewModelTest {
             AppDependencies(
                 session,
                 repository,
+                cleanup,
                 settings,
                 capabilities,
                 permissions,
@@ -119,6 +129,95 @@ class SettingsViewModelTest {
             listOf("1 min", "3 min", "5 min", "10 min", "Do not split"),
             ClipLength.entries.map(Strings::clipLengthName),
         )
+    }
+
+    // Old videos
+
+    private val twoDays = RetentionPeriod(2, RetentionUnit.Days)
+    private val oldClip = recording("old", (TestTime - 3.days).toEpochMilliseconds(), sizeBytes = 5)
+
+    private fun Harness.choose(unit: RetentionUnit?, count: String) =
+        viewModel.chooseRetention(RetentionChoice(unit, count))
+
+    @Test
+    fun choosingAPeriodStoresNothingUntilItIsSaved() = settingsTest {
+        assertEquals(RetentionChoice(null, ""), state.retention.choice)
+        assertFalse(state.retention.canSave)
+        choose(RetentionUnit.Days, "")
+        assertFalse(state.retention.canSave)
+        choose(RetentionUnit.Days, "0")
+        assertFalse(state.retention.canSave)
+        viewModel.saveRetention()
+        choose(RetentionUnit.Days, "2")
+        assertTrue(state.retention.canSave)
+        assertNull(settings.settings.value.deleteAfter)
+
+        viewModel.saveRetention()
+        assertEquals(twoDays, settings.settings.value.deleteAfter)
+        assertEquals(RetentionChoice(RetentionUnit.Days, "2"), state.retention.choice)
+        assertFalse(state.retention.canSave)
+        assertEquals(TestTime, cleanupStore.lastAgeCheck)
+    }
+
+    @Test
+    fun nothingIsSavedOrDeletedBeforeTheAnswer() = settingsTest {
+        repository.stored = listOf(oldClip)
+        choose(RetentionUnit.Days, "2")
+        viewModel.saveRetention()
+        assertEquals(ExpiredVideos(twoDays, listOf("old"), sizeBytes = 5), state.retention.question)
+        assertNull(settings.settings.value.deleteAfter)
+        assertEquals(emptyList(), repository.deleted)
+
+        viewModel.discardRetention()
+        viewModel.confirmRetention()
+        assertNull(state.retention.question)
+        assertEquals(RetentionChoice(null, ""), state.retention.choice)
+        assertNull(settings.settings.value.deleteAfter)
+        assertEquals(emptyList(), repository.deleted)
+    }
+
+    @Test
+    fun agreeingSavesAndDeletes() = settingsTest {
+        repository.stored = listOf(oldClip, oldClip.copy(id = "stuck"))
+        repository.undeletable += "stuck"
+        choose(RetentionUnit.Days, "2")
+        viewModel.saveRetention()
+        viewModel.confirmRetention()
+        assertEquals(twoDays, settings.settings.value.deleteAfter)
+        assertEquals(listOf("old"), repository.deleted)
+        assertEquals(1, state.retention.failedDeletions)
+        assertNull(state.retention.question)
+    }
+
+    @Test
+    fun neverIsSavedWithoutAQuestion() = settingsTest {
+        settings.settings.value = settings.settings.value.copy(deleteAfter = twoDays)
+        repository.stored = listOf(oldClip)
+        assertEquals(RetentionChoice(RetentionUnit.Days, "2"), state.retention.choice)
+        choose(null, "2")
+        viewModel.saveRetention()
+        assertNull(settings.settings.value.deleteAfter)
+        assertEquals(emptyList(), repository.deleted)
+    }
+
+    @Test
+    fun aPeriodIsNotSavedWhileTheVideosAreUnknown() = settingsTest {
+        repository.refreshError = IllegalStateException("no storage")
+        choose(RetentionUnit.Days, "2")
+        viewModel.saveRetention()
+        assertTrue(state.retention.storageUnavailable)
+        assertNull(settings.settings.value.deleteAfter)
+    }
+
+    @Test
+    fun retentionTexts() {
+        val twoWeeks = RetentionPeriod(2, RetentionUnit.Weeks)
+        val month = RetentionPeriod(1, RetentionUnit.Months)
+        assertEquals("Delete 12 videos now?", Strings.deleteNow(12))
+        assertEquals("They are older than 2 weeks (3.4 GB). Kept videos stay.", Strings.deleteNowDetails(12, twoWeeks, "3.4 GB"))
+        assertEquals("It is older than 1 month (5 MB). Kept videos stay.", Strings.deleteNowDetails(1, month, "5 MB"))
+        assertEquals("12 videos are older than 2 weeks. Delete them?", Strings.askAboutAge(12, twoWeeks))
+        assertEquals("1 video is older than 1 month. Delete it?", Strings.askAboutAge(1, month))
     }
 
     @Test

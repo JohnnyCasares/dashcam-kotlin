@@ -23,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +37,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dashcam.poc.domain.CameraMode
 import dev.dashcam.poc.domain.DualLayout
+import dev.dashcam.poc.presentation.ConfirmDialog
 import dev.dashcam.poc.presentation.DashCamColors
 import dev.dashcam.poc.presentation.PanelShape
 import dev.dashcam.poc.presentation.PlatformViews
@@ -57,7 +59,19 @@ fun SettingsScreen(
         viewModel.refresh()
         onPauseOrDispose {}
     }
+    DisposableEffect(viewModel) {
+        onDispose { viewModel.discardRetention() }
+    }
     platformViews.BackHandler(enabled = true, onBack)
+    state.retention.question?.let { question ->
+        ConfirmDialog(
+            title = Strings.deleteNow(question.ids.size),
+            text = Strings.deleteNowDetails(question.ids.size, question.period, formatSize(question.sizeBytes)),
+            confirm = Strings.DELETE,
+            onConfirm = viewModel::confirmRetention,
+            onCancel = viewModel::discardRetention,
+        )
+    }
 
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         TopBar(title = Strings.SETTINGS, onBack = onBack)

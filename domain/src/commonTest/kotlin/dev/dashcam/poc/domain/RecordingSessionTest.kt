@@ -8,17 +8,22 @@ import dev.dashcam.poc.domain.RecorderEvent.Finished
 import dev.dashcam.poc.domain.RecorderEvent.Progress
 import dev.dashcam.poc.domain.RecorderEvent.Started
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.TimeZone
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class RecordingSessionTest {
@@ -30,8 +35,24 @@ class RecordingSessionTest {
     private val zoomRange = ZoomCapabilities(min = 1f, max = 10f, hasWideLens = true)
     private val limits = RecordingLimits(minFreeToStart = 500, minFreeToContinue = 200)
 
+    private val cleanupStore = FakeCleanupStore()
+    private val now = Instant.parse("2026-12-23T12:00:00Z")
+
+    private fun cleanup(scope: CoroutineScope) = VideoCleanup(
+        repository,
+        FakeSettingsRepository(settings),
+        cleanupStore,
+        scope,
+        object : Clock {
+            override fun now() = now
+        },
+        { TimeZone.UTC },
+    )
+
     private inner class Harness(private val test: TestScope) {
-        val session = RecordingSession(recorder, repository, background, settings, test.backgroundScope, limits)
+        val session = RecordingSession(
+            recorder, repository, background, cleanup(test.backgroundScope), settings, test.backgroundScope, limits,
+        )
         val phase get() = session.state.value.phase
         val notice get() = session.state.value.notice
         val zoom get() = session.state.value.zoom?.current
@@ -1000,7 +1021,9 @@ class RecordingSessionTest {
                 val repository = FakeRecordingRepository()
                 val background = FakeBackgroundCapture()
                 runTest {
-                    val session = RecordingSession(recorder, repository, background, settings, backgroundScope, limits)
+                    val session = RecordingSession(
+                        recorder, repository, background, cleanup(backgroundScope), settings, backgroundScope, limits,
+                    )
                     session.setCameraWanted(true)
                     recorder.emit(CameraReady(zoomRange))
                     runCurrent()
@@ -1305,6 +1328,33 @@ class RecordingSessionTest {
         assertEquals(TRIP, session.state.value.currentTripId)
         emit(Finished(DRAFT, FinishCause.Requested))
         assertNull(session.state.value.currentTripId)
+    }
+
+    @Test
+    fun oldVideosAreDeletedAfterAFinishedClip() = sessionTest {
+        settings.value = settings.value.copy(deleteAfter = RetentionPeriod(1, RetentionUnit.Weeks))
+        cleanupStore.lastAgeCheck = now
+        repository.recordings.value = listOf(recording("old", (now - 8.days).toEpochMilliseconds()))
+        toRecording()
+        progress(1_000)
+        assertEquals(emptyList(), repository.deleted)
+        switchTo(second, from = RecordingDraft(DRAFT, TRIP))
+        assertEquals(listOf("old"), repository.deleted)
+        assertEquals(recording(1_000), phase)
+    }
+
+    @Test
+    fun aSlowCleanUpDoesNotDelayTheEnd() = sessionTest {
+        settings.value = settings.value.copy(deleteAfter = RetentionPeriod(1, RetentionUnit.Weeks))
+        cleanupStore.lastAgeCheck = now
+        repository.recordings.value = listOf(recording("old", (now - 8.days).toEpochMilliseconds()))
+        repository.deleteGate = CompletableDeferred()
+        toRecording()
+        switchTo(second, from = RecordingDraft(DRAFT, TRIP))
+        stop()
+        emit(Finished(DRAFT, FinishCause.Requested))
+        assertEquals(Notice.Saved(StopReason.User), notice)
+        assertEquals(Phase.Ready, phase)
     }
 
     @Test

@@ -10,6 +10,9 @@ import androidx.activity.enableEdgeToEdge
 import dev.dashcam.poc.data.SplitOverrides
 import dev.dashcam.poc.domain.RecordingLimits
 import dev.dashcam.poc.presentation.DashCamApp
+import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 class MainActivity : ComponentActivity() {
@@ -23,7 +26,7 @@ class MainActivity : ComponentActivity() {
         if (BuildConfig.DEBUG && intent.getBooleanExtra(EXTRA_SYSTEM_ROTATION, false)) {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
-        container = (application as DashCamApplication).container(recordingLimits(), splitOverrides())
+        container = (application as DashCamApplication).container(recordingLimits(), splitOverrides(), cleanupClock())
         container.permissions.attach(this)
         setContent { DashCamApp(container.dependencies, container.platformViews) }
     }
@@ -61,10 +64,20 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    /** Only clean-up sees the shifted time; new videos are still named after the real one. */
+    private fun cleanupClock(): Clock {
+        val offset = if (BuildConfig.DEBUG) intent.getLongExtra(EXTRA_CLOCK_OFFSET, 0).milliseconds else Duration.ZERO
+        if (offset == Duration.ZERO) return Clock.System
+        return object : Clock {
+            override fun now() = Clock.System.now() + offset
+        }
+    }
+
     private companion object {
         const val EXTRA_MIN_FREE_START = "min_free_start"
         const val EXTRA_MIN_FREE_CONTINUE = "min_free_continue"
         const val EXTRA_CLIP_SECONDS = "clip_seconds"
+        const val EXTRA_CLOCK_OFFSET = "clock_offset_ms"
         const val EXTRA_FAIL_SWITCH = "fail_switch"
 
         /** Lets adb rotate the screen; fullSensor follows only the physical sensor. */

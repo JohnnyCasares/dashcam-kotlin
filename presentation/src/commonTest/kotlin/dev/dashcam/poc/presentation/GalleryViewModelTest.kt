@@ -1,12 +1,16 @@
 package dev.dashcam.poc.presentation
 
+import dev.dashcam.poc.domain.AppSettings
 import dev.dashcam.poc.domain.Notice
+import dev.dashcam.poc.domain.RetentionPeriod
+import dev.dashcam.poc.domain.RetentionUnit
 import dev.dashcam.poc.domain.SessionState
 import dev.dashcam.poc.domain.StopReason
 import dev.dashcam.poc.domain.Trip
 import dev.dashcam.poc.domain.tripsOf
 import dev.dashcam.poc.presentation.gallery.DeleteRequest
 import dev.dashcam.poc.presentation.gallery.GalleryViewModel
+import dev.dashcam.poc.presentation.gallery.ReleaseRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +31,7 @@ import kotlin.test.assertTrue
 class GalleryViewModelTest {
     private val first = recording("first", createdAtEpochMs = 1, durationMs = 10, sizeBytes = 100)
     private val second = recording("second", createdAtEpochMs = 2, durationMs = null, sizeBytes = 200)
+    private val settings = FakeSettingsRepository()
     private val session = MutableStateFlow(SessionState())
     private val repository = FakeRecordingRepository().apply { stored = listOf(second, first) }
 
@@ -37,7 +42,7 @@ class GalleryViewModelTest {
     fun tearDown() = Dispatchers.resetMain()
 
     private fun galleryTest(block: suspend TestScope.(GalleryViewModel) -> Unit) = runTest {
-        block(GalleryViewModel(repository, session))
+        block(GalleryViewModel(repository, videoCleanup(repository, settings, backgroundScope), session))
     }
 
     private fun GalleryViewModel.clips() = uiState.value.trips?.flatMap { it.clips }
@@ -124,6 +129,26 @@ class GalleryViewModelTest {
         assertTrue(viewModel.uiState.value.keepFailed)
         viewModel.dismissKeepError()
         assertFalse(viewModel.uiState.value.keepFailed)
+    }
+
+    @Test
+    fun releasingAnOldClipAsksFirst() = galleryTest { viewModel ->
+        val week = RetentionPeriod(1, RetentionUnit.Weeks)
+        settings.settings.value = AppSettings(deleteAfter = week)
+        val old = first.copy(isKept = true)
+        repository.stored = listOf(old)
+        viewModel.refresh()
+        viewModel.setKept(old, false)
+        assertEquals(ReleaseRequest(old, week), viewModel.uiState.value.releaseRequest)
+        viewModel.cancelRelease()
+        viewModel.confirmRelease()
+        assertEquals(true, viewModel.uiState.value.clip("first")?.isKept)
+
+        viewModel.setKept(old, false)
+        viewModel.confirmRelease()
+        assertEquals(false, viewModel.uiState.value.clip("first")?.isKept)
+        assertNull(viewModel.uiState.value.releaseRequest)
+        assertEquals("This clip is older than 1 week and will be deleted soon.", Strings.releaseDetails(week))
     }
 
     @Test

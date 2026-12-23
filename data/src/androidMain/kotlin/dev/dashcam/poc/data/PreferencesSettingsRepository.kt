@@ -5,6 +5,8 @@ import dev.dashcam.poc.domain.AppSettings
 import dev.dashcam.poc.domain.CameraMode
 import dev.dashcam.poc.domain.ClipLength
 import dev.dashcam.poc.domain.DualLayout
+import dev.dashcam.poc.domain.RetentionPeriod
+import dev.dashcam.poc.domain.RetentionUnit
 import dev.dashcam.poc.domain.SettingsRepository
 import dev.dashcam.poc.domain.VideoQuality
 import dev.dashcam.poc.domain.Zoom
@@ -47,6 +49,11 @@ class PreferencesSettingsRepository(private val preferences: SharedPreferences) 
         _settings.value = _settings.value.copy(clipLength = length)
     }
 
+    override suspend fun setDeleteAfter(period: RetentionPeriod?) {
+        preferences.edit().putString(DELETE_AFTER, period?.let { "${it.count}${it.unit.key}" } ?: NEVER).apply()
+        _settings.value = _settings.value.copy(deleteAfter = period)
+    }
+
     private fun read(): AppSettings {
         val defaults = AppSettings()
         val storedKey = preferences.getString(VIDEO_QUALITY, null)
@@ -59,7 +66,15 @@ class PreferencesSettingsRepository(private val preferences: SharedPreferences) 
             cameraMode = CameraMode.entries.find { it.key == storedMode } ?: defaults.cameraMode,
             dualLayout = DualLayout.entries.find { it.key == storedLayout } ?: defaults.dualLayout,
             clipLength = ClipLength.entries.find { it.key == storedClipLength } ?: defaults.clipLength,
+            deleteAfter = preferences.getString(DELETE_AFTER, null)?.let(::parsePeriod),
         )
+    }
+
+    /** Anything that is not exactly a period means never. */
+    private fun parsePeriod(stored: String): RetentionPeriod? {
+        val (count, key) = PERIOD.matchEntire(stored)?.destructured ?: return null
+        val unit = RetentionUnit.entries.find { it.key == key.single() } ?: return null
+        return RetentionPeriod(count.toInt(), unit)
     }
 
     private fun parseZoom(stored: String): Zoom? =
@@ -75,6 +90,9 @@ class PreferencesSettingsRepository(private val preferences: SharedPreferences) 
         const val CAMERA_MODE = "camera_mode"
         const val DUAL_LAYOUT = "dual_layout"
         const val CLIP_LENGTH = "clip_length"
+        const val DELETE_AFTER = "delete_after"
+        const val NEVER = "never"
+        val PERIOD = Regex("([1-9][0-9]?)([a-z])")
         const val WIDE_LENS = "wide"
     }
 }

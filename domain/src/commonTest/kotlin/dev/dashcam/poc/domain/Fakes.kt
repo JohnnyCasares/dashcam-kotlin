@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlin.time.Duration
+import kotlin.time.Instant
 
 class FakeVideoRecorder(private val calls: MutableList<String> = mutableListOf()) : VideoRecorder {
     private val channel = Channel<RecorderEvent>(Channel.UNLIMITED)
@@ -67,6 +68,10 @@ class FakeRecordingRepository(private val calls: MutableList<String> = mutableLi
     var freeGate: CompletableDeferred<Unit>? = null
     var draftGate: CompletableDeferred<Unit>? = null
     var commitGate: CompletableDeferred<Unit>? = null
+    var deleteGate: CompletableDeferred<Unit>? = null
+
+    val deleted = mutableListOf<String>()
+    val undeletable = mutableSetOf<String>()
 
     var draftCount = 0
     var freeCheckCount = 0
@@ -108,9 +113,42 @@ class FakeRecordingRepository(private val calls: MutableList<String> = mutableLi
         return 0
     }
     override suspend fun delete(id: String) = true
-    override suspend fun deleteUnlessKept(id: String) = true
+    /** As the real one: false for a kept or missing video. */
+    override suspend fun deleteUnlessKept(id: String): Boolean {
+        val clip = recordings.value?.find { it.id == id }
+        if (clip == null || clip.isKept || id in undeletable) return false
+        deleted += id
+        recordings.value = recordings.value?.filter { it.id != id }
+        deleteGate?.await()
+        return true
+    }
     override suspend fun setKept(id: String, kept: Boolean) = true
     override suspend fun thumbnail(id: String): ByteArray? = null
+}
+
+class FakeCleanupStore : CleanupStore {
+    var lastAgeCheck: Instant? = null
+
+    override suspend fun lastAgeCheck() = lastAgeCheck
+
+    override suspend fun setLastAgeCheck(time: Instant) {
+        lastAgeCheck = time
+    }
+}
+
+/** Only what clean-up changes. */
+class FakeSettingsRepository(
+    override val settings: MutableStateFlow<AppSettings> = MutableStateFlow(AppSettings()),
+) : SettingsRepository {
+    override suspend fun setDeleteAfter(period: RetentionPeriod?) {
+        settings.value = settings.value.copy(deleteAfter = period)
+    }
+
+    override suspend fun setVideoQuality(quality: VideoQuality) = error("not expected")
+    override suspend fun setZoom(zoom: Zoom) = error("not expected")
+    override suspend fun setCameraMode(mode: CameraMode) = error("not expected")
+    override suspend fun setDualLayout(layout: DualLayout) = error("not expected")
+    override suspend fun setClipLength(length: ClipLength) = error("not expected")
 }
 
 class FakeBackgroundCapture(private val calls: MutableList<String> = mutableListOf()) : BackgroundCapture {

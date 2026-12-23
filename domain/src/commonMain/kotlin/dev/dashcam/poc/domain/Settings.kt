@@ -45,6 +45,8 @@ data class AppSettings(
     /** Kept while only the rear camera is used. */
     val dualLayout: DualLayout = DualLayout.Inset,
     val clipLength: ClipLength = ClipLength.ThreeMinutes,
+    /** Null: old videos are never deleted. */
+    val deleteAfter: RetentionPeriod? = null,
 )
 
 interface SettingsRepository {
@@ -60,6 +62,8 @@ interface SettingsRepository {
     suspend fun setDualLayout(layout: DualLayout)
 
     suspend fun setClipLength(length: ClipLength)
+
+    suspend fun setDeleteAfter(period: RetentionPeriod?)
 }
 
 interface CameraCapabilities {

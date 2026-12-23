@@ -5,8 +5,11 @@ import androidx.lifecycle.viewModelScope
 import dev.dashcam.poc.domain.Notice
 import dev.dashcam.poc.domain.Recording
 import dev.dashcam.poc.domain.RecordingRepository
+import dev.dashcam.poc.domain.RetentionPeriod
 import dev.dashcam.poc.domain.SessionState
 import dev.dashcam.poc.domain.Trip
+import dev.dashcam.poc.domain.VideoCleanup
+import dev.dashcam.poc.domain.VideoHolder
 import dev.dashcam.poc.domain.tripsOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +30,9 @@ sealed interface DeleteRequest {
     data class WholeTrip(val clips: List<Recording>, val keptCount: Int) : DeleteRequest
 }
 
+/** The user wants to release a kept clip that is older than [period], and so would soon be deleted. */
+data class ReleaseRequest(val clip: Recording, val period: RetentionPeriod)
+
 data class GalleryUiState(
     /** Null while loading. */
     val trips: List<Trip>? = null,
@@ -36,6 +42,7 @@ data class GalleryUiState(
     val deleteRequest: DeleteRequest? = null,
     val failedDeletions: Int = 0,
     val keepFailed: Boolean = false,
+    val releaseRequest: ReleaseRequest? = null,
     /** The last recording could not be added to the list yet; a refresh tries again. */
     val lastVideoMissing: Boolean = false,
 ) {
@@ -50,6 +57,7 @@ data class GalleryUiState(
 
 class GalleryViewModel(
     private val repository: RecordingRepository,
+    private val cleanup: VideoCleanup,
     session: StateFlow<SessionState>,
 ) : ViewModel() {
 
@@ -93,7 +101,29 @@ class GalleryViewModel(
 
     suspend fun thumbnail(recordingId: String): ByteArray? = repository.thumbnail(recordingId)
 
+    /** While a clip is in a playlist, it is not deleted automatically. */
+    fun setPlaylist(clipIds: List<String>) = cleanup.setInUse(VideoHolder.Player, clipIds.toSet())
+
     fun setKept(clip: Recording, kept: Boolean) {
+        val period = if (kept) null else cleanup.periodPassedBy(clip)
+        if (period != null) {
+            screenState.update { it.copy(releaseRequest = ReleaseRequest(clip, period)) }
+        } else {
+            changeKept(clip, kept)
+        }
+    }
+
+    fun confirmRelease() {
+        val clip = screenState.value.releaseRequest?.clip ?: return
+        cancelRelease()
+        changeKept(clip, kept = false)
+    }
+
+    fun cancelRelease() {
+        screenState.update { it.copy(releaseRequest = null) }
+    }
+
+    private fun changeKept(clip: Recording, kept: Boolean) {
         viewModelScope.launch {
             val changed = repository.setKept(clip.id, kept)
             screenState.update { it.copy(keepFailed = !changed) }

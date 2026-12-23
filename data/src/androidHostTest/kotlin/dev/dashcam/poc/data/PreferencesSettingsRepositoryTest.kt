@@ -5,11 +5,15 @@ import dev.dashcam.poc.domain.AppSettings
 import dev.dashcam.poc.domain.CameraMode
 import dev.dashcam.poc.domain.ClipLength
 import dev.dashcam.poc.domain.DualLayout
+import dev.dashcam.poc.domain.RetentionPeriod
+import dev.dashcam.poc.domain.RetentionUnit
 import dev.dashcam.poc.domain.VideoQuality
 import dev.dashcam.poc.domain.Zoom
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.time.Instant
 
 class PreferencesSettingsRepositoryTest {
     private val preferences = InMemoryPreferences()
@@ -86,6 +90,39 @@ class PreferencesSettingsRepositoryTest {
         assertEquals(listOf("1m", "3m", "5m", "10m", "off"), ClipLength.entries.map { it.key })
         preferences.edit().putString("clip_length", "2m").apply()
         assertEquals(AppSettings(), PreferencesSettingsRepository(preferences).settings.value)
+    }
+
+    @Test
+    fun retentionPeriodSurvivesARestart() = runTest {
+        for (unit in RetentionUnit.entries) for (count in listOf(1, 14, 99)) {
+            val period = RetentionPeriod(count, unit)
+            PreferencesSettingsRepository(preferences).setDeleteAfter(period)
+            assertEquals(AppSettings(deleteAfter = period), PreferencesSettingsRepository(preferences).settings.value)
+        }
+        PreferencesSettingsRepository(preferences).setDeleteAfter(null)
+        assertEquals(AppSettings(), PreferencesSettingsRepository(preferences).settings.value)
+        assertEquals(listOf('d', 'w', 'm', 'y'), RetentionUnit.entries.map { it.key })
+    }
+
+    @Test
+    fun anUnreadablePeriodMeansNever() {
+        listOf("", "never", "w", "2", "0d", "00d", "100d", "-1d", "2x", "2D", " 2d", "2d ", "2w3", "1.5d").forEach { stored ->
+            preferences.edit().putString("delete_after", stored).apply()
+            assertNull(PreferencesSettingsRepository(preferences).settings.value.deleteAfter, stored)
+        }
+        preferences.edit().putString("delete_after", "2w").apply()
+        val twoWeeks = RetentionPeriod(2, RetentionUnit.Weeks)
+        assertEquals(twoWeeks, PreferencesSettingsRepository(preferences).settings.value.deleteAfter)
+    }
+
+    @Test
+    fun lastAgeCheckSurvivesARestartAndDamageMeansUnknown() = runTest {
+        assertNull(PreferencesCleanupStore(preferences).lastAgeCheck())
+        val time = Instant.fromEpochMilliseconds(1_798_000_000_123)
+        PreferencesCleanupStore(preferences).setLastAgeCheck(time)
+        assertEquals(time, PreferencesCleanupStore(preferences).lastAgeCheck())
+        preferences.edit().putString("last_age_check", "yesterday").apply()
+        assertNull(PreferencesCleanupStore(preferences).lastAgeCheck())
     }
 
     @Test

@@ -7,6 +7,7 @@ import dev.dashcam.poc.domain.CameraCapabilities
 import dev.dashcam.poc.domain.CameraConfig
 import dev.dashcam.poc.domain.CameraMode
 import dev.dashcam.poc.domain.ClipLength
+import dev.dashcam.poc.domain.CleanupStore
 import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.FinishCause
 import dev.dashcam.poc.domain.LateCommit
@@ -17,16 +18,22 @@ import dev.dashcam.poc.domain.RecorderEvent
 import dev.dashcam.poc.domain.Recording
 import dev.dashcam.poc.domain.RecordingDraft
 import dev.dashcam.poc.domain.RecordingRepository
+import dev.dashcam.poc.domain.RetentionPeriod
 import dev.dashcam.poc.domain.SettingsRepository
+import dev.dashcam.poc.domain.VideoCleanup
 import dev.dashcam.poc.domain.VideoQuality
 import dev.dashcam.poc.domain.VideoRecorder
 import dev.dashcam.poc.domain.Zoom
 import dev.dashcam.poc.domain.ZoomCapabilities
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.datetime.TimeZone
+import kotlin.time.Clock
 import kotlin.time.Duration
+import kotlin.time.Instant
 
 /** A camera that works at once. */
 class FakeVideoRecorder : VideoRecorder {
@@ -165,11 +172,44 @@ class FakeSettingsRepository : SettingsRepository {
         settings.value = settings.value.copy(clipLength = length)
     }
 
+    override suspend fun setDeleteAfter(period: RetentionPeriod?) {
+        settings.value = settings.value.copy(deleteAfter = period)
+    }
+
     override suspend fun setZoom(zoom: Zoom) {
         savedZooms += zoom
         settings.value = settings.value.copy(zoom = zoom)
     }
 }
+
+class FakeCleanupStore : CleanupStore {
+    var lastAgeCheck: Instant? = null
+
+    override suspend fun lastAgeCheck() = lastAgeCheck
+
+    override suspend fun setLastAgeCheck(time: Instant) {
+        lastAgeCheck = time
+    }
+}
+
+val TestTime = Instant.parse("2026-12-23T12:00:00Z")
+
+/** Its time stands still at [TestTime]. */
+fun videoCleanup(
+    repository: RecordingRepository,
+    settings: SettingsRepository,
+    scope: CoroutineScope,
+    store: CleanupStore = FakeCleanupStore(),
+) = VideoCleanup(
+    repository,
+    settings,
+    store,
+    scope,
+    object : Clock {
+        override fun now() = TestTime
+    },
+    { TimeZone.UTC },
+)
 
 class FakeCameraCapabilities : CameraCapabilities {
     var supported = VideoQuality.entries.toSet()

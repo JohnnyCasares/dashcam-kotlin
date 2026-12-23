@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +39,10 @@ fun PlayerScreen(
     var failed by remember(clipId) { mutableStateOf(false) }
     LaunchedEffect(clipId, state.trips != null) {
         if (playlist == null && state.trips != null) playlist = state.playlistFrom(clipId)
+    }
+    DisposableEffect(playlist) {
+        viewModel.setPlaylist(playlist.orEmpty())
+        onDispose { viewModel.setPlaylist(emptyList()) }
     }
     platformViews.BackHandler(enabled = true, onBack)
 

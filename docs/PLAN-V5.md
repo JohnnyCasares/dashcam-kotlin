@@ -149,7 +149,7 @@ data class ClipFinished(draftId: String, clip: RecordingDraft)
 
 Choosing a number does nothing until "Save" is pressed, so passing through "1" on the way to "14" asks nothing.
 
-**Unlocking a clip that is already old:** "This clip is older than 2 weeks and will be deleted soon. Stop keeping it?"
+**Unlocking a clip that is already old:** "Stop keeping this clip? This clip is older than 2 weeks and will be deleted soon."
 
 **When it runs:** when the app becomes visible after a launch, once the list is loaded; when it becomes visible again after more than an hour; after each finished clip while recording goes on; and after confirming the setting. Never merely because the process started. **No WorkManager:** nothing new is recorded while the app is closed, so waiting costs no space, and a background job would be one more thing that deletes unseen. The Settings text says so.
 
@@ -158,9 +158,9 @@ Choosing a number does nothing until "Save" is pressed, so passing through "1" o
 | Now compared with the last run | Action |
 |---|---|
 | Earlier | Delete nothing, store the new time |
-| Up to 7 days later, or first run | Run |
-| More than 7 days later and something qualifies | **Ask** in the gallery and on the record screen: "12 videos are older than 2 weeks. Delete them?" with Delete and Not now. Until answered, nothing goes by age and the stored time stays |
-| More than 7 days later, nothing qualifies | Run, store the time |
+| Up to 7 days later | Run |
+| More than 7 days later, or the last run is unknown, and something qualifies | **Ask** in the gallery and on the record screen: "12 videos are older than 2 weeks. Delete them?" with Delete and Not now. Until answered, nothing goes by age and the stored time stays |
+| More than 7 days later or unknown, nothing qualifies | Run, store the time |
 
 After a long break the user sees one question; that is intended. "Not now" asks again at the next launch. A wrong clock by less than 7 days can delete up to 7 days early; this remains.
 

@@ -8,6 +8,7 @@ import dev.dashcam.poc.data.AndroidVideoInspector
 import dev.dashcam.poc.data.CameraXVideoRecorder
 import dev.dashcam.poc.data.DurationCache
 import dev.dashcam.poc.data.FileRecordingRepository
+import dev.dashcam.poc.data.PreferencesCleanupStore
 import dev.dashcam.poc.data.PreferencesSettingsRepository
 import dev.dashcam.poc.data.RecordingFiles
 import dev.dashcam.poc.data.SplitOverrides
@@ -15,6 +16,7 @@ import dev.dashcam.poc.domain.Phase
 import dev.dashcam.poc.domain.RecordingLimits
 import dev.dashcam.poc.domain.RecordingSession
 import dev.dashcam.poc.domain.SessionState
+import dev.dashcam.poc.domain.VideoCleanup
 import dev.dashcam.poc.presentation.AppDependencies
 import dev.dashcam.poc.recording.RecordingAlerts
 import dev.dashcam.poc.recording.RecordingNotifications
@@ -26,9 +28,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.IOException
+import kotlin.time.Clock
 
 /** The composition root: the only place where implementations are created and connected. */
-class AppContainer(context: Context, limits: RecordingLimits, splitOverrides: SplitOverrides) {
+class AppContainer(context: Context, limits: RecordingLimits, splitOverrides: SplitOverrides, cleanupClock: Clock) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val files = RecordingFiles { context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) }
     private val repository = FileRecordingRepository(
@@ -37,18 +40,19 @@ class AppContainer(context: Context, limits: RecordingLimits, splitOverrides: Sp
         DurationCache(File(context.cacheDir, "durations")),
     )
     private val recorder = CameraXVideoRecorder(context, files, scope, splitOverrides)
-    private val settings = PreferencesSettingsRepository(
-        context.getSharedPreferences("settings", Context.MODE_PRIVATE),
-    )
+    private val preferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val settings = PreferencesSettingsRepository(preferences)
+    private val cleanup =
+        VideoCleanup(repository, settings, PreferencesCleanupStore(preferences), scope, cleanupClock)
 
     val notifications = RecordingNotifications(context)
     val backgroundCapture = ServiceBackgroundCapture(RecordingServiceLauncher(context))
     private val session =
-        RecordingSession(recorder, repository, backgroundCapture, settings.settings, scope, limits)
+        RecordingSession(recorder, repository, backgroundCapture, cleanup, settings.settings, scope, limits)
 
     val alerts = RecordingAlerts(session.state, notifications, scope)
     val permissions = AndroidPermissionGateway(context)
-    val dependencies = AppDependencies(session, repository, settings, recorder, permissions, limits)
+    val dependencies = AppDependencies(session, repository, cleanup, settings, recorder, permissions, limits)
     val platformViews = AndroidPlatformViews(recorder.previewStream, recorder.displayRotation, files)
 
     init {

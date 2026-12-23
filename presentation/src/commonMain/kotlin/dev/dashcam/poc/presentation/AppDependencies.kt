@@ -6,11 +6,13 @@ import dev.dashcam.poc.domain.RecordingLimits
 import dev.dashcam.poc.domain.RecordingRepository
 import dev.dashcam.poc.domain.RecordingSession
 import dev.dashcam.poc.domain.SettingsRepository
+import dev.dashcam.poc.domain.VideoCleanup
 
 /** What the platform's composition root hands to the shared UI. */
 class AppDependencies(
     val session: RecordingSession,
     val repository: RecordingRepository,
+    val cleanup: VideoCleanup,
     val settings: SettingsRepository,
     val capabilities: CameraCapabilities,
     val permissions: PermissionGateway,

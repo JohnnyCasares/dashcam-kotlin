@@ -36,6 +36,7 @@ fun GalleryScreen(
     viewModel: GalleryViewModel,
     platformViews: PlatformViews,
     recordingBar: @Composable () -> Unit,
+    question: @Composable () -> Unit,
     onOpenTrip: (Trip) -> Unit,
     onOpenClip: (Recording) -> Unit,
     onBack: () -> Unit,
@@ -58,6 +59,7 @@ fun GalleryScreen(
                 }
             }
             recordingBar()
+            Box(Modifier.padding(horizontal = 12.dp)) { question() }
             val trips = state.trips
             when {
                 state.storageUnavailable ->

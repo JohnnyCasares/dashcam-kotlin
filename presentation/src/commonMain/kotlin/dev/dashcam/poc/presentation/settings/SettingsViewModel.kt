@@ -7,14 +7,18 @@ import dev.dashcam.poc.domain.AppSettings
 import dev.dashcam.poc.domain.CameraMode
 import dev.dashcam.poc.domain.ClipLength
 import dev.dashcam.poc.domain.DualLayout
+import dev.dashcam.poc.domain.ExpiredVideos
 import dev.dashcam.poc.domain.PermissionState
 import dev.dashcam.poc.domain.PermissionStatus
+import dev.dashcam.poc.domain.RetentionPeriod
+import dev.dashcam.poc.domain.RetentionUnit
 import dev.dashcam.poc.domain.SessionState
 import dev.dashcam.poc.domain.VideoQuality
 import dev.dashcam.poc.domain.closestIn
 import dev.dashcam.poc.domain.isBusy
 import dev.dashcam.poc.presentation.AppDependencies
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -42,10 +46,37 @@ data class CamerasUiState(
     val supportsBoth: Boolean?,
 )
 
+/** What is being chosen, which can be incomplete. */
+data class RetentionChoice(
+    /** Null for never. */
+    val unit: RetentionUnit?,
+    val count: String,
+) {
+    val isComplete: Boolean get() = unit == null || period != null
+
+    /** Null for never, and while incomplete. */
+    val period: RetentionPeriod?
+        get() {
+            val number = count.toIntOrNull()?.takeIf { it in RetentionPeriod.COUNTS } ?: return null
+            return unit?.let { RetentionPeriod(number, it) }
+        }
+}
+
+data class RetentionUiState(
+    val choice: RetentionChoice,
+    /** The choice is complete and differs from what is stored. */
+    val canSave: Boolean,
+    /** Videos the choice would delete at once; nothing is saved or deleted before the answer. */
+    val question: ExpiredVideos?,
+    val storageUnavailable: Boolean,
+    val failedDeletions: Int,
+)
+
 data class SettingsUiState(
     val cameras: CamerasUiState,
     val qualities: List<QualityOption>,
     val clipLength: ClipLength,
+    val retention: RetentionUiState,
     val appliesToNextRecording: Boolean,
     val notificationsOff: Boolean,
 )
@@ -63,14 +94,29 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
         fun qualities(mode: CameraMode) = supportedQualities[mode] ?: VideoQuality.entries.toSet()
     }
 
+    private data class RetentionEdit(
+        /** Null shows what is stored. */
+        val choice: RetentionChoice? = null,
+        val question: ExpiredVideos? = null,
+        val storageUnavailable: Boolean = false,
+        val failedDeletions: Int = 0,
+    )
+
     private val permissions = dependencies.permissions
     private val phone = MutableStateFlow(PhoneState(permissions.current()))
+    private val retention = MutableStateFlow(RetentionEdit())
+    private var retentionCheck: Job? = null
 
     val uiState: StateFlow<SettingsUiState> =
-        combine(dependencies.settings.settings, dependencies.session.state, phone, ::toUiState).stateIn(
+        combine(dependencies.settings.settings, dependencies.session.state, phone, retention, ::toUiState).stateIn(
             viewModelScope,
             SharingStarted.Eagerly,
-            toUiState(dependencies.settings.settings.value, dependencies.session.state.value, phone.value),
+            toUiState(
+                dependencies.settings.settings.value,
+                dependencies.session.state.value,
+                phone.value,
+                retention.value,
+            ),
         )
 
     /** Call whenever the page appears: space and permissions change outside the app. */
@@ -110,6 +156,53 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
         viewModelScope.launch { dependencies.settings.setClipLength(length) }
     }
 
+    /** Only shows the choice; [saveRetention] applies it. */
+    fun chooseRetention(choice: RetentionChoice) {
+        retentionCheck?.cancel()
+        retention.value = RetentionEdit(choice)
+    }
+
+    /** Asks first if the choice would delete something at once. */
+    fun saveRetention() {
+        val choice = retention.value.choice?.takeIf { it.isComplete } ?: return
+        val period = choice.period
+        retentionCheck?.cancel()
+        retentionCheck = viewModelScope.launch {
+            val expired = try {
+                period?.let { dependencies.cleanup.findExpired(it) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                retention.update { it.copy(storageUnavailable = true) }
+                return@launch
+            }
+            if (expired == null || expired.ids.isEmpty()) {
+                applyRetention(period, agreed = null)
+            } else {
+                retention.update { it.copy(question = expired, storageUnavailable = false) }
+            }
+        }
+    }
+
+    fun confirmRetention() {
+        val agreed = retention.value.question ?: return
+        applyRetention(agreed.period, agreed)
+    }
+
+    /** Also when the page is left: an unanswered question is a no. */
+    fun discardRetention() {
+        retentionCheck?.cancel()
+        retention.value = RetentionEdit()
+    }
+
+    private fun applyRetention(period: RetentionPeriod?, agreed: ExpiredVideos?) {
+        retention.value = RetentionEdit()
+        viewModelScope.launch {
+            val failed = dependencies.cleanup.changePeriod(period, agreed)
+            if (failed > 0) retention.update { it.copy(failedDeletions = failed) }
+        }
+    }
+
     fun turnOnNotifications() {
         if (phone.value.permissions.notifications == PermissionStatus.PermanentlyDenied) {
             permissions.openAppSettings()
@@ -121,7 +214,23 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
         }
     }
 
-    private fun toUiState(settings: AppSettings, session: SessionState, phone: PhoneState): SettingsUiState {
+    private fun toUiState(stored: RetentionPeriod?, edit: RetentionEdit): RetentionUiState {
+        val choice = edit.choice ?: RetentionChoice(stored?.unit, stored?.count?.toString().orEmpty())
+        return RetentionUiState(
+            choice = choice,
+            canSave = choice.isComplete && choice.period != stored,
+            question = edit.question,
+            storageUnavailable = edit.storageUnavailable,
+            failedDeletions = edit.failedDeletions,
+        )
+    }
+
+    private fun toUiState(
+        settings: AppSettings,
+        session: SessionState,
+        phone: PhoneState,
+        retention: RetentionEdit,
+    ): SettingsUiState {
         // A choice from another phone, restored here, means the rear camera, and is shown as that.
         val mode = if (phone.supportsBoth == false) CameraMode.RearOnly else settings.cameraMode
         return SettingsUiState(
@@ -140,6 +249,7 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
                 )
             },
             clipLength = settings.clipLength,
+            retention = toUiState(settings.deleteAfter, retention),
             appliesToNextRecording = session.phase.isBusy,
             notificationsOff = phone.permissions.notifications != PermissionStatus.Granted,
         )

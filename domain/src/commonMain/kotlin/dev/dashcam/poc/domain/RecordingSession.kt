@@ -27,6 +27,7 @@ class RecordingSession(
     private val recorder: VideoRecorder,
     private val repository: RecordingRepository,
     private val background: BackgroundCapture,
+    private val cleanup: VideoCleanup,
     private val settings: StateFlow<AppSettings>,
     private val scope: CoroutineScope,
     private val limits: RecordingLimits = RecordingLimits(),
@@ -297,6 +298,8 @@ class RecordingSession(
         current.clipJobs += scope.launch {
             if (current.waitingClips.isNotEmpty()) retryWaitingClips()
             commit(current, clip)
+            // Apart from this job, which the end of the recording waits for.
+            scope.launch { cleanup.runByAge() }
         }
     }
 

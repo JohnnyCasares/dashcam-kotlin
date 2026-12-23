@@ -51,10 +51,12 @@ class RecordViewModelTest {
     private inner class Harness(private val test: TestScope, initial: PermissionState) {
         val permissions = FakePermissionGateway(initial)
         val settings = FakeSettingsRepository()
+        private val repository = FakeRecordingRepository()
         val session = RecordingSession(
             recorder,
-            FakeRecordingRepository(),
+            repository,
             FakeBackgroundCapture,
+            videoCleanup(repository, settings, test.backgroundScope),
             settings.settings,
             test.backgroundScope,
         )

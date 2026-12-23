@@ -69,16 +69,23 @@ fun DashCamApp(dependencies: AppDependencies, platformViews: PlatformViews) {
     val recordViewModel = viewModel {
         RecordViewModel(dependencies.session, dependencies.permissions, dependencies.settings)
     }
-    val galleryViewModel = viewModel { GalleryViewModel(dependencies.repository, dependencies.session.state) }
+    val galleryViewModel = viewModel {
+        GalleryViewModel(dependencies.repository, dependencies.cleanup, dependencies.session.state)
+    }
     val settingsViewModel = viewModel { SettingsViewModel(dependencies) }
 
     LifecycleStartEffect(dependencies) {
         dependencies.session.setAppVisible(true)
-        onStopOrDispose { dependencies.session.setAppVisible(false) }
+        dependencies.cleanup.setAppVisible(true)
+        onStopOrDispose {
+            dependencies.session.setAppVisible(false)
+            dependencies.cleanup.setAppVisible(false)
+        }
     }
     val recordingBar: @Composable () -> Unit = {
         RecordingBar(dependencies.session.state, onClick = { screen = Screen.Record })
     }
+    val cleanupQuestion: @Composable () -> Unit = { CleanupQuestion(dependencies.cleanup) }
 
     DashCamTheme {
         Box(Modifier.fillMaxSize().background(DashCamColors.Background)) {
@@ -86,6 +93,7 @@ fun DashCamApp(dependencies: AppDependencies, platformViews: PlatformViews) {
                 Screen.Record -> RecordScreen(
                     viewModel = recordViewModel,
                     platformViews = platformViews,
+                    question = cleanupQuestion,
                     onOpenGallery = { screen = Screen.Gallery },
                     onOpenSettings = { screen = Screen.Settings },
                 )
@@ -95,6 +103,7 @@ fun DashCamApp(dependencies: AppDependencies, platformViews: PlatformViews) {
                         viewModel = galleryViewModel,
                         platformViews = platformViews,
                         recordingBar = recordingBar,
+                        question = cleanupQuestion,
                         onOpenTrip = { screen = Screen.Trip(it.id) },
                         onOpenClip = { screen = Screen.Player(it.id, tripId = null) },
                         onBack = { screen = Screen.Record },
