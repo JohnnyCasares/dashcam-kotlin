@@ -419,6 +419,21 @@ class VideoCleanupTest {
     }
 
     @Test
+    fun aFailureIsNoLongerCountedAsGain() = runTest {
+        fourVideos(free = 700)
+        repository.undeletable += "b"
+        val asked = mutableListOf<Pair<Long, Long>>()
+        val deleted = cleanup().makeRoom(1_000_000) { free, deletable ->
+            asked += free to deletable
+            deletable > 3_000
+        }
+        // The deleted one still counts, because its space was gained.
+        assertEquals(listOf(700L to 4_000L, 700L to 3_000L), asked)
+        assertEquals(1, deleted)
+        assertEquals(listOf("a"), repository.deleted)
+    }
+
+    @Test
     fun cancellingStillCountsTheVideoThatIsBeingDeleted() = runTest {
         fourVideos(free = 0)
         val gate = CompletableDeferred<Unit>()

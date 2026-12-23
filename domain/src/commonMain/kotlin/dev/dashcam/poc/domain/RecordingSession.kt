@@ -23,8 +23,11 @@ data class RecordingLimits(
     val cleanBelow: Long = 400_000_000,
     /** How much should be free after deleting, also when too little was free to start. */
     val cleanUntil: Long = 600_000_000,
-    /** While recording, videos are only deleted if together they make room for this much more. */
-    val leastGain: Duration = 3.minutes,
+    /**
+     * While recording, videos are only deleted if together they make room for this much more. Less
+     * than the default clip length: clips are often smaller than estimated, and one must be enough.
+     */
+    val leastGain: Duration = 2.minutes,
 )
 
 /**
@@ -287,6 +290,8 @@ class RecordingSession(
     private fun enterStopping(current: Attempt, reason: StopReason) {
         val elapsedMs = (phase as? Phase.Recording)?.elapsedMs ?: 0
         phase = Phase.Stopping(reason, elapsedMs)
+        // The recorder may take a while to finish, and no more room is needed.
+        current.roomJob?.cancel()
         if (reason == StopReason.CameraLost) current.reportCameraProblem(CameraProblem.Unknown)
         startTimeout(STOP_TIMEOUT) {
             current.reportCameraProblem(CameraProblem.Timeout)
@@ -485,7 +490,9 @@ class RecordingSession(
                     !isRecording(current) -> Unit
                     freeBytes < limits.minFreeToContinue -> requestStop(StopReason.LowStorage)
                     freeBytes < limits.cleanBelow -> makeRoom(current, below = limits.cleanBelow) { _, deletable ->
-                        deletable >= settings.value.videoQuality.bytesFor(limits.leastGain)
+                        // The selected quality may already be another one, for the next recording.
+                        val quality = openedConfig?.quality ?: settings.value.videoQuality
+                        deletable >= quality.bytesFor(limits.leastGain)
                     }
                 }
             } catch (e: CancellationException) {

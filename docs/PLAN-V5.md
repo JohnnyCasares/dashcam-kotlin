@@ -179,9 +179,9 @@ After a long break the user sees one question; that is intended. "Not now" asks 
 | While recording below 200 MB | Stop and save | Stop and save |
 
 - **Choose first, then delete:** take the oldest clips until their sizes cover the missing space, delete them, and look at the free space again only at the next check, 5 s later. Reading it in a loop could delete far too much on storage that reports freed space late.
-- **Worth it** while recording means: all deletable videos together make room for at least 3 more minutes in the chosen quality, which is one clip of the default length (228 MB, 115 MB or 48 MB). Otherwise nobody would gain anything from losing them; the recording stops at 200 MB and is saved.
+- **Worth it** while recording means: all deletable videos together make room for at least 2 more minutes in the quality being recorded (152 MB, 77 MB or 32 MB). That is less than one clip of the default length on purpose: a clip without sound, or of a calm scene, is smaller than estimated and must still be enough. Otherwise nobody would gain anything from losing them; the recording stops at 200 MB and is saved.
 - **Order:** oldest first across all other trips; clips of the running trip only after those.
-- Not deleted: the same as in section 5, except damaged files, which may go at any age. A clip that cannot be deleted is skipped and the next one is taken.
+- Not deleted: the same as in section 5, except damaged files, which may go at any age. A clip that cannot be deleted is skipped and no longer counted; the next one is taken only if deleting is still worth it.
 - Deleting happens only when starting or recording, never because the phone is full for another reason while DashCam is idle.
 - At most one clean-up at a time, by age or by space.
 
@@ -269,7 +269,7 @@ seam(){ a=$(basename $1); b=$(basename $2); a=$(echo $a | cut -d_ -f4); b=$(echo
 | 75 | Update from 4.1 with videos | Old videos listed and playable; the "New" message appears; nothing deleted before the answer |
 | 76 | Play the oldest clip while space is made | It survives and plays to its end |
 | 77 P+L | Gallery, trip, player, Settings in both orientations | Nothing cut off or overlapping; recording bar visible |
-| 78 | Too little to delete: at the start with all videos together smaller than what is missing; while recording in high quality with less than 228 MB of deletable videos | Nothing deleted; the start says why; the recording stops at its limit and is saved |
+| 78 | Too little to delete: at the start with all videos together smaller than what is missing; while recording in high quality with less than 152 MB of deletable videos | Nothing deleted; the start says why; the recording stops at its limit and is saved |
 | 79 | Leave the app while a start is deleting many videos | No recording; no video goes after that; on return the message names exactly the number that is missing |
 | 80 emulator | Question open because the system clock is 60 days ahead; put the clock back; tap Delete | Nothing deleted, question gone |
 | 81 emulator | Kill the process with the trip or the player open, make the recordings folder unreadable, return | "Phone storage is not available." with "Try again", which works once the folder is back |

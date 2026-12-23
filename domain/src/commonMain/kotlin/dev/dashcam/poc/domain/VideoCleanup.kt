@@ -169,7 +169,8 @@ class VideoCleanup(
 
     /**
      * If less than [below] is free, deletes the oldest videos until [until] should be free, if the
-     * user lets it and [isWorthIt] says so for what is free and what could be deleted at most.
+     * user lets it and [isWorthIt] says so for what was free and what can be deleted at most,
+     * including what already was. It is asked again whenever a video could not be deleted.
      *
      * It relies on the file sizes: storage may report freed space late, and looking again after
      * each video could delete far too many. After a cancellation, the video that is just being
@@ -186,17 +187,20 @@ class VideoCleanup(
             if (!mayMakeRoom()) return
             val freeBytes = repository.freeBytes()
             val candidates = clipsForSpace(runningTripId)
-            if (freeBytes >= below || !isWorthIt(freeBytes, candidates.sumOf { it.sizeBytes })) return
+            var deletable = candidates.sumOf { it.sizeBytes }
+            if (freeBytes >= below || !isWorthIt(freeBytes, deletable)) return
             var missing = until - freeBytes
             for (clip in candidates) {
                 currentCoroutineContext().ensureActive()
                 if (missing <= 0 || !mayMakeRoom()) return
-                if (clip.id in inUse()) continue
-                withContext(NonCancellable) {
-                    if (repository.deleteUnlessKept(clip.id)) {
-                        missing -= clip.sizeBytes
-                        onDeleted(clip)
-                    }
+                val isDeleted = clip.id !in inUse() && withContext(NonCancellable) {
+                    repository.deleteUnlessKept(clip.id).also { if (it) onDeleted(clip) }
+                }
+                if (isDeleted) {
+                    missing -= clip.sizeBytes
+                } else {
+                    deletable -= clip.sizeBytes
+                    if (!isWorthIt(freeBytes, deletable)) return
                 }
             }
         }

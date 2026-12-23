@@ -57,7 +57,7 @@ class RecordingSessionTest {
         { TimeZone.UTC },
     )
 
-    private inner class Harness(private val test: TestScope) {
+    private inner class Harness(private val test: TestScope, limits: RecordingLimits) {
         val session = RecordingSession(
             recorder, repository, background, cleanup(test.backgroundScope), settings, test.backgroundScope, limits,
         )
@@ -146,8 +146,11 @@ class RecordingSessionTest {
         }
     }
 
-    private fun sessionTest(block: suspend Harness.() -> Unit) = runTest {
-        val harness = Harness(this)
+    private fun sessionTest(
+        limits: RecordingLimits = this.limits,
+        block: suspend Harness.() -> Unit,
+    ) = runTest {
+        val harness = Harness(this, limits)
         runCurrent()
         harness.block()
     }
@@ -1029,10 +1032,54 @@ class RecordingSessionTest {
         assertEquals(emptyList(), repository.deleted)
         assertEquals(recording(5_000), phase)
 
-        // The same videos are worth more recording time in a lower quality.
+        // What is selected now only applies to the next recording.
         choose(VideoQuality.SpaceSaver)
         progress(10_000)
+        assertEquals(emptyList(), repository.deleted)
+    }
+
+    @Test
+    fun theSameVideosAreWorthMoreTimeInALowerQuality() = sessionTest {
+        repository.recordings.value = listOf(clip("one", 1, sizeBytes = 100), clip("two", 2, sizeBytes = 25))
+        choose(VideoQuality.SpaceSaver)
+        toRecording()
+        choose(VideoQuality.High)
+        repository.free = 399
+        progress(5_000)
         assertEquals(listOf("two", "one"), repository.deleted)
+    }
+
+    @Test
+    fun oneClipOfThreeMinutesWithoutSoundIsWorthDeleting() = sessionTest(RecordingLimits()) {
+        val silentClipBytes = VideoQuality.High.videoBitsPerSecond / 8L * 180
+        repository.recordings.value = listOf(clip("old", 2, sizeBytes = silentClipBytes))
+        repository.free = 500_000_000
+        toRecording()
+        repository.free = 399_999_999
+        progress(5_000)
+        assertEquals(listOf("old"), repository.deleted)
+    }
+
+    @Test
+    fun startStopsDeletingWhenAFailureMakesItUseless() = sessionTest {
+        repository.recordings.value = listOf(clip("one", 1, sizeBytes = 25), clip("two", 2, sizeBytes = 25))
+        repository.free = 450
+        repository.undeletable += "two"
+        toReady()
+        start()
+        assertEquals(emptyList(), repository.deleted)
+        assertEquals(Notice.StorageLowCannotStart(SpaceReport(obstacle = SpaceObstacle.TooLittleToGain)), notice)
+    }
+
+    @Test
+    fun recordingStopsDeletingWhenAFailureMakesItUseless() = sessionTest {
+        repository.recordings.value = listOf(clip("one", 1), clip("two", 2))
+        repository.undeletable += "two"
+        toRecording()
+        repository.free = 399
+        progress(5_000)
+        assertEquals(emptyList(), repository.deleted)
+        assertEquals(recording(5_000), phase)
     }
 
     @Test
@@ -1097,9 +1144,11 @@ class RecordingSessionTest {
         repository.deleteGate = CompletableDeferred()
         progress(5_000)
         stop()
-        emit(Finished(DRAFT, FinishCause.Requested))
+        // The recorder may take its time to finish the file.
         repository.deleteGate?.complete(Unit)
         settle()
+        assertEquals(listOf("older"), repository.deleted)
+        emit(Finished(DRAFT, FinishCause.Requested))
         assertEquals(listOf("older"), repository.deleted)
         assertEquals(Notice.Saved(StopReason.User, SpaceReport(deletedClips = 1)), notice)
     }
