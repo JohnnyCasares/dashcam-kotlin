@@ -43,12 +43,17 @@ class RecordingService : Service() {
         val container = container
         when {
             // A tap on a notification that outlived its process; there is nothing to act on.
-            container == null -> stopSelf()
-            intent?.action == ACTION_START -> goForeground(container, intent.getBooleanExtra(EXTRA_WITH_AUDIO, false))
+            container == null -> Unit
+            intent?.action == ACTION_START -> goForeground(
+                container,
+                token = intent.getIntExtra(EXTRA_TOKEN, 0),
+                withAudio = intent.getBooleanExtra(EXTRA_WITH_AUDIO, false),
+            )
             intent?.action == ACTION_STOP -> container.dependencies.session.stop()
             intent?.action == ACTION_REPOST -> notification?.let(container.notifications::updateRecording)
         }
-        if (wakeLock == null) stopSelf()
+        // Only if no newer start is on its way: that one belongs to the next recording.
+        if (wakeLock == null) stopSelf(startId)
         // The system could restart the service, but not give it the camera back.
         return START_NOT_STICKY
     }
@@ -59,7 +64,8 @@ class RecordingService : Service() {
         super.onDestroy()
     }
 
-    private fun goForeground(container: AppContainer, withAudio: Boolean) {
+    private fun goForeground(container: AppContainer, token: Int, withAudio: Boolean) {
+        if (!container.backgroundCapture.isAwaited(token)) return
         val initial = container.notifications.recording(withAudio, System.currentTimeMillis())
         notification = initial
         val isForeground = try {
@@ -69,10 +75,11 @@ class RecordingService : Service() {
             Log.w(TAG, "Cannot run in the foreground", e)
             false
         }
-        if (container.backgroundCapture.onServiceStarted(isForeground)) {
+        if (isForeground) {
             holdWakeLock()
             if (notificationUpdates == null) notificationUpdates = scope.launch { updateNotification(container) }
         }
+        container.backgroundCapture.onServiceStarted(token, isForeground)
     }
 
     private fun enterForeground(notification: Notification, withAudio: Boolean) {
@@ -107,7 +114,7 @@ class RecordingService : Service() {
     private suspend fun updateNotification(container: AppContainer) {
         container.dependencies.session.state
             .map { it.phase }
-            .distinctUntilChangedBy { it::class }
+            .distinctUntilChangedBy { it::class to (it as? Phase.Recording)?.hasAudio }
             .collect { phase ->
                 val updated = when (phase) {
                     is Phase.Recording -> container.notifications.recording(
@@ -128,10 +135,13 @@ class RecordingService : Service() {
         private const val ACTION_START = "dev.dashcam.poc.START"
         private const val ACTION_STOP = "dev.dashcam.poc.STOP"
         private const val ACTION_REPOST = "dev.dashcam.poc.REPOST"
+        private const val EXTRA_TOKEN = "token"
         private const val EXTRA_WITH_AUDIO = "with_audio"
 
-        fun startIntent(context: Context, withAudio: Boolean): Intent =
-            intent(context).setAction(ACTION_START).putExtra(EXTRA_WITH_AUDIO, withAudio)
+        fun startIntent(context: Context, token: Int, withAudio: Boolean): Intent = intent(context)
+            .setAction(ACTION_START)
+            .putExtra(EXTRA_TOKEN, token)
+            .putExtra(EXTRA_WITH_AUDIO, withAudio)
 
         fun stopIntent(context: Context): Intent = intent(context).setAction(ACTION_STOP)
 

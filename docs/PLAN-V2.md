@@ -49,7 +49,7 @@ class PreviewStream(val texture: SurfaceTexture, val bufferSize: Size, val senso
 - `AndroidPlatformViews.CameraPreview` shows a `TextureView` in an `AndroidView`, keyed on the stream: `setSurfaceTexture(stream.texture)` once, and a listener whose `onSurfaceTextureDestroyed` returns **false**. A later view, even in a new Activity, attaches to the same texture. Skip attaching if `texture.isReleased`.
 - **During a recording never call** `bind`, `unbind`, `setSurfaceProvider`, `invalidate`, or change any target rotation.
 
-*Implementation note:* when a window is hidden, `TextureView` drops its texture and comes back with an empty one of its own. The view (`androidApp/.../CameraPreviewView.kt`) therefore attaches the stream again in `onSurfaceTextureAvailable`.
+*Implementation note:* when a window is hidden, `TextureView` drops its texture and comes back with an empty one of its own. The view (`androidApp/.../CameraPreviewView.kt`) therefore attaches the stream in `onSurfaceTextureAvailable`, and only there: on Android 15 the first texture of a view keeps a frame rate listener that cannot be removed, which leaked the Activity during a recording. The frame listener is removed in `onSurfaceTextureDestroyed`, unless a newer view has borrowed the stream.
 
 With no view attached, the camera keeps delivering frames and the queue drops old ones. Encoding uses a separate surface.
 
@@ -123,7 +123,7 @@ Checked against developer.android.com (foreground service types, launch, backgro
 
 **Orientation.** The file keeps the orientation it started with. Other apps can rotate the display while we are in the background, so `rotationListener` updates `displayRotation` always, but the video target rotation only when nothing is recording; apply the current value when a recording ends.
 
-**Screen.** `keepScreenOn` stays limited to the Record screen while recording.
+**Screen.** `keepScreenOn` applies to the Record screen while recording. The recording bar on the other screens sets it, and shows "Keep this app open to record", only without the background permit.
 
 ## 4. Notifications
 
@@ -133,7 +133,7 @@ Checked against developer.android.com (foreground service types, launch, backgro
 - Tap opens `MainActivity`. One action, **Stop**: an immutable service `PendingIntent` that calls `session.stop()`.
 - A delete intent makes the service post it again. Recording must never be hidden; Android's green camera indicator (Android 12+) is also never suppressed.
 
-**Alert** (channel "Recording problems", default importance): posted when a recording ends for any reason other than the user while the app is not visible. Same text as the in-app notice. Removed when the app opens.
+**Alert** (channel "Recording problems", default importance): posted when a recording ends for any reason other than the user, or could not be saved yet, while the app is not visible. Same text as the in-app notice. Removed when the app opens.
 
 **Permission** (Android 13+): requested in the same "Allow access" step as camera and microphone, never while driving. The explanation gains: "Notifications show when a recording is running and let you stop it." If denied, recording works the same: Android still lists the app among active apps, and the Settings page offers to turn notifications on.
 
@@ -228,6 +228,16 @@ The app being not visible while Starting after `recorder.start()` without `holds
 - If `acquire` is still running 5 s after the draft exists, the draft is discarded and the attempt Finishes with notice NotSaved(Error).
 - A new attempt waits until the `acquire` of a cancelled earlier one has returned; otherwise that one's late `release()` would take away the new permit.
 - A quality change while Opening is applied when the camera reports ready, by the same check as in Finish.
+
+*Changes after the review of v2:*
+
+- The app becoming not visible is ignored while Stopping, with or without a permit; the first reason stays.
+- If `commit()` throws, the notice is `SavedLater`, not NotSaved: the footage still exists. The draft stops counting as active, and the next `refresh()` (opening the gallery) or launch saves it.
+- The first specific camera problem is kept through Stopping and shown afterwards; Unknown and Timeout are only used when nothing better was reported.
+- `Progress` carries `hasAudio`, read from CameraX's audio state, so sound lost during a recording shows on screen and in the notification.
+- An unreadable file under 256 KB is read three times, 200 ms apart, before it is deleted. Failed reads are not cached.
+- The value of the camera state delivered while subscribing is ignored completely; it always describes the previous opening.
+- Each service start carries a token, so a start that comes too late neither counts for the next request nor stops its service.
 
 ## 6. Where the code goes
 

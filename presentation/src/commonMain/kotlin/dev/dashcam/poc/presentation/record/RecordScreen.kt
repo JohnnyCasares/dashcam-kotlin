@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.keepScreenOn
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -51,6 +54,8 @@ import dev.dashcam.poc.presentation.Strings
 import dev.dashcam.poc.presentation.formatTimer
 
 private val ControlStripSize = 168.dp
+private val RecordButtonSpace = 112.dp
+private val SmallestButtonText = 12.dp
 
 @Composable
 fun RecordScreen(
@@ -180,10 +185,16 @@ private fun ControlsLayout(
         } else {
             Column(safeArea) {
                 Box(Modifier.weight(1f).fillMaxWidth().padding(16.dp), content = content)
-                Box(Modifier.height(ControlStripSize).fillMaxWidth()) {
-                    Box(Modifier.align(Alignment.Center)) { recordButton() }
-                    Box(Modifier.align(Alignment.CenterStart).padding(start = 16.dp)) { galleryButton() }
-                    Box(Modifier.align(Alignment.CenterEnd).padding(end = 16.dp)) { settingsButton() }
+                // Equal shares beside the record button, so large text can never push into it.
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.height(ControlStripSize).fillMaxWidth().padding(horizontal = 12.dp),
+                ) {
+                    Box(Modifier.weight(1f)) { galleryButton() }
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.width(RecordButtonSpace)) {
+                        recordButton()
+                    }
+                    Box(contentAlignment = Alignment.CenterEnd, modifier = Modifier.weight(1f)) { settingsButton() }
                 }
             }
         }
@@ -253,16 +264,25 @@ private fun Label(
     }
 }
 
+/** The text shrinks to fit when the user has chosen very large text. */
 @Composable
 private fun StripButton(text: String, onClick: () -> Unit) {
+    val style = MaterialTheme.typography.titleMedium
+    val smallest = with(LocalDensity.current) { SmallestButtonText.toSp() }
     Button(
         onClick = onClick,
         colors = ButtonDefaults.buttonColors(
             containerColor = DashCamColors.Overlay,
             contentColor = DashCamColors.Text,
         ),
+        contentPadding = PaddingValues(horizontal = 16.dp),
         modifier = Modifier.height(56.dp),
     ) {
-        Text(text, style = MaterialTheme.typography.titleMedium)
+        Text(
+            text,
+            style = style,
+            maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = smallest, maxFontSize = style.fontSize),
+        )
     }
 }

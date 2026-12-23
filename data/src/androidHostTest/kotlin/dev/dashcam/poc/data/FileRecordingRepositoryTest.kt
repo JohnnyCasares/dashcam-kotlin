@@ -23,10 +23,17 @@ class FileRecordingRepositoryTest {
     /** Reads the duration from the file's text; anything that is not a number is unreadable. */
     private class FakeInspector : VideoInspector {
         var durationCalls = 0
+
+        /** So many reads fail before the file's content counts. */
+        var temporaryFailures = 0
         val thumbnailCalls = mutableListOf<String>()
 
         override fun durationMs(file: File): Long? {
             durationCalls++
+            if (temporaryFailures > 0) {
+                temporaryFailures--
+                return null
+            }
             return file.readText().trimEnd('\u0000').toLongOrNull()
         }
 
@@ -161,13 +168,65 @@ class FileRecordingRepositoryTest {
     }
 
     @Test
+    fun failedCommitIsRecoveredByTheNextRefreshOfTheSameProcess() = runTest {
+        val repository = repository()
+        val failed = repository.createDraft()
+        val active = repository.createDraft()
+        files.pending(failed.id).writeText("10")
+        files.pending(active.id).writeText("20")
+        val blocker = File(finishedDirectory, failed.id)
+        File(blocker, "blocker").mkdirs()
+        assertFailsWith<IOException> { repository.commit(failed) }
+        repository.refresh()
+        assertEquals(emptyList(), repository.recordings.value)
+        assertEquals(setOf(failed.id, active.id), files.listPending().map { it.name }.toSet())
+
+        blocker.deleteRecursively()
+        repository.refresh()
+        assertEquals(listOf(failed.id), repository.recordings.value?.map { it.id })
+        assertEquals(listOf(active.id), files.listPending().map { it.name })
+    }
+
+    @Test
+    fun commitOnUnavailableStorageIsRecoveredOnceItReturns() = runTest {
+        val repository = repository()
+        val draft = repository.createDraft()
+        files.pending(draft.id).writeText("10")
+        storage = null
+        assertFailsWith<IOException> { repository.commit(draft) }
+        storage = root
+        assertEquals(1, repository.recoverInterrupted())
+        assertEquals(listOf(draft.id), files.listFinished().map { it.name })
+    }
+
+    @Test
+    fun shortVideoSurvivesTemporaryReadFailures() = runTest {
+        val repository = repository()
+        repository.refresh()
+        inspector.temporaryFailures = 2
+        val id = repository.record(durationMs = 700)
+        assertEquals(700L, repository.recordings.value?.single { it.id == id }?.durationMs)
+    }
+
+    @Test
+    fun failedReadsAreNotCached() = runTest {
+        files.finished(name(1_000)).writeText("10")
+        val repository = repository()
+        inspector.temporaryFailures = 2
+        repository.refresh()
+        assertNull(repository.recordings.value?.single()?.durationMs)
+        repository.refresh()
+        assertEquals(10L, repository.recordings.value?.single()?.durationMs)
+    }
+
+    @Test
     fun recoveryCommitsOldDraftsAndSkipsTheActiveOne() = runTest {
+        val repository = repository()
+        repository.refresh()
         pendingDirectory.mkdirs()
         File(pendingDirectory, name(1_000)).writeText("10")
         File(pendingDirectory, name(2_000)).writeText("20")
         File(pendingDirectory, name(3_000)).writeBytes(ByteArray(100))
-        val repository = repository()
-        repository.refresh()
         val active = repository.createDraft()
         files.pending(active.id).writeText("30")
 

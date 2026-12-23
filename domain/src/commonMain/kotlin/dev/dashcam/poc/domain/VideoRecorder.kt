@@ -23,7 +23,7 @@ sealed interface RecorderEvent {
     data object CameraReady : RecorderEvent
     data class CameraFailed(val problem: CameraProblem) : RecorderEvent
     data class Started(val draftId: String, val hasAudio: Boolean) : RecorderEvent
-    data class Progress(val draftId: String, val durationMs: Long) : RecorderEvent
+    data class Progress(val draftId: String, val durationMs: Long, val hasAudio: Boolean) : RecorderEvent
     data class Finished(val draftId: String, val cause: FinishCause) : RecorderEvent
 }
 

@@ -16,6 +16,7 @@ import dev.dashcam.poc.domain.SessionState
 import dev.dashcam.poc.presentation.AppDependencies
 import dev.dashcam.poc.recording.RecordingAlerts
 import dev.dashcam.poc.recording.RecordingNotifications
+import dev.dashcam.poc.recording.RecordingServiceLauncher
 import dev.dashcam.poc.recording.ServiceBackgroundCapture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,11 +35,11 @@ class AppContainer(context: Context, limits: RecordingLimits) {
     )
 
     val notifications = RecordingNotifications(context)
-    val backgroundCapture = ServiceBackgroundCapture(context)
+    val backgroundCapture = ServiceBackgroundCapture(RecordingServiceLauncher(context))
     private val session =
         RecordingSession(recorder, repository, backgroundCapture, settings.settings, scope, limits)
 
-    val alerts = RecordingAlerts(session, notifications, scope)
+    val alerts = RecordingAlerts(session.state, notifications, scope)
     val permissions = AndroidPermissionGateway(context)
     val dependencies = AppDependencies(session, repository, settings, recorder, permissions, limits)
     val platformViews = AndroidPlatformViews(recorder.previewStream, recorder.displayRotation, files)

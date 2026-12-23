@@ -31,7 +31,7 @@ Needs JDK 17 or newer (developed with 25), the Android SDK with platform 37.0 an
 `local.properties` file containing `sdk.dir=/path/to/Android/Sdk`.
 
 ```bash
-./gradlew :domain:jvmTest :data:testAndroidHostTest :presentation:testAndroidHostTest  # unit tests
+./gradlew :domain:jvmTest :data:testAndroidHostTest :presentation:testAndroidHostTest :androidApp:testDebugUnitTest  # unit tests
 ./gradlew :androidApp:lintDebug :androidApp:assembleDebug
 adb install -r androidApp/build/outputs/apk/debug/androidApp-debug.apk
 

@@ -91,6 +91,7 @@ object Strings {
             StopReason.CameraLost, StopReason.Error -> "Recording stopped unexpectedly. Video saved."
         }
         is Notice.NotSaved -> "Recording stopped before any video was captured."
+        Notice.SavedLater -> "The video is safe but not in the gallery yet. Open Gallery to try again."
         Notice.StorageLowCannotStart -> "Not enough free space. Delete some videos to record."
         Notice.StorageUnavailable -> STORAGE_UNAVAILABLE
     }

@@ -1,49 +1,47 @@
 package dev.dashcam.poc.recording
 
-import android.content.Context
-import android.util.Log
 import dev.dashcam.poc.domain.BackgroundCapture
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.seconds
 
 /** Lets recordings continue in the background by running [RecordingService] meanwhile. */
-class ServiceBackgroundCapture(private val context: Context) : BackgroundCapture {
-    private var pendingStart: CompletableDeferred<Boolean>? = null
+class ServiceBackgroundCapture(private val launcher: ServiceLauncher) : BackgroundCapture {
+
+    interface ServiceLauncher {
+        /** The service passes [token] on to [isAwaited] and [onServiceStarted]. False if refused. */
+        fun start(token: Int, withAudio: Boolean): Boolean
+
+        fun stop()
+    }
+
+    private class PendingStart(val token: Int) {
+        val isForeground = CompletableDeferred<Boolean>()
+    }
+
+    private var lastToken = 0
+    private var pendingStart: PendingStart? = null
 
     override suspend fun acquire(withAudio: Boolean): Boolean {
-        val start = CompletableDeferred<Boolean>()
+        val start = PendingStart(++lastToken)
         pendingStart = start
-        val isRunning = requestStart(withAudio) && withTimeoutOrNull(START_TIMEOUT) { start.await() } == true
+        val isRunning = launcher.start(start.token, withAudio) &&
+            withTimeoutOrNull(START_TIMEOUT) { start.isForeground.await() } == true
         if (pendingStart === start) pendingStart = null
         if (!isRunning) release()
         return isRunning
     }
 
-    override fun release() {
-        context.stopService(RecordingService.intent(context))
-    }
+    override fun release() = launcher.stop()
 
-    /** Returns whether the service should keep running: false if it failed or came too late. */
-    fun onServiceStarted(isForeground: Boolean): Boolean {
-        val start = pendingStart ?: return false
-        start.complete(isForeground)
-        return isForeground
-    }
+    /** False if the request with this [token] was given up, so the service came too late. */
+    fun isAwaited(token: Int): Boolean = pendingStart?.token == token
 
-    /**
-     * The app is visible, so startForegroundService is not needed; it would crash the app if the
-     * service then could not enter the foreground.
-     */
-    private fun requestStart(withAudio: Boolean): Boolean = try {
-        context.startService(RecordingService.startIntent(context, withAudio)) != null
-    } catch (e: RuntimeException) {
-        Log.w(TAG, "Cannot start the recording service", e)
-        false
+    fun onServiceStarted(token: Int, isForeground: Boolean) {
+        if (isAwaited(token)) pendingStart?.isForeground?.complete(isForeground)
     }
 
     private companion object {
-        const val TAG = "DashCamService"
         val START_TIMEOUT = 2.seconds
     }
 }

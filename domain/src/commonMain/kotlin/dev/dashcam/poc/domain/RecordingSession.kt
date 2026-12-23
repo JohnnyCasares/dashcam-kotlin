@@ -39,9 +39,15 @@ class RecordingSession(
 
         /** Set when the camera cannot be used again without reopening it. */
         var cameraProblem: CameraProblem? = null
+            private set
 
         /** The file is being saved or discarded; nothing can change the outcome any more. */
         var isFinishing = false
+
+        /** One failure can be reported several times; the first specific cause is the useful one. */
+        fun reportCameraProblem(problem: CameraProblem) {
+            if (cameraProblem == null || cameraProblem == CameraProblem.Unknown) cameraProblem = problem
+        }
     }
 
     private enum class Background { NotRequested, Requested, Held, Unavailable }
@@ -82,6 +88,8 @@ class RecordingSession(
         if (visible) return
         val current = activeAttempt() ?: return
         when {
+            // Already ending, for a reason of its own.
+            phase is Phase.Stopping -> Unit
             !current.isRecorderStarted -> cancelPreparation(current, notice = null)
             current.background != Background.Held -> requestStop(StopReason.Background)
         }
@@ -196,9 +204,9 @@ class RecordingSession(
     private fun enterStopping(current: Attempt, reason: StopReason) {
         val elapsedMs = (phase as? Phase.Recording)?.elapsedMs ?: 0
         phase = Phase.Stopping(reason, elapsedMs)
-        if (reason == StopReason.CameraLost) current.cameraProblem = CameraProblem.Unknown
+        if (reason == StopReason.CameraLost) current.reportCameraProblem(CameraProblem.Unknown)
         startTimeout(STOP_TIMEOUT) {
-            current.cameraProblem = CameraProblem.Timeout
+            current.reportCameraProblem(CameraProblem.Timeout)
             recorder.closeCamera()
             delay(STOP_TIMEOUT)
             save(current, reason)
@@ -209,14 +217,13 @@ class RecordingSession(
     private fun save(current: Attempt, reason: StopReason) {
         val draft = current.draft ?: return
         finish(current) {
-            val isSaved = try {
-                repository.commit(draft) != null
+            try {
+                if (repository.commit(draft) != null) Notice.Saved(reason) else Notice.NotSaved(reason)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                false
+                Notice.SavedLater
             }
-            if (isSaved) Notice.Saved(reason) else Notice.NotSaved(reason)
         }
     }
 
@@ -259,7 +266,7 @@ class RecordingSession(
             RecorderEvent.CameraReady -> onCameraReady()
             is RecorderEvent.CameraFailed -> onCameraFailed(event.problem)
             is RecorderEvent.Started -> if (isCurrent(event.draftId)) onStarted(event.hasAudio)
-            is RecorderEvent.Progress -> if (isCurrent(event.draftId)) onProgress(event.durationMs)
+            is RecorderEvent.Progress -> if (isCurrent(event.draftId)) onProgress(event.durationMs, event.hasAudio)
             is RecorderEvent.Finished -> if (isCurrent(event.draftId)) onFinished(event.cause)
         }
     }
@@ -277,14 +284,11 @@ class RecordingSession(
             Phase.Opening, Phase.Ready -> closeCamera(Phase.Failed(problem))
             Phase.Starting, is Phase.Recording, is Phase.Stopping -> {
                 val current = attempt ?: return
+                current.reportCameraProblem(problem)
                 when {
-                    current.isFinishing || phase is Phase.Stopping ->
-                        current.cameraProblem = CameraProblem.Unknown
+                    current.isFinishing || phase is Phase.Stopping -> Unit
                     current.isRecorderStarted -> requestStop(StopReason.CameraLost)
-                    else -> {
-                        current.cameraProblem = problem
-                        cancelPreparation(current, notice = null)
-                    }
+                    else -> cancelPreparation(current, notice = null)
                 }
             }
             Phase.CameraOff, is Phase.Failed -> Unit
@@ -302,9 +306,9 @@ class RecordingSession(
         restartStallTimeout()
     }
 
-    private fun onProgress(durationMs: Long) {
+    private fun onProgress(durationMs: Long, hasAudio: Boolean) {
         val recording = phase as? Phase.Recording ?: return
-        phase = recording.copy(elapsedMs = durationMs)
+        phase = recording.copy(elapsedMs = durationMs, hasAudio = hasAudio)
         restartStallTimeout()
         checkStorage(durationMs)
     }

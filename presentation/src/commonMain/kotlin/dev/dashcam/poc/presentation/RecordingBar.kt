@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -17,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -28,11 +30,14 @@ import kotlinx.coroutines.flow.StateFlow
 @Composable
 fun RecordingBar(session: StateFlow<SessionState>, onClick: () -> Unit) {
     val state by session.collectAsStateWithLifecycle()
-    val text = when (val phase = state.phase) {
+    val phase = state.phase
+    val text = when (phase) {
         is Phase.Recording -> Strings.recordingTime(formatTimer(phase.elapsedMs))
         is Phase.Stopping -> Strings.SAVING
         else -> return
     }
+    // Without the background permit, the screen going off would end the recording.
+    val mustStayOpen = phase is Phase.Recording && !phase.continuesInBackground
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -43,13 +48,23 @@ fun RecordingBar(session: StateFlow<SessionState>, onClick: () -> Unit) {
             .clip(PanelShape)
             .background(DashCamColors.Surface)
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp),
+            .then(if (mustStayOpen) Modifier.keepScreenOn() else Modifier)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
         Box(Modifier.size(12.dp).background(DashCamColors.Record, CircleShape))
-        Text(
-            text,
-            color = DashCamColors.Text,
-            style = MaterialTheme.typography.titleMedium.merge(TextStyle(fontFeatureSettings = "tnum")),
-        )
+        Column {
+            Text(
+                text,
+                color = DashCamColors.Text,
+                style = MaterialTheme.typography.titleMedium.merge(TextStyle(fontFeatureSettings = "tnum")),
+            )
+            if (mustStayOpen) {
+                Text(
+                    Strings.KEEP_APP_OPEN,
+                    color = DashCamColors.Warning,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
     }
 }

@@ -207,12 +207,12 @@ class CameraXVideoRecorder(
             videoCapture,
         )
         val state = boundCamera.cameraInfo.cameraState
-        val observer = CameraStateObserver()
+        val observer = CameraStateObserver(::emit)
         camera = OpenCamera(provider, preview, videoCapture, state, observer)
         displayManager.registerDisplayListener(rotationListener, Handler(Looper.getMainLooper()))
         cameraLifecycle.moveTo(Lifecycle.State.RESUMED)
         state.observe(cameraLifecycle, observer)
-        observer.isInitialValue = false
+        observer.isSubscribing = false
     }
 
     private fun providePreview(request: SurfaceRequest, sensorRotation: Int) {
@@ -234,39 +234,24 @@ class CameraXVideoRecorder(
         if (activeRecording == null) camera?.videoCapture?.targetRotation = _displayRotation.value
     }
 
-    private inner class CameraStateObserver : Observer<CameraState> {
-        /** The value delivered while subscribing can still describe the previous opening. */
-        var isInitialValue = true
-        private var isReady = false
-
-        override fun onChanged(value: CameraState) {
-            val problem = value.error?.let { problemFor(it.code) }
-            if (problem != null) {
-                if (!isInitialValue) emit(RecorderEvent.CameraFailed(problem))
-            } else if (value.type == CameraState.Type.OPEN && !isReady) {
-                isReady = true
-                emit(RecorderEvent.CameraReady)
-            }
-        }
-    }
-
     private fun startRecording(recorder: Recorder, draft: RecordingDraft, withAudio: Boolean): Recording {
         val output = FileOutputOptions.Builder(files.pending(draft.id)).build()
         val pending = recorder.prepareRecording(context, output)
-        val hasAudio = withAudio &&
+        val canRecordAudio = withAudio &&
             context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        if (hasAudio) pending.withAudioEnabled()
+        if (canRecordAudio) pending.withAudioEnabled()
 
         var lastProgressMs = 0L
         return pending.start(context.mainExecutor) { event ->
             when (event) {
-                is VideoRecordEvent.Start -> emit(RecorderEvent.Started(draft.id, hasAudio))
+                is VideoRecordEvent.Start ->
+                    emit(RecorderEvent.Started(draft.id, event.recordingStats.audioStats.hasAudio()))
                 is VideoRecordEvent.Status -> {
                     // CameraX reports every encoded frame, far more often than anyone needs.
                     val durationMs = TimeUnit.NANOSECONDS.toMillis(event.recordingStats.recordedDurationNanos)
                     if (durationMs - lastProgressMs >= PROGRESS_INTERVAL_MS) {
                         lastProgressMs = durationMs
-                        emit(RecorderEvent.Progress(draft.id, durationMs))
+                        emit(RecorderEvent.Progress(draft.id, durationMs, event.recordingStats.audioStats.hasAudio()))
                     }
                 }
                 is VideoRecordEvent.Finalize -> {
@@ -303,25 +288,5 @@ class CameraXVideoRecorder(
                 VideoQuality.Standard -> Quality.HD
                 VideoQuality.SpaceSaver -> Quality.SD
             }
-
-        /** Null for errors CameraX recovers from; the session's timeouts cover failed recovery. */
-        fun problemFor(errorCode: Int): CameraProblem? = when (errorCode) {
-            CameraState.ERROR_OTHER_RECOVERABLE_ERROR -> null
-            CameraState.ERROR_CAMERA_IN_USE,
-            CameraState.ERROR_MAX_CAMERAS_IN_USE,
-            -> CameraProblem.InUse
-            CameraState.ERROR_CAMERA_DISABLED,
-            CameraState.ERROR_DO_NOT_DISTURB_MODE_ENABLED,
-            -> CameraProblem.Disabled
-            else -> CameraProblem.Unknown
-        }
-
-        fun finishCauseFor(error: Int): FinishCause = when (error) {
-            VideoRecordEvent.Finalize.ERROR_NONE -> FinishCause.Requested
-            VideoRecordEvent.Finalize.ERROR_INSUFFICIENT_STORAGE -> FinishCause.StorageFull
-            VideoRecordEvent.Finalize.ERROR_SOURCE_INACTIVE -> FinishCause.SourceLost
-            VideoRecordEvent.Finalize.ERROR_NO_VALID_DATA -> FinishCause.NoData
-            else -> FinishCause.EncoderError
-        }
     }
 }

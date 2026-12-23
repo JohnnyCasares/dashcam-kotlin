@@ -256,14 +256,14 @@ It outlives any screen, so finalising and committing always complete. `after sto
 | Stopping | Finished | `commit()`; notice Saved or NotSaved(reason) -> after stopping |
 | Stopping | 5 s without Finished | `closeCamera()`; after 5 s more commit anyway, set notice -> Failed(Timeout), or CameraOff if not wanted |
 | Stopping | wanted changes | remember only; used by "after stopping" |
-| Stopping | CameraFailed | remember; after the commit `closeCamera()` -> Failed(Unknown) if still wanted |
+| Stopping | CameraFailed | remember; after the commit `closeCamera()` -> Failed(that problem) if still wanted |
 | any | Started/Progress/Finished for another draft | ignore |
 | any | anything else | ignore |
 
 Rules:
 - **Always call `commit()`, whatever the finish cause.** The repository decides by inspecting the file.
-- If `commit()` throws, leave the draft for recovery at next launch and show NotSaved.
-- After CameraLost, close the camera and go to Failed(Unknown) so the user can retry.
+- If `commit()` throws, keep the draft for recovery and show SavedLater (see PLAN-V2.md, section 5).
+- After CameraLost, close the camera and go to Failed with the reported problem, or Unknown, so the user can retry.
 - Saved(User) is the quiet normal case; the other reasons explain what happened.
 
 ## 5. Data layer (Android)
@@ -284,7 +284,7 @@ Rules:
 - Bind to a **private `LifecycleOwner`** (a `LifecycleRegistry` moved to RESUMED on open and CREATED on close), never to the Activity. The domain controls the camera.
 - `ProcessCameraProvider.awaitInstance(context)` suspends. Use a generation counter so a `closeCamera()` during the wait cancels the open.
 - Use cases: `Preview` + `VideoCapture<Recorder>`, back camera. `QualitySelector.fromOrderedList(listOf(FHD, HD, SD), FallbackStrategy.lowerQualityOrHigherThan(SD))`, `setTargetVideoEncodingBitRate(10_000_000)`. Leave the recorder's 50 MB storage guard as a backstop.
-- Emit `CameraReady` when `cameraInfo.cameraState` first reaches OPEN. Ignore an error in the value delivered while subscribing: it can still describe the previous opening. Map state errors: `CAMERA_IN_USE`, `MAX_CAMERAS_IN_USE` -> InUse; `CAMERA_DISABLED`, `DO_NOT_DISTURB_MODE_ENABLED` -> Disabled; others -> Unknown. Ignore `ERROR_OTHER_RECOVERABLE_ERROR` (CameraX retries; the 10 s and 5 s timeouts cover failure). Bind exceptions: no back camera -> NoCamera, else Unknown.
+- Emit `CameraReady` when `cameraInfo.cameraState` first reaches OPEN. Ignore the value delivered while subscribing: it still describes the previous opening. Map state errors: `CAMERA_IN_USE`, `MAX_CAMERAS_IN_USE` -> InUse; `CAMERA_DISABLED`, `DO_NOT_DISTURB_MODE_ENABLED` -> Disabled; others -> Unknown. Ignore `ERROR_OTHER_RECOVERABLE_ERROR` (CameraX retries; the 10 s and 5 s timeouts cover failure). Bind exceptions: no back camera -> NoCamera, else Unknown.
 - `start`: `recorder.prepareRecording(context, FileOutputOptions.Builder(file).build())`; `withAudioEnabled()` only if RECORD_AUDIO is granted; `start(mainExecutor, listener)`. **Keep a strong reference to `Recording`**; if garbage collected, recording stops.
 - Map events: Start -> Started; Status -> Progress (`recordingStats.recordedDurationNanos`, passed on at most every 200 ms of recording); Finalize -> Finished: NONE -> Requested, INSUFFICIENT_STORAGE -> StorageFull, SOURCE_INACTIVE -> SourceLost, NO_VALID_DATA -> NoData, others -> EncoderError.
 - `stop()` ends the `Recording`. **Do not unbind until Finalize arrives**; the session closes the camera afterwards.
@@ -384,7 +384,7 @@ Notices are a bar above the controls. Saved(User) hides after 4 s; others stay u
 
 ## 8. Unit tests
 
-`./gradlew :domain:jvmTest :data:testAndroidHostTest :presentation:testAndroidHostTest`
+`./gradlew :domain:jvmTest :data:testAndroidHostTest :presentation:testAndroidHostTest :androidApp:testDebugUnitTest`
 
 Session tests use `runTest`, virtual time and fakes. Cover **every row** of the transition table, in particular:
 
@@ -478,7 +478,7 @@ Each step ends with a passing build.
 6. Full checks, then all device tests:
 
 ```bash
-./gradlew :domain:jvmTest :data:testAndroidHostTest :presentation:testAndroidHostTest :androidApp:lintDebug :androidApp:assembleDebug
+./gradlew :domain:jvmTest :data:testAndroidHostTest :presentation:testAndroidHostTest :androidApp:testDebugUnitTest :androidApp:lintDebug :androidApp:assembleDebug
 ./gradlew :domain:compileKotlinIosArm64 :domain:compileKotlinIosSimulatorArm64 :presentation:compileKotlinIosArm64 :presentation:compileKotlinIosSimulatorArm64
 # dependency rule: each must print nothing
 grep -rnE '^import (android|androidx|java|javax)\.' domain/src

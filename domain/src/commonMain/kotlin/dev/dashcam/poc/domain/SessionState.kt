@@ -12,6 +12,7 @@ sealed interface Phase {
     data object Starting : Phase
     data class Recording(
         val elapsedMs: Long,
+        /** Can change while recording, for example when a phone call takes the microphone. */
         val hasAudio: Boolean,
         /** False: the recording stops, and is saved, when the app is left. */
         val continuesInBackground: Boolean,
@@ -31,7 +32,11 @@ enum class CameraProblem { InUse, Disabled, NoCamera, Timeout, Unknown }
 
 sealed interface Notice {
     data class Saved(val reason: StopReason) : Notice
+    /** There was no footage to keep. */
     data class NotSaved(val reason: StopReason) : Notice
+
+    /** The footage is safe but could not be added to the videos yet; that is tried again later. */
+    data object SavedLater : Notice
     data object StorageLowCannotStart : Notice
     data object StorageUnavailable : Notice
 }

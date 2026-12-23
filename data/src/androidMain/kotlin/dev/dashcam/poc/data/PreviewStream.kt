@@ -12,7 +12,10 @@ class PreviewStream(
     val bufferSize: Size,
     /** Clockwise degrees from the sensor's picture to the phone's natural orientation. */
     val sensorRotation: Int,
-)
+) {
+    /** The view that borrowed [texture] last; a new screen can take it before the old one is gone. */
+    var borrower: Any? = null
+}
 
 /** TextureView resizes the buffers of any texture it is given; the camera's size must win. */
 internal class PreviewTexture(size: Size) : SurfaceTexture(/* singleBufferMode = */ false) {

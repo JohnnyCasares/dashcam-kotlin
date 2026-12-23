@@ -21,8 +21,7 @@ kotlin {
             implementation(libs.activity)
             implementation(libs.camera.camera2)
             implementation(libs.camera.lifecycle)
-            // SurfaceRequest and VideoCapture types are visible to the composition root.
-            api(libs.camera.video)
+            implementation(libs.camera.video)
         }
         getByName("androidHostTest").dependencies {
             implementation(libs.kotlin.test)

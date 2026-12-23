@@ -35,4 +35,6 @@ dependencies {
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.ui)
+    testImplementation(libs.kotlin.test.junit)
+    testImplementation(libs.coroutines.test)
 }

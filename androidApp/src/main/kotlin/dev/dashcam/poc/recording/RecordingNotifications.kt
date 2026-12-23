@@ -12,7 +12,7 @@ import dev.dashcam.poc.R
 import dev.dashcam.poc.presentation.Strings
 
 /** Builds and posts this app's notifications. Without the permission Android drops them silently. */
-class RecordingNotifications(private val context: Context) {
+class RecordingNotifications(private val context: Context) : RecordingAlerts.AlertDisplay {
 
     private val manager = context.getSystemService(NotificationManager::class.java)
 
@@ -52,7 +52,7 @@ class RecordingNotifications(private val context: Context) {
 
     fun updateRecording(notification: Notification) = manager.notify(RECORDING_ID, notification)
 
-    fun showAlert(text: String) = manager.notify(
+    override fun showAlert(text: String) = manager.notify(
         ALERT_ID,
         Notification.Builder(context, ALERT_CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
@@ -64,7 +64,7 @@ class RecordingNotifications(private val context: Context) {
             .build(),
     )
 
-    fun cancelAlert() = manager.cancel(ALERT_ID)
+    override fun cancelAlert() = manager.cancel(ALERT_ID)
 
     private fun ongoing(title: String): Notification.Builder {
         val builder = Notification.Builder(context, RECORDING_CHANNEL)

@@ -18,7 +18,6 @@ class CameraPreviewView(context: Context, private val stream: PreviewStream) :
 
     init {
         surfaceTextureListener = this
-        attachStream()
     }
 
     fun setDisplayRotation(rotation: Int) {
@@ -31,7 +30,11 @@ class CameraPreviewView(context: Context, private val stream: PreviewStream) :
         updateTransform()
     }
 
-    /** After the window was hidden, the view comes back with an empty texture of its own. */
+    /**
+     * The view starts with an empty texture of its own, also after its window was hidden. The
+     * stream must not be attached any earlier: Android 15 leaves a frame rate listener on the first
+     * texture, with no public way to remove it, and that would keep the Activity in memory.
+     */
     override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) = attachStream()
 
     override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) = Unit
@@ -39,10 +42,21 @@ class CameraPreviewView(context: Context, private val stream: PreviewStream) :
     override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = Unit
 
     /** False: the camera still draws into the texture, and the next view will show it. */
-    override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean = texture !== stream.texture
+    override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
+        if (texture !== stream.texture) return true
+        // TextureView leaves its frame listener behind, which would keep this view and its Activity
+        // in memory for the rest of the recording.
+        if (stream.borrower === this) {
+            texture.setOnFrameAvailableListener(null)
+            stream.borrower = null
+        }
+        return false
+    }
 
     private fun attachStream() {
-        if (!stream.texture.isReleased && surfaceTexture !== stream.texture) setSurfaceTexture(stream.texture)
+        if (stream.texture.isReleased || surfaceTexture === stream.texture) return
+        setSurfaceTexture(stream.texture)
+        stream.borrower = this
     }
 
     /**
