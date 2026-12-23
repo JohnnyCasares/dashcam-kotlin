@@ -1,12 +1,16 @@
 package dev.dashcam.poc.presentation
 
 import dev.dashcam.poc.domain.AppPermission
+import dev.dashcam.poc.domain.CameraMode
+import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.PermissionStatus.Denied
 import dev.dashcam.poc.domain.PermissionStatus.Granted
 import dev.dashcam.poc.domain.PermissionStatus.PermanentlyDenied
 import dev.dashcam.poc.domain.RecordingLimits
 import dev.dashcam.poc.domain.RecordingSession
 import dev.dashcam.poc.domain.VideoQuality
+import dev.dashcam.poc.presentation.settings.CamerasUiState
+import dev.dashcam.poc.presentation.settings.QualitySupport
 import dev.dashcam.poc.presentation.settings.SettingsViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -76,8 +80,48 @@ class SettingsViewModelTest {
         viewModel.refresh()
         assertEquals(
             listOf(VideoQuality.High),
-            state.qualities.filter { !it.isSupported }.map { it.quality },
+            state.qualities.filter { it.support == QualitySupport.NotOnThisPhone }.map { it.quality },
         )
+        assertEquals(VideoQuality.Standard, state.qualities.first().recordedAs)
+
+        viewModel.selectCameraMode(CameraMode.FrontAndRear)
+        capabilities.supportedByBoth = setOf(VideoQuality.Standard)
+        viewModel.refresh()
+        assertEquals(
+            listOf(QualitySupport.NotOnThisPhone, QualitySupport.Supported, QualitySupport.NotWithBothCameras),
+            state.qualities.map { it.support },
+        )
+    }
+
+    @Test
+    fun frontAndRearIsOfferedOnlyIfThePhoneSupportsIt() = settingsTest {
+        assertEquals(null, state.cameras.supportsBoth)
+        viewModel.refresh()
+        assertEquals(true, state.cameras.supportsBoth)
+        viewModel.selectCameraMode(CameraMode.FrontAndRear)
+        viewModel.selectLayout(DualLayout.Split)
+        assertEquals(CamerasUiState(CameraMode.FrontAndRear, DualLayout.Split, supportsBoth = true), state.cameras)
+        assertEquals(CameraMode.FrontAndRear, settings.settings.value.cameraMode)
+
+        capabilities.supportsBoth = false
+        viewModel.refresh()
+        assertEquals(CamerasUiState(CameraMode.RearOnly, DualLayout.Split, supportsBoth = false), state.cameras)
+    }
+
+    @Test
+    fun qualitiesBelongToTheChosenCameras() = settingsTest {
+        capabilities.supportedByBoth = setOf(VideoQuality.Standard)
+        viewModel.refresh()
+        assertTrue(state.qualities.all { it.support == QualitySupport.Supported && it.recordedAs == it.quality })
+        viewModel.selectCameraMode(CameraMode.FrontAndRear)
+        assertEquals(
+            listOf(QualitySupport.NotWithBothCameras, QualitySupport.Supported, QualitySupport.NotWithBothCameras),
+            state.qualities.map { it.support },
+        )
+        assertEquals(List(3) { VideoQuality.Standard }, state.qualities.map { it.recordedAs })
+        assertEquals(VideoQuality.High, state.qualities.single { it.isSelected }.quality)
+        viewModel.selectCameraMode(CameraMode.RearOnly)
+        assertTrue(state.qualities.all { it.support == QualitySupport.Supported })
     }
 
     @Test

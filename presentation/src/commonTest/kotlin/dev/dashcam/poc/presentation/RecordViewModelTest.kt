@@ -1,7 +1,10 @@
 package dev.dashcam.poc.presentation
 
 import dev.dashcam.poc.domain.AppPermission
+import dev.dashcam.poc.domain.AppSettings
+import dev.dashcam.poc.domain.CameraMode
 import dev.dashcam.poc.domain.CameraProblem
+import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.FinishCause
 import dev.dashcam.poc.domain.Notice
 import dev.dashcam.poc.domain.PermissionState
@@ -191,6 +194,25 @@ class RecordViewModelTest {
         recorder.openResult = success
         act { retryCamera() }
         assertEquals(Phase.Ready, camera.phase)
+        assertEquals(2, recorder.openCount)
+    }
+
+    @Test
+    fun rearOnlyIsAWayOutWhenBothCamerasFail() = viewModelTest {
+        val success = recorder.openResult
+        settings.settings.value = AppSettings(cameraMode = CameraMode.FrontAndRear)
+        recorder.openResult = RecorderEvent.CameraFailed(CameraProblem.FrontCamera)
+        act { onVisibleChanged(true) }
+        assertEquals(Phase.Failed(CameraProblem.FrontCamera), camera.phase)
+        assertTrue(camera.canUseRearOnly)
+        assertEquals(DualLayout.Inset, recorder.lastConfig?.dualLayout)
+
+        recorder.openResult = success
+        act { useRearOnly() }
+        assertEquals(Phase.Ready, camera.phase)
+        assertFalse(camera.canUseRearOnly)
+        assertEquals(CameraMode.RearOnly, settings.settings.value.cameraMode)
+        assertNull(recorder.lastConfig?.dualLayout)
         assertEquals(2, recorder.openCount)
     }
 

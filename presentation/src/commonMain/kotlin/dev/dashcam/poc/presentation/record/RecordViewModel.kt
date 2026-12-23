@@ -3,6 +3,8 @@ package dev.dashcam.poc.presentation.record
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.dashcam.poc.domain.AppPermission
+import dev.dashcam.poc.domain.AppSettings
+import dev.dashcam.poc.domain.CameraMode
 import dev.dashcam.poc.domain.Notice
 import dev.dashcam.poc.domain.PermissionGateway
 import dev.dashcam.poc.domain.PermissionState
@@ -38,6 +40,8 @@ sealed interface RecordUiState {
         val zoom: ZoomState?,
         /** The user tried to change the lens during a recording. */
         val lensLocked: Boolean,
+        /** Both cameras are in use, so using one may solve a problem. */
+        val canUseRearOnly: Boolean,
     ) : RecordUiState
 }
 
@@ -54,10 +58,10 @@ class RecordViewModel(
     private var hasPinched = false
 
     val uiState: StateFlow<RecordUiState> =
-        combine(session.state, permissionState, lensLocked, ::toUiState).stateIn(
+        combine(session.state, permissionState, lensLocked, settings.settings, ::toUiState).stateIn(
             viewModelScope,
             SharingStarted.Eagerly,
-            toUiState(session.state.value, permissionState.value, lensLocked.value),
+            toUiState(session.state.value, permissionState.value, lensLocked.value, settings.settings.value),
         )
 
     init {
@@ -132,6 +136,13 @@ class RecordViewModel(
 
     fun retryCamera() = session.retry()
 
+    fun useRearOnly() {
+        viewModelScope.launch {
+            settings.setCameraMode(CameraMode.RearOnly)
+            session.retry()
+        }
+    }
+
     fun dismissNotice() = session.dismissNotice()
 
     private fun saveZoom(zoom: Zoom) {
@@ -164,6 +175,7 @@ class RecordViewModel(
         session: SessionState,
         permissions: PermissionState,
         lensLocked: Boolean,
+        settings: AppSettings,
     ): RecordUiState =
         if (permissions.camera == PermissionStatus.Granted) {
             RecordUiState.Camera(
@@ -172,6 +184,7 @@ class RecordViewModel(
                 micMissing = permissions.microphone != PermissionStatus.Granted,
                 zoom = session.zoom,
                 lensLocked = lensLocked,
+                canUseRearOnly = settings.cameraMode == CameraMode.FrontAndRear,
             )
         } else {
             RecordUiState.NeedsPermission(

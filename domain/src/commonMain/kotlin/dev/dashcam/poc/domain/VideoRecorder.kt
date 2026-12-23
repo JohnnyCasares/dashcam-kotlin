@@ -2,14 +2,22 @@ package dev.dashcam.poc.domain
 
 import kotlinx.coroutines.flow.Flow
 
-data class CameraConfig(val quality: VideoQuality, val zoom: Zoom)
+data class CameraConfig(
+    val quality: VideoQuality,
+    val zoom: Zoom,
+    /** Null for the rear camera only. */
+    val dualLayout: DualLayout? = null,
+)
 
 /** The camera and its encoder. Call on the main thread. */
 interface VideoRecorder {
     /** For a single collector; no event is dropped. */
     val events: Flow<RecorderEvent>
 
-    /** A wide lens that cannot be opened is replaced by the main one, without zoom. */
+    /**
+     * A wide lens that cannot be opened is replaced by the main one, without zoom. Phones that
+     * cannot use both cameras open the rear one.
+     */
     fun openCamera(config: CameraConfig)
 
     /** Takes effect on the running camera, also while recording. Ignored while it is closed. */

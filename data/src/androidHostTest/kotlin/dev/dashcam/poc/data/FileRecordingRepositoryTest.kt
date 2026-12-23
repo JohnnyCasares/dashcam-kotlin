@@ -1,5 +1,6 @@
 package dev.dashcam.poc.data
 
+import dev.dashcam.poc.domain.LateCommit
 import dev.dashcam.poc.domain.RecordingDraft
 import java.io.File
 import java.io.IOException
@@ -194,9 +195,36 @@ class FileRecordingRepositoryTest {
         files.pending(draft.id).writeText("10")
         storage = null
         assertFailsWith<IOException> { repository.commit(draft) }
+        assertEquals(mapOf(draft.id to LateCommit.Waiting), repository.lateCommits.value)
         storage = root
         assertEquals(1, repository.recoverInterrupted())
+        assertEquals(mapOf(draft.id to LateCommit.Saved), repository.lateCommits.value)
         assertEquals(listOf(draft.id), files.listFinished().map { it.name })
+    }
+
+    @Test
+    fun lateDraftWithoutFootageIsReportedAsDropped() = runTest {
+        val repository = repository()
+        val draft = repository.createDraft()
+        files.pending(draft.id).writeBytes(ByteArray(100))
+        storage = null
+        assertFailsWith<IOException> { repository.commit(draft) }
+        storage = root
+        repository.refresh()
+        assertEquals(mapOf(draft.id to LateCommit.Dropped), repository.lateCommits.value)
+        assertEquals(emptyList(), files.listPending())
+        assertEquals(emptyList(), repository.recordings.value)
+    }
+
+    @Test
+    fun lateDraftThatStillCannotBeMovedKeepsWaiting() = runTest {
+        val repository = repository()
+        val draft = repository.createDraft()
+        files.pending(draft.id).writeText("10")
+        File(finishedDirectory, "${draft.id}/blocker").mkdirs()
+        assertFailsWith<IOException> { repository.commit(draft) }
+        repository.refresh()
+        assertEquals(mapOf(draft.id to LateCommit.Waiting), repository.lateCommits.value)
     }
 
     @Test

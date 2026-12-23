@@ -4,10 +4,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.dashcam.poc.domain.AppPermission
 import dev.dashcam.poc.domain.AppSettings
+import dev.dashcam.poc.domain.CameraMode
+import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.PermissionState
 import dev.dashcam.poc.domain.PermissionStatus
 import dev.dashcam.poc.domain.SessionState
 import dev.dashcam.poc.domain.VideoQuality
+import dev.dashcam.poc.domain.closestIn
 import dev.dashcam.poc.domain.isBusy
 import dev.dashcam.poc.presentation.AppDependencies
 import kotlinx.coroutines.CancellationException
@@ -19,15 +22,27 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+enum class QualitySupport { Supported, NotWithBothCameras, NotOnThisPhone }
+
 data class QualityOption(
     val quality: VideoQuality,
     val isSelected: Boolean,
-    val isSupported: Boolean,
+    val support: QualitySupport,
+    /** What a recording really gets if this is chosen; differs from [quality] if that is not supported. */
+    val recordedAs: VideoQuality,
     /** How much more can be recorded; null if the free space is unknown. */
     val roomMs: Long?,
 )
 
+data class CamerasUiState(
+    val mode: CameraMode,
+    val layout: DualLayout,
+    /** Null until the phone has answered. */
+    val supportsBoth: Boolean?,
+)
+
 data class SettingsUiState(
+    val cameras: CamerasUiState,
     val qualities: List<QualityOption>,
     val appliesToNextRecording: Boolean,
     val notificationsOff: Boolean,
@@ -38,9 +53,13 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
     /** What has to be asked for, rather than observed. */
     private data class PhoneState(
         val permissions: PermissionState,
-        val supportedQualities: Set<VideoQuality> = VideoQuality.entries.toSet(),
+        val supportsBoth: Boolean? = null,
+        val supportedQualities: Map<CameraMode, Set<VideoQuality>> = emptyMap(),
         val freeBytes: Long? = null,
-    )
+    ) {
+        /** All of them until the phone has answered. */
+        fun qualities(mode: CameraMode) = supportedQualities[mode] ?: VideoQuality.entries.toSet()
+    }
 
     private val permissions = dependencies.permissions
     private val phone = MutableStateFlow(PhoneState(permissions.current()))
@@ -66,13 +85,23 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
             phone.update { it.copy(freeBytes = freeBytes) }
         }
         viewModelScope.launch {
-            val supported = dependencies.capabilities.supportedQualities()
+            val supportsBoth = dependencies.capabilities.supportsFrontAndRear()
+            phone.update { it.copy(supportsBoth = supportsBoth) }
+            val supported = CameraMode.entries.associateWith { dependencies.capabilities.supportedQualities(it) }
             phone.update { it.copy(supportedQualities = supported) }
         }
     }
 
     fun selectQuality(quality: VideoQuality) {
         viewModelScope.launch { dependencies.settings.setVideoQuality(quality) }
+    }
+
+    fun selectCameraMode(mode: CameraMode) {
+        viewModelScope.launch { dependencies.settings.setCameraMode(mode) }
+    }
+
+    fun selectLayout(layout: DualLayout) {
+        viewModelScope.launch { dependencies.settings.setDualLayout(layout) }
     }
 
     fun turnOnNotifications() {
@@ -86,18 +115,28 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
         }
     }
 
-    private fun toUiState(settings: AppSettings, session: SessionState, phone: PhoneState) = SettingsUiState(
-        qualities = VideoQuality.entries.map { quality ->
-            QualityOption(
-                quality = quality,
-                isSelected = quality == settings.videoQuality,
-                isSupported = quality in phone.supportedQualities,
-                roomMs = phone.freeBytes?.let { roomMs(it, quality) },
-            )
-        },
-        appliesToNextRecording = session.phase.isBusy,
-        notificationsOff = phone.permissions.notifications != PermissionStatus.Granted,
-    )
+    private fun toUiState(settings: AppSettings, session: SessionState, phone: PhoneState): SettingsUiState {
+        // A choice from another phone, restored here, means the rear camera, and is shown as that.
+        val mode = if (phone.supportsBoth == false) CameraMode.RearOnly else settings.cameraMode
+        return SettingsUiState(
+            cameras = CamerasUiState(mode, settings.dualLayout, phone.supportsBoth),
+            qualities = VideoQuality.entries.map { quality ->
+                QualityOption(
+                    quality = quality,
+                    isSelected = quality == settings.videoQuality,
+                    support = when (quality) {
+                        in phone.qualities(mode) -> QualitySupport.Supported
+                        in phone.qualities(CameraMode.RearOnly) -> QualitySupport.NotWithBothCameras
+                        else -> QualitySupport.NotOnThisPhone
+                    },
+                    recordedAs = quality.closestIn(phone.qualities(mode)) ?: quality,
+                    roomMs = phone.freeBytes?.let { roomMs(it, quality) },
+                )
+            },
+            appliesToNextRecording = session.phase.isBusy,
+            notificationsOff = phone.permissions.notifications != PermissionStatus.Granted,
+        )
+    }
 
     private fun roomMs(freeBytes: Long, quality: VideoQuality): Long {
         val usableBytes = (freeBytes - dependencies.limits.minFreeToContinue).coerceAtLeast(0)

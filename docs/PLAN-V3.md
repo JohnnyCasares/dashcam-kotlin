@@ -43,6 +43,8 @@ What the user sees:
 - The angle alone picked the wrong camera. CameraX lists more cameras than expected: 61 (logical) and 100 repeat the main lens with its wrong sensor size, so they look 107 degrees wide, and recording from 61 takes the phone's camera service down for about 5 seconds. A wide lens must therefore also have a **shorter focal length than the main lens** (21: 1.86 mm; main, 61 and 100: 5.43 mm).
 - A wide lens that reports a fault, or is not ready after 4 seconds, is replaced by the main lens. The main lens is opened 1 second later, because CameraX gives up on a camera opened before it notices that the service is gone; after that it waits for the service by itself. Tested with camera 61 as a really broken lens.
 - A wide lens that fails after it was ready is not offered again either, so that "Try again" opens the main lens.
+- The search runs until it gets an answer, normally once. An exception during it counts as "no wide lens" for that opening, so a faulty extra camera cannot block the main one.
+- **Known limit:** a wide lens that opens and shows a picture but cannot record is not retired. Each attempt ends with "no video was captured", and the user has to choose `1x`. Telling a lens fault from an encoder fault would need a trial recording with the main lens, which is not worth it without a phone that has the problem.
 
 ## A3. Domain
 
@@ -135,7 +137,7 @@ Helpers and rules from PLAN.md and PLAN-V2.md section 9. **P+L** means once in p
 | Question | Decision |
 |---|---|
 | Method | CameraX **composition mode**: both cameras drawn into **one picture and one file** |
-| Layouts | **Split** (default, what the user described) and **Inset** (rear fills the picture, front in a corner) |
+| Layouts | **Inset** (default: the rear fills the picture, the front is in a corner) and **Split** (both next to each other). The default is one value, `AppSettings.dualLayout` |
 | Offered | Only if the device reports a front + rear combination |
 | Test phone | Settings shows the option greyed out: "This phone cannot use both cameras at the same time." Hiding it would look like a missing feature |
 | Default | Rear only |
@@ -175,7 +177,7 @@ Scale and offset in CameraX units (centre is 0, edges are -1 and 1, y points up)
 | Split, portrait | 0.64, (0, 0.36) | 0.36, (0, -0.64) | rear above front: 691x1229 and 389x691 |
 | Inset, both | 1.0, (0, 0) | 0.30, (0.66, 0.66), drawn on top | rear full size, front top right |
 
-Split gives the rear more room than an equal division (960x540 each), so the road stays usable. Black fills the rest: about 46 % of the picture. That is the price of Split; Settings says "Inset: sharper road view".
+Split gives the rear more room than an equal division (960x540 each), so the road stays usable. Black fills the rest: about 46 % of the picture. That is the price of Split; Settings describes Inset as the sharper road view.
 
 The preview shows exactly the composed picture, in the same shape. **In this mode the preview is fitted, not cropped to fill**, or the edges with the front picture would be cut off.
 
@@ -183,8 +185,8 @@ The preview shows exactly the composed picture, in the same shape. **In this mod
 
 ```kotlin
 enum class CameraMode { RearOnly, FrontAndRear }
-enum class DualLayout { Split, Inset }
-// AppSettings and CameraConfig gain cameraMode and dualLayout
+enum class DualLayout { Inset, Split }
+// AppSettings gains cameraMode and dualLayout; CameraConfig gains dualLayout, null for the rear camera only
 // CameraCapabilities: suspend fun supportsFrontAndRear(): Boolean
 //                     suspend fun supportedQualities(mode: CameraMode): Set<VideoQuality>
 CameraProblem.FrontCamera
@@ -192,26 +194,29 @@ CameraProblem.FrontCamera
 
 - Mode or layout changed: reopen when not recording, like quality. During a recording they apply to the next one.
 - Saved mode is `FrontAndRear` but the device does not support it: open rear only. The adapter decides this at open.
-- With both cameras `hasWideLens` is false, and a saved `WideLens` opens as `Ratio(1)`. Zoom acts on the rear picture.
-- **Failure of either camera ends the recording** as `CameraLost`: the file is kept, and the existing alert is raised in the background. The Failed screen names the front camera if it was the cause and offers "Use rear camera only" beside Retry. There is no automatic restart in the background, because Android restricts starting camera access from there.
+- With both cameras `hasWideLens` is false, and a saved `WideLens` opens as `Ratio(1)`; it returns with rear only, unless a ratio was chosen meanwhile. Zoom acts on the rear picture.
+- **Failure of either camera ends the recording** as `CameraLost`: the file is kept, and the existing alert is raised in the background. The Failed screen names the front camera if it failed for no known reason and offers "Use rear camera only" beside Retry. There is no automatic restart in the background, because Android restricts starting camera access from there.
 - The existing 5 s stall timeout already covers a front camera that stops silently. A rear camera that freezes without reporting an error is not detected (B8).
 
 ## B5. Data and preview
 
 - **Support:** `FEATURE_CAMERA_CONCURRENT` and a pair in `availableConcurrentCameraInfos` with one rear and one front camera. Prefer the pair with the default rear camera. Bind with the selectors of those infos, not with `DEFAULT_*`.
-- **Qualities:** those supported by both cameras.
+- **Qualities:** those supported by both cameras. If the chosen one is not among them, the next lower one is recorded, or else the next higher, and Settings says which.
 - **Bind:** `UseCaseGroup(preview, videoCapture)`, rear first, `bindToLifecycle(listOf(rearConfig, frontConfig))`. Set the target rotation of **both** use cases to the display rotation; otherwise the same offsets mean different things in preview and file.
+- **Layout after a rebind:** CameraX 1.7.0 keeps its camera object per lifecycle and pair, and a second bind ignores the composition settings it is given. The picture then has the new orientation but the old layout. So `ConcurrentCamera.setCompositionSettings` is called after every bind, before the camera starts.
 - **State:** observe `cameraState` of both infos. CameraReady when both are OPEN; an error of either is CameraFailed.
-- **Closing:** `unbindAll()` in both modes. The app owns every use case, so nothing else is affected.
-- **Rotation:** still frozen while recording. When idle, a rotation rebinds inside the adapter, since the layout depends on it. No extra CameraReady goes to the session. If `start` arrives meanwhile, it waits for the rebind; the 5 s start timeout still applies. After a recording, rebind once if the rotation changed.
-- **`PreviewStream`** gains `contentRotation` (null for one camera) and `fit: Boolean`. In dual mode `sensorRotation` is 0, and `CameraPreviewView` turns the picture by `-90 x (displayRotation - contentRotation)` and scales with `min` instead of `max`.
+- **Closing:** `unbindAll()` in both modes. The app owns every use case, so nothing else is affected. **Also after a bind that threw:** CameraX has then already switched to single or concurrent mode and refuses the other one until `unbindAll()`.
+- **Rotation:** still frozen while recording. When idle, a rotation rebinds inside the adapter, since the layout depends on it. No extra CameraReady goes to the session. If `start` arrives meanwhile, it waits for the rebind; the 5 s start timeout still applies. A rebind that is not ready after 10 s is reported as a failed camera. After a recording, rebind once if the rotation changed.
+- **`PreviewStream`** gains `contentRotation` (`ROTATION_0` for one camera) and `showsWholePicture: Boolean`. In dual mode `sensorRotation` is 0, and `CameraPreviewView` turns the picture by `-90 x (displayRotation - contentRotation)` and scales with `min` instead of `max`.
+- The preview shows the front camera mirrored, as people expect from a front camera; the file has it unmirrored.
+- With Inset, the buttons on the right partly cover the front picture in the landscape preview. The file is not affected.
 - The app-owned preview texture is still what keeps the background recording alive, as CameraX draws the composed preview into it.
 
 Foreground service, permissions, wake lock and audio do not change: the camera type covers both cameras.
 
 ## B6. Settings page
 
-Section "Cameras": two cards, "Rear only" and "Front and rear", with a small drawing of the layout. When the second is selected: "Split" and "Inset". Unsupported device: second card disabled, with the sentence from B1. Note: "Uses more battery and makes the phone warmer."
+Section "Cameras": two cards, "Rear only" and "Front and rear", with a small drawing of the layout. When the second is selected: "Split" and "Inset". Unsupported device: second card disabled, with the sentence from B1. Note: "Experimental. Uses more battery and makes the phone warmer."
 
 ## B7. Unit tests
 
@@ -251,6 +256,13 @@ Use `swangle`: with `-gpu swiftshader` the emulator crashed. Watch the log for `
 | 58 | **Test phone** | Option greyed out with its explanation; rear recording unchanged (repeat 25 and 45) |
 
 The emulated scene does not turn with the display, so in landscape the houses lie on their side, in opposite directions for front and rear. That is correct.
+
+*Notes from running these tests:*
+- Android 33 also stayed at 2048 MB with the 720x1280 screen.
+- The app reached 11-26 frames/s, with gaps up to 0.3 s in front and one of 0.3-0.6 s at the moment of pressing Home. A real phone has to show whether that is only the emulator.
+- The emulated rear scene sways so little that it can look frozen in landscape. Record at 5x to check that it moves.
+- Restarting the app hides layout faults after a rebind (B5), so 53 and 56 must switch layout and turn the display without a restart.
+- Killing `cameraserver` (after `adb root`) loses both cameras at once: the recording is saved and the alert raised. Losing only the front camera is covered by unit tests alone.
 
 **Unproven until the app runs on a real supporting phone:** frame rate and gaps (the emulator reached only 9-16 frames/s, with gaps up to 0.2 s), heat, battery, FHD with two cameras, long background recordings, true failure of one camera, and a frozen rear picture. Until then, label the option "Experimental" in Settings.
 

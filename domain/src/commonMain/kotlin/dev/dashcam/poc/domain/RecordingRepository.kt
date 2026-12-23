@@ -2,9 +2,15 @@ package dev.dashcam.poc.domain
 
 import kotlinx.coroutines.flow.StateFlow
 
+/** What became of a draft whose [RecordingRepository.commit] failed. */
+enum class LateCommit { Waiting, Saved, Dropped }
+
 interface RecordingRepository {
-    /** Newest first; null until the first [refresh] completes. A recording has the id of its draft. */
+    /** Newest first; null until the first [refresh] completes. */
     val recordings: StateFlow<List<Recording>?>
+
+    /** By draft id; only drafts of this process whose [commit] failed. */
+    val lateCommits: StateFlow<Map<String, LateCommit>>
 
     /**
      * Also tries again to save drafts whose [commit] failed. Throws if storage is unavailable.

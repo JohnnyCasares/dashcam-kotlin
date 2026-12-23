@@ -1,5 +1,6 @@
 package dev.dashcam.poc.presentation.settings
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -11,8 +12,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.selection.selectable
@@ -25,11 +28,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.dashcam.poc.domain.CameraMode
+import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.presentation.DashCamColors
 import dev.dashcam.poc.presentation.PanelShape
 import dev.dashcam.poc.presentation.PlatformViews
@@ -72,6 +78,7 @@ fun SettingsScreen(
             items(state.qualities, key = { it.quality }) { option ->
                 QualityCard(option, onSelect = { viewModel.selectQuality(option.quality) })
             }
+            camerasSection(state, viewModel)
             if (state.notificationsOff) {
                 item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle(Strings.NOTIFICATION_SECTION) }
                 item(span = { GridItemSpan(maxLineSpan) }) {
@@ -92,40 +99,116 @@ private fun SectionTitle(text: String, note: String? = null) {
     }
 }
 
+private fun LazyGridScope.camerasSection(state: SettingsUiState, viewModel: SettingsViewModel) {
+    val cameras = state.cameras
+    val note = Strings.APPLIES_TO_NEXT.takeIf { state.appliesToNextRecording }
+    item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle(Strings.CAMERAS, note) }
+    items(CameraMode.entries, key = { it }) { mode ->
+        val needsBoth = mode == CameraMode.FrontAndRear
+        OptionCard(
+            title = Strings.cameraModeName(mode),
+            isSelected = cameras.mode == mode,
+            isEnabled = !needsBoth || cameras.supportsBoth == true,
+            onSelect = { viewModel.selectCameraMode(mode) },
+            drawing = { LayoutDrawing(cameras.layout.takeIf { needsBoth }) },
+        ) {
+            if (needsBoth) {
+                Detail(if (cameras.supportsBoth == false) Strings.DUAL_UNAVAILABLE else Strings.DUAL_COST)
+            }
+        }
+    }
+    if (cameras.mode == CameraMode.FrontAndRear) {
+        item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle(Strings.DUAL_LAYOUT) }
+        items(DualLayout.entries, key = { it }) { layout ->
+            OptionCard(
+                title = Strings.layoutName(layout),
+                isSelected = cameras.layout == layout,
+                onSelect = { viewModel.selectLayout(layout) },
+                drawing = { LayoutDrawing(layout) },
+            ) {
+                Detail(Strings.layoutDescription(layout))
+            }
+        }
+    }
+}
+
 @Composable
 private fun QualityCard(option: QualityOption, onSelect: () -> Unit) {
-    val borderColor = if (option.isSelected) DashCamColors.Accent else Color.Transparent
+    OptionCard(
+        title = Strings.qualityName(option.quality),
+        isSelected = option.isSelected,
+        isEnabled = option.support == QualitySupport.Supported,
+        onSelect = onSelect,
+    ) {
+        Detail(Strings.qualityDescription(option.quality))
+        when (option.support) {
+            QualitySupport.Supported -> Unit
+            QualitySupport.NotWithBothCameras -> Detail(Strings.QUALITY_NOT_WITH_BOTH)
+            QualitySupport.NotOnThisPhone -> Detail(Strings.QUALITY_UNAVAILABLE)
+        }
+        if (option.isSelected && option.recordedAs != option.quality) {
+            Text(
+                Strings.recordsInstead(option.recordedAs),
+                color = DashCamColors.Warning,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        if (option.isSelected || option.support == QualitySupport.Supported) {
+            Detail(Strings.sizePerHour(formatSize(option.quality.bytesPerHour)))
+            option.roomMs?.let { Detail(Strings.roomFor(formatApproximateDuration(it))) }
+        }
+    }
+}
+
+@Composable
+private fun OptionCard(
+    title: String,
+    isSelected: Boolean,
+    onSelect: () -> Unit,
+    isEnabled: Boolean = true,
+    drawing: @Composable () -> Unit = {},
+    details: @Composable () -> Unit,
+) {
+    val borderColor = if (isSelected) DashCamColors.Accent else Color.Transparent
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 72.dp)
-            .alpha(if (option.isSupported) 1f else 0.5f)
+            .alpha(if (isEnabled || isSelected) 1f else 0.5f)
             .clip(PanelShape)
             .background(DashCamColors.Surface)
             .border(2.dp, borderColor, PanelShape)
-            .selectable(
-                selected = option.isSelected,
-                enabled = option.isSupported,
-                role = Role.RadioButton,
-                onClick = onSelect,
-            )
+            .selectable(selected = isSelected, enabled = isEnabled, role = Role.RadioButton, onClick = onSelect)
             .padding(16.dp),
     ) {
-        RadioButton(selected = option.isSelected, onClick = null)
+        RadioButton(selected = isSelected, onClick = null)
         Column(Modifier.weight(1f)) {
-            Text(
-                Strings.qualityName(option.quality),
-                color = DashCamColors.Text,
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Detail(Strings.qualityDescription(option.quality))
-            if (option.isSupported) {
-                Detail(Strings.sizePerHour(formatSize(option.quality.bytesPerHour)))
-                option.roomMs?.let { Detail(Strings.roomFor(formatApproximateDuration(it))) }
-            } else {
-                Detail(Strings.QUALITY_UNAVAILABLE)
+            Text(title, color = DashCamColors.Text, style = MaterialTheme.typography.titleMedium)
+            details()
+        }
+        drawing()
+    }
+}
+
+/** The video as it will look: the road in grey, the front camera in the accent colour. */
+@Composable
+private fun LayoutDrawing(layout: DualLayout?) {
+    Canvas(Modifier.size(width = 64.dp, height = 36.dp)) {
+        fun picture(color: Color, left: Float, top: Float, scale: Float) =
+            drawRect(color, Offset(size.width * left, size.height * top), size * scale)
+
+        drawRect(Color.Black)
+        when (layout) {
+            null -> picture(DashCamColors.SecondaryText, left = 0f, top = 0f, scale = 1f)
+            DualLayout.Inset -> {
+                picture(DashCamColors.SecondaryText, left = 0f, top = 0f, scale = 1f)
+                picture(DashCamColors.Accent, left = 0.68f, top = 0.02f, scale = 0.3f)
+            }
+            DualLayout.Split -> {
+                picture(DashCamColors.SecondaryText, left = 0f, top = 0.18f, scale = 0.64f)
+                picture(DashCamColors.Accent, left = 0.64f, top = 0.32f, scale = 0.36f)
             }
         }
     }

@@ -11,11 +11,13 @@ the shared code already compiles for iOS, but there is no iOS app yet.
   much recording time is left with each. A change during a recording applies to the next one.
 - **Zoom** with large buttons, also during a recording, or by pinching the preview. The choice is kept.
   Phones with a separate wide-angle lens get a **Wide** button, which works between recordings.
+- **Front and rear camera together** in one video, on phones that can run both at once: the front camera in a
+  corner of the road picture, or both next to each other. Experimental; other phones show the option greyed out.
 - When nothing is being recorded, leaving the app releases the camera.
 
 The design and the reasons behind it are in [docs/PLAN.md](docs/PLAN.md) and, for background
-recording and settings, [docs/PLAN-V2.md](docs/PLAN-V2.md), which wins where they differ. Zoom is part A of
-[docs/PLAN-V3.md](docs/PLAN-V3.md); part B (front and rear camera together) is not built yet.
+recording and settings, [docs/PLAN-V2.md](docs/PLAN-V2.md), which wins where they differ. Zoom and
+recording with both cameras are in [docs/PLAN-V3.md](docs/PLAN-V3.md).
 
 ## Modules
 
@@ -43,6 +45,7 @@ adb install -r androidApp/build/outputs/apk/debug/androidApp-debug.apk
 ```
 
 Tests on a real phone are described in section 9 of the first two plans and section A7 of the third.
+Section B8 there sets up an emulator with two cameras.
 
 Videos are in `Android/data/dev.dashcam.poc/files/Movies/recordings` on the phone, reachable over
 USB or `adb pull`.
@@ -60,6 +63,9 @@ USB or `adb pull`.
 - **Uninstalling the app deletes the videos.** They do not appear in the phone's own gallery.
 - Zoom is digital: far beyond 2x the picture gets larger, not more detailed.
 - The lens cannot be changed during a recording.
+- Recording with both cameras was tested only on an emulator, so its frame rate, heat and battery use on a real
+  phone are unknown. If one camera fails, the recording ends and is saved. A rear camera that
+  freezes without reporting an error is not noticed.
 - There is no loop recording: when storage runs low, recording stops.
 - If the app is killed, the last seconds of the video can be missing.
 - Turning the phone during a recording does not change the orientation of that video.

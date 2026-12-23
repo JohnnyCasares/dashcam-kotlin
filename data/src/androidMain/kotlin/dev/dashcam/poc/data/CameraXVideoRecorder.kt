@@ -3,22 +3,22 @@ package dev.dashcam.poc.data
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
-import android.hardware.camera2.CameraCharacteristics
+import android.graphics.SurfaceTexture
 import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.Display
 import android.view.Surface
-import androidx.camera.camera2.interop.cameraCharacteristics
-import androidx.camera.camera2.interop.cameraId
 import androidx.camera.core.CameraControl
 import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraState
+import androidx.camera.core.ConcurrentCamera.SingleCameraConfig
 import androidx.camera.core.DynamicRange
 import androidx.camera.core.Preview
 import androidx.camera.core.SurfaceRequest
+import androidx.camera.core.UseCaseGroup
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -37,7 +37,9 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.LiveData
 import dev.dashcam.poc.domain.CameraCapabilities
 import dev.dashcam.poc.domain.CameraConfig
+import dev.dashcam.poc.domain.CameraMode
 import dev.dashcam.poc.domain.CameraProblem
+import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.FinishCause
 import dev.dashcam.poc.domain.RecorderEvent
 import dev.dashcam.poc.domain.RecordingDraft
@@ -45,6 +47,7 @@ import dev.dashcam.poc.domain.VideoQuality
 import dev.dashcam.poc.domain.VideoRecorder
 import dev.dashcam.poc.domain.Zoom
 import dev.dashcam.poc.domain.ZoomCapabilities
+import dev.dashcam.poc.domain.closestIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
@@ -77,14 +80,18 @@ class CameraXVideoRecorder(
         }
     }
 
+    /** One camera, or two that are drawn into the same picture. */
     private class OpenCamera(
-        val provider: ProcessCameraProvider,
+        /** Follows every change of the zoom. */
+        var config: CameraConfig,
         val control: CameraControl,
-        val preview: Preview,
         val videoCapture: VideoCapture<Recorder>,
-        val state: LiveData<CameraState>,
-        val stateObserver: CameraStateObserver,
+        /** The `Surface.ROTATION_` value a composed picture was laid out for; null for one camera. */
+        val composedRotation: Int?,
+        val states: List<ObservedState>,
     )
+
+    private class ObservedState(val state: LiveData<CameraState>, val observer: CameraStateObserver)
 
     /** CameraX stops a recording whose object is garbage collected, so [recording] must be held. */
     private class ActiveRecording(val draftId: String, val recording: Recording)
@@ -104,12 +111,18 @@ class CameraXVideoRecorder(
     /** A `Surface.ROTATION_` value; up to date while the camera is open. */
     val displayRotation: StateFlow<Int> = _displayRotation.asStateFlow()
 
+    /** Set before binding, because a bind that fails still has to be undone. */
+    private var boundProvider: ProcessCameraProvider? = null
+
+    /** Null until everything is bound. */
     private var camera: OpenCamera? = null
 
     /** Changes whenever the camera is opened or closed, which invalidates an unfinished open. */
     private var generation = 0
 
     private var activeRecording: ActiveRecording? = null
+
+    private val lenses = CameraLenses(context)
 
     /** Until the next launch, the wide lens is then no longer offered. */
     private var isWideLensBroken = false
@@ -138,11 +151,7 @@ class CameraXVideoRecorder(
             } catch (e: Exception) {
                 Log.w(TAG, "Cannot open the camera", e)
                 if (openGeneration != generation) return@launch
-                if (config.zoom is Zoom.WideLens && !isWideLensBroken) {
-                    replaceWideLens(config)
-                } else {
-                    emit(RecorderEvent.CameraFailed(CameraProblem.Unknown))
-                }
+                emit(RecorderEvent.CameraFailed(CameraProblem.Unknown))
             }
         }
     }
@@ -161,17 +170,21 @@ class CameraXVideoRecorder(
     }
 
     override fun setZoomRatio(ratio: Float) {
-        camera?.control?.applyZoom(ratio)
+        val open = camera ?: return
+        open.config = open.config.copy(zoom = Zoom.Ratio(ratio))
+        open.control.applyZoom(ratio)
     }
 
     override fun closeCamera() {
         generation++
         activeRecording?.recording?.stop()
-        val open = camera ?: return
+        val provider = boundProvider ?: return
+        boundProvider = null
+        camera?.states?.forEach { it.state.removeObserver(it.observer) }
         camera = null
-        open.state.removeObserver(open.stateObserver)
         displayManager.unregisterDisplayListener(rotationListener)
-        open.provider.unbind(open.preview, open.videoCapture)
+        // Two cameras cannot be released in any other way, and nothing else uses the camera here.
+        provider.unbindAll()
         cameraLifecycle.moveTo(Lifecycle.State.CREATED)
         _previewStream.value = null
     }
@@ -196,11 +209,13 @@ class CameraXVideoRecorder(
         activeRecording?.recording?.stop()
     }
 
-    override suspend fun supportedQualities(): Set<VideoQuality> = try {
-        val cameraInfo = ProcessCameraProvider.awaitInstance(context)
-            .getCameraInfo(CameraSelector.DEFAULT_BACK_CAMERA)
-        val supported = Recorder.getVideoCapabilities(cameraInfo).getSupportedQualities(DynamicRange.SDR)
-        VideoQuality.entries.filter { it.resolution in supported }.toSet()
+    override suspend fun supportedQualities(mode: CameraMode): Set<VideoQuality> = try {
+        val provider = ProcessCameraProvider.awaitInstance(context)
+        val pair = if (mode == CameraMode.FrontAndRear) lenses.frontAndRear(provider) else null
+        qualitiesOf(
+            pair?.let { listOf(it.rear, it.front) }
+                ?: listOf(provider.getCameraInfo(CameraSelector.DEFAULT_BACK_CAMERA)),
+        )
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -209,57 +224,145 @@ class CameraXVideoRecorder(
         VideoQuality.entries.toSet()
     }
 
+    /** Those that every one of [cameras] can record. */
+    private fun qualitiesOf(cameras: List<CameraInfo>): Set<VideoQuality> {
+        val supported = cameras
+            .map { Recorder.getVideoCapabilities(it).getSupportedQualities(DynamicRange.SDR).toSet() }
+            .reduce(Set<Quality>::intersect)
+        return VideoQuality.entries.filter { it.resolution in supported }.toSet()
+    }
+
+    override suspend fun supportsFrontAndRear(): Boolean = try {
+        lenses.frontAndRear(ProcessCameraProvider.awaitInstance(context)) != null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "Cannot ask for both cameras", e)
+        false
+    }
+
     private fun bind(provider: ProcessCameraProvider, config: CameraConfig) {
         if (!provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)) {
             emit(RecorderEvent.CameraFailed(CameraProblem.NoCamera))
             return
         }
-        val rotation = readDisplayRotation()
-        _displayRotation.value = rotation
+        _displayRotation.value = readDisplayRotation()
+        boundProvider = provider
+        val layout = config.dualLayout
+        val pair = if (layout == null) null else lenses.frontAndRear(provider)
+        if (layout == null || pair == null) {
+            bindOne(provider, config)
+        } else {
+            bindBoth(provider, config, layout, pair)
+        }
+    }
+
+    private fun bindOne(provider: ProcessCameraProvider, config: CameraConfig) {
         val mainLens = provider.getCameraInfo(CameraSelector.DEFAULT_BACK_CAMERA)
-        val wideLens = if (isWideLensBroken) null else findWideLens(provider, mainLens)
+        val wideLens = if (isWideLensBroken) null else lenses.wideLens(provider, mainLens)
         val lens = wideLens?.takeIf { config.zoom is Zoom.WideLens } ?: mainLens
         val usesWideLens = lens !== mainLens
         val zoom = zoomCapabilities(mainLens, hasWideLens = wideLens != null)
         val sensorRotation = lens.sensorRotationDegrees
-        val preview = Preview.Builder()
-            // The same shape as the video, so the preview shows what is recorded.
-            .setResolutionSelector(
-                ResolutionSelector.Builder()
-                    .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
-                    .build(),
-            )
-            .build()
-        preview.setSurfaceProvider { request -> providePreview(request, sensorRotation) }
-        val recorder = Recorder.Builder()
-            .setQualitySelector(
-                QualitySelector.fromOrderedList(
-                    RESOLUTIONS.dropWhile { it != config.quality.resolution },
-                    FallbackStrategy.lowerQualityOrHigherThan(Quality.SD),
-                ),
-            )
-            .setTargetVideoEncodingBitRate(config.quality.videoBitsPerSecond)
-            .build()
-        val videoCapture = VideoCapture.Builder(recorder).setTargetRotation(rotation).build()
+        val preview = previewBuilder().build()
+        preview.setSurfaceProvider { request ->
+            providePreview(request) { PreviewStream(it, request.resolution, sensorRotation) }
+        }
+        val videoCapture = createVideoCapture(config.quality)
 
-        val boundCamera = provider.bindToLifecycle(
-            cameraLifecycle,
-            lens.cameraSelector,
-            preview,
-            videoCapture,
-        )
-        // Before the camera starts, so that the first visible frame has the right zoom.
-        (config.zoom as? Zoom.Ratio)?.let { boundCamera.cameraControl.applyZoom(zoom.clamp(it.value)) }
-        val state = boundCamera.cameraInfo.cameraState
+        val boundCamera = try {
+            provider.bindToLifecycle(cameraLifecycle, lens.cameraSelector, preview, videoCapture)
+        } catch (e: Exception) {
+            if (!usesWideLens) throw e
+            Log.w(TAG, "Cannot open the wide lens", e)
+            replaceWideLens(config)
+            return
+        }
         val observer = CameraStateObserver(zoom) { event ->
             if (usesWideLens) onWideLensEvent(event, config) else emit(event)
         }
-        camera = OpenCamera(provider, boundCamera.cameraControl, preview, videoCapture, state, observer)
+        val states = listOf(ObservedState(boundCamera.cameraInfo.cameraState, observer))
+        activate(OpenCamera(config, boundCamera.cameraControl, videoCapture, null, states), zoom)
+        if (usesWideLens) replaceWideLensUnlessReady(observer, config)
+    }
+
+    /** CameraX draws both cameras into one picture, which the preview and the video share. */
+    private fun bindBoth(
+        provider: ProcessCameraProvider,
+        config: CameraConfig,
+        layout: DualLayout,
+        pair: CameraLenses.Pair,
+    ) {
+        val rotation = _displayRotation.value
+        val zoom = zoomCapabilities(pair.rear, hasWideLens = false)
+        // The layout is relative to the target rotation, so the preview needs it as well.
+        val preview = previewBuilder().setTargetRotation(rotation).build()
+        preview.setSurfaceProvider { request ->
+            providePreview(request) {
+                PreviewStream(it, request.resolution, sensorRotation = 0, rotation, showsWholePicture = true)
+            }
+        }
+        // CameraX would only ask what the rear camera can do.
+        val recordedAs = config.quality.closestIn(qualitiesOf(listOf(pair.rear, pair.front)))
+        val videoCapture = createVideoCapture(config.quality, recordedAs ?: config.quality)
+        val useCases = UseCaseGroup.Builder().addUseCase(preview).addUseCase(videoCapture).build()
+        val placement = placementFor(layout, isPortrait = pair.rear.getSensorRotationDegrees(rotation) % 180 != 0)
+
+        val compositions = listOf(
+            placement.rear.toCompositionSettings(zOrder = 0),
+            placement.front.toCompositionSettings(zOrder = 1),
+        )
+        val bound = provider.bindToLifecycle(
+            listOf(pair.rear, pair.front).zip(compositions) { lens, composition ->
+                SingleCameraConfig(lens.cameraSelector, useCases, composition, cameraLifecycle)
+            },
+        )
+        // CameraX reuses what it created for an earlier binding of this pair, with the old layout.
+        bound.setCompositionSettings(compositions)
+        // Both cameras act as one here, whose zoom is that of the rear camera.
+        val boundCamera = bound.cameras.first()
+        val events = DualCameraEvents(::emit)
+        val states = listOf(
+            ObservedState(pair.rear.cameraState, CameraStateObserver(zoom, events::onRear)),
+            ObservedState(pair.front.cameraState, CameraStateObserver(zoom, events::onFront)),
+        )
+        activate(OpenCamera(config, boundCamera.cameraControl, videoCapture, rotation, states), zoom)
+    }
+
+    private fun activate(open: OpenCamera, zoom: ZoomCapabilities) {
+        // Before the camera starts, so that the first visible frame has the right zoom.
+        (open.config.zoom as? Zoom.Ratio)?.let { open.control.applyZoom(zoom.clamp(it.value)) }
+        camera = open
         displayManager.registerDisplayListener(rotationListener, Handler(Looper.getMainLooper()))
         cameraLifecycle.moveTo(Lifecycle.State.RESUMED)
-        state.observe(cameraLifecycle, observer)
-        observer.isSubscribing = false
-        if (usesWideLens) replaceWideLensUnlessReady(observer, config)
+        open.states.forEach {
+            it.state.observe(cameraLifecycle, it.observer)
+            it.observer.isSubscribing = false
+        }
+    }
+
+    private fun previewBuilder() = Preview.Builder()
+        // The same shape as the video, so the preview shows what is recorded.
+        .setResolutionSelector(
+            ResolutionSelector.Builder()
+                .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
+                .build(),
+        )
+
+    private fun createVideoCapture(
+        quality: VideoQuality,
+        recordedAs: VideoQuality = quality,
+    ): VideoCapture<Recorder> {
+        val recorder = Recorder.Builder()
+            .setQualitySelector(
+                QualitySelector.fromOrderedList(
+                    RESOLUTIONS.dropWhile { it != recordedAs.resolution },
+                    FallbackStrategy.lowerQualityOrHigherThan(Quality.SD),
+                ),
+            )
+            .setTargetVideoEncodingBitRate(quality.videoBitsPerSecond)
+            .build()
+        return VideoCapture.Builder(recorder).setTargetRotation(_displayRotation.value).build()
     }
 
     /**
@@ -270,7 +373,7 @@ class CameraXVideoRecorder(
         val isLensFault = event is RecorderEvent.CameraFailed && event.problem == CameraProblem.Unknown
         when {
             !isLensFault -> emit(event)
-            camera?.stateObserver?.isReady == false -> replaceWideLens(config)
+            camera?.states?.none { it.observer.isReady } == true -> replaceWideLens(config)
             else -> {
                 isWideLensBroken = true
                 emit(event)
@@ -285,23 +388,6 @@ class CameraXVideoRecorder(
             delay(WIDE_LENS_TIMEOUT)
             if (openGeneration == generation && !observer.isReady) replaceWideLens(config)
         }
-    }
-
-    /** Null if there is none, or if zooming out on the main lens already gives a wider view. */
-    private fun findWideLens(provider: ProcessCameraProvider, mainLens: CameraInfo): CameraInfo? {
-        if ((mainLens.zoomState.value?.minZoomRatio ?: 1f) < 1f) return null
-        val main = mainLens.geometry() ?: return null
-        val others = provider.availableCameraInfos
-            .filter { it.lensFacing == CameraSelector.LENS_FACING_BACK && it.cameraId != mainLens.cameraId }
-            .filter { Recorder.getVideoCapabilities(it).isQualitySupported(Quality.FHD, DynamicRange.SDR) }
-        return findWideLens(main, others) { it.geometry() }
-    }
-
-    private fun CameraInfo.geometry(): LensGeometry? {
-        val sensor = cameraCharacteristics.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
-        val focalLength = cameraCharacteristics.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
-            ?.minOrNull()
-        return if (sensor == null || focalLength == null) null else LensGeometry(sensor.width, focalLength)
     }
 
     private fun zoomCapabilities(mainLens: CameraInfo, hasWideLens: Boolean): ZoomCapabilities {
@@ -324,7 +410,7 @@ class CameraXVideoRecorder(
         )
     }
 
-    private fun providePreview(request: SurfaceRequest, sensorRotation: Int) {
+    private fun providePreview(request: SurfaceRequest, createStream: (SurfaceTexture) -> PreviewStream) {
         val texture = PreviewTexture(request.resolution)
         val surface = Surface(texture)
         request.provideSurface(surface, context.mainExecutor) {
@@ -332,7 +418,7 @@ class CameraXVideoRecorder(
             surface.release()
             texture.release()
         }
-        _previewStream.value = PreviewStream(texture, request.resolution, sensorRotation)
+        _previewStream.value = createStream(texture)
     }
 
     /**
@@ -340,7 +426,39 @@ class CameraXVideoRecorder(
      * one is in the background, and that must not reach the running camera session.
      */
     private fun applyRotation() {
-        if (activeRecording == null) camera?.videoCapture?.targetRotation = _displayRotation.value
+        val open = camera ?: return
+        if (activeRecording != null) return
+        if (open.composedRotation == null) {
+            open.videoCapture.targetRotation = _displayRotation.value
+        } else if (open.composedRotation != _displayRotation.value) {
+            composeAgain(open)
+        }
+    }
+
+    /**
+     * A composed picture is laid out for one rotation. The session ignores the second "ready", and a
+     * recording started meanwhile begins with the first new frame.
+     */
+    private fun composeAgain(open: OpenCamera) {
+        val provider = boundProvider ?: return
+        closeCamera()
+        try {
+            bind(provider, open.config)
+            failUnlessReady()
+        } catch (e: Exception) {
+            Log.w(TAG, "Cannot turn the picture", e)
+            emit(RecorderEvent.CameraFailed(CameraProblem.Unknown))
+        }
+    }
+
+    /** The session does not know about this opening, so its own timeout does not cover it. */
+    private fun failUnlessReady() {
+        val openGeneration = generation
+        scope.launch {
+            delay(REBIND_TIMEOUT)
+            val isReady = camera?.states?.all { it.observer.isReady } == true
+            if (openGeneration == generation && !isReady) emit(RecorderEvent.CameraFailed(CameraProblem.Timeout))
+        }
     }
 
     private fun startRecording(recorder: Recorder, draft: RecordingDraft, withAudio: Boolean): Recording {
@@ -389,6 +507,7 @@ class CameraXVideoRecorder(
         const val PROGRESS_INTERVAL_MS = 200L
         val WIDE_LENS_TIMEOUT = 4.seconds
         val CAMERA_SERVICE_LOSS = 1.seconds
+        val REBIND_TIMEOUT = 10.seconds
 
         /** From best to worst; a camera without the chosen one falls back downwards. */
         val RESOLUTIONS = listOf(Quality.FHD, Quality.HD, Quality.SD)

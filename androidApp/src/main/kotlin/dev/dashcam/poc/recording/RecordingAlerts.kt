@@ -25,10 +25,15 @@ class RecordingAlerts(
 
     init {
         scope.launch {
+            var previous: Notice? = null
             session.map { it.notice }.distinctUntilChanged().collect { notice ->
                 if (!isAppVisible && notice != null && isUnexpectedEnd(notice)) {
                     display.showAlert(Strings.notice(notice))
+                } else if (previous is Notice.SavedLater) {
+                    // It asked the user to do something that is no longer needed.
+                    display.cancelAlert()
                 }
+                previous = notice
             }
         }
     }

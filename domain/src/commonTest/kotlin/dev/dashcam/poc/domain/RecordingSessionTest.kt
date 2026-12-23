@@ -779,6 +779,132 @@ class RecordingSessionTest {
         }
     }
 
+    // Both cameras
+
+    private fun Harness.use(mode: CameraMode, layout: DualLayout = DualLayout.Inset) {
+        settings.value = settings.value.copy(cameraMode = mode, dualLayout = layout)
+        settle()
+    }
+
+    private val openedLayouts get() = recorder.openedConfigs.map { it.dualLayout }
+
+    @Test
+    fun onlyTheRearCameraOpensByDefault() = sessionTest {
+        toReady()
+        assertEquals(listOf<DualLayout?>(null), openedLayouts)
+    }
+
+    @Test
+    fun modeAndLayoutReopenTheCameraWhenReady() = sessionTest {
+        toReady()
+        use(CameraMode.FrontAndRear)
+        assertEquals(Phase.Opening, phase)
+        emit(CameraReady(zoomRange))
+        use(CameraMode.FrontAndRear, DualLayout.Split)
+        emit(CameraReady(zoomRange))
+        use(CameraMode.RearOnly, DualLayout.Split)
+        emit(CameraReady(zoomRange))
+        assertEquals(listOf(null, DualLayout.Inset, DualLayout.Split, null), openedLayouts)
+        assertEquals(Phase.Ready, phase)
+    }
+
+    @Test
+    fun layoutDoesNotMatterForOneCamera() = sessionTest {
+        toReady()
+        use(CameraMode.RearOnly, DualLayout.Split)
+        assertEquals(Phase.Ready, phase)
+        assertEquals(1, recorder.openCount)
+    }
+
+    @Test
+    fun modeChangedWhileRecordingAppliesAfterwards() = sessionTest {
+        toRecording()
+        use(CameraMode.FrontAndRear)
+        assertEquals(recording(0), phase)
+        assertEquals(1, recorder.openCount)
+        stop()
+        emit(Finished(DRAFT, FinishCause.Requested))
+        assertEquals(Phase.Opening, phase)
+        assertEquals(listOf(null, DualLayout.Inset), openedLayouts)
+    }
+
+    @Test
+    fun ratioWithBothCamerasDoesNotReopen() = sessionTest {
+        use(CameraMode.FrontAndRear)
+        toReady()
+        zoom(Zoom.Ratio(2f))
+        assertEquals(listOf(2f), recorder.zoomRatios)
+        assertEquals(1, recorder.openCount)
+    }
+
+    @Test
+    fun wideLensReturnsWithTheRearCameraOnly() {
+        settings.value = AppSettings(zoom = Zoom.WideLens)
+        sessionTest {
+            toReady()
+            use(CameraMode.FrontAndRear)
+            emit(CameraReady(zoomRange.copy(hasWideLens = false)))
+            assertEquals(Zoom.Ratio(1f), zoom)
+            assertEquals(Phase.Ready, phase)
+            use(CameraMode.RearOnly)
+            emit(CameraReady(zoomRange))
+            assertEquals(Zoom.WideLens, zoom)
+            assertEquals(List(3) { Zoom.WideLens }, recorder.openedConfigs.map { it.zoom })
+        }
+    }
+
+    @Test
+    fun ratioChosenWithBothCamerasReplacesTheWideLens() {
+        settings.value = AppSettings(zoom = Zoom.WideLens, cameraMode = CameraMode.FrontAndRear)
+        sessionTest {
+            wanted(true)
+            emit(CameraReady(zoomRange.copy(hasWideLens = false)))
+            zoom(Zoom.Ratio(1f))
+            use(CameraMode.RearOnly)
+            emit(CameraReady(zoomRange))
+            assertEquals(Zoom.Ratio(1f), zoom)
+        }
+    }
+
+    @Test
+    fun rebindThatNeverBecomesReadyShowsTheFailure() = sessionTest {
+        use(CameraMode.FrontAndRear)
+        toReady()
+        emit(CameraFailed(CameraProblem.Timeout))
+        assertEquals(Phase.Failed(CameraProblem.Timeout), phase)
+    }
+
+    @Test
+    fun frontCameraFailureEndsAndKeepsTheRecording() = sessionTest {
+        use(CameraMode.FrontAndRear)
+        toRecording()
+        emit(CameraFailed(CameraProblem.FrontCamera))
+        assertEquals(Phase.Stopping(StopReason.CameraLost, 0), phase)
+        emit(Finished(DRAFT, FinishCause.SourceLost))
+        assertEquals(listOf(DRAFT), repository.committed)
+        assertEquals(Notice.Saved(StopReason.CameraLost), notice)
+        assertEquals(Phase.Failed(CameraProblem.FrontCamera), phase)
+
+        use(CameraMode.RearOnly)
+        session.retry()
+        settle()
+        assertEquals(listOf(DualLayout.Inset, null), openedLayouts)
+    }
+
+    @Test
+    fun frontCameraFailureBeforeARecording() = sessionTest {
+        use(CameraMode.FrontAndRear)
+        toReady()
+        emit(CameraFailed(CameraProblem.FrontCamera))
+        assertEquals(Phase.Failed(CameraProblem.FrontCamera), phase)
+        session.retry()
+        emit(CameraReady(zoomRange))
+        start()
+        emit(CameraFailed(CameraProblem.FrontCamera))
+        emit(Finished(DRAFT, FinishCause.NoData))
+        assertEquals(Phase.Failed(CameraProblem.FrontCamera), phase)
+    }
+
     // Recording
 
     @Test
@@ -1083,11 +1209,11 @@ class RecordingSessionTest {
         repository.commitError = IllegalStateException("rename failed")
         toStopping()
         emit(Finished(DRAFT, FinishCause.Requested))
-        repository.recordings.value = listOf(Recording("another", 0, 1_000, 1_000))
+        repository.lateCommits.value = mapOf(DRAFT to LateCommit.Waiting, "another" to LateCommit.Saved)
         settle()
         assertEquals(Notice.SavedLater(DRAFT, StopReason.User), notice)
 
-        repository.recordings.value = listOf(Recording(DRAFT, 0, 1_000, 1_000))
+        repository.lateCommits.value = mapOf(DRAFT to LateCommit.Saved)
         settle()
         assertEquals(Notice.Saved(StopReason.User), notice)
     }
@@ -1095,10 +1221,20 @@ class RecordingSessionTest {
     @Test
     fun videoRecoveredBeforeTheFailureIsReportedCountsAsSaved() = sessionTest {
         repository.commitError = IllegalStateException("rename failed")
-        repository.recordings.value = listOf(Recording(DRAFT, 0, 1_000, 1_000))
+        repository.lateCommits.value = mapOf(DRAFT to LateCommit.Saved)
         toStopping()
         emit(Finished(DRAFT, FinishCause.Requested))
         assertEquals(Notice.Saved(StopReason.User), notice)
+    }
+
+    @Test
+    fun droppedDraftIsNoLongerCalledSafe() = sessionTest {
+        repository.commitError = IllegalStateException("rename failed")
+        toStopping()
+        emit(Finished(DRAFT, FinishCause.Requested))
+        repository.lateCommits.value = mapOf(DRAFT to LateCommit.Dropped)
+        settle()
+        assertEquals(Notice.NotSaved(StopReason.User), notice)
     }
 
     @Test
@@ -1107,7 +1243,7 @@ class RecordingSessionTest {
         toStopping()
         emit(Finished(DRAFT, FinishCause.Requested))
         session.dismissNotice()
-        repository.recordings.value = listOf(Recording(DRAFT, 0, 1_000, 1_000))
+        repository.lateCommits.value = mapOf(DRAFT to LateCommit.Saved)
         settle()
         assertNull(notice)
     }

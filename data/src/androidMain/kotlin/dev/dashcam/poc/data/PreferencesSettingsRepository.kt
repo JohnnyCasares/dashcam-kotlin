@@ -2,6 +2,8 @@ package dev.dashcam.poc.data
 
 import android.content.SharedPreferences
 import dev.dashcam.poc.domain.AppSettings
+import dev.dashcam.poc.domain.CameraMode
+import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.SettingsRepository
 import dev.dashcam.poc.domain.VideoQuality
 import dev.dashcam.poc.domain.Zoom
@@ -29,12 +31,26 @@ class PreferencesSettingsRepository(private val preferences: SharedPreferences) 
         _settings.value = _settings.value.copy(zoom = zoom)
     }
 
+    override suspend fun setCameraMode(mode: CameraMode) {
+        preferences.edit().putString(CAMERA_MODE, mode.key).apply()
+        _settings.value = _settings.value.copy(cameraMode = mode)
+    }
+
+    override suspend fun setDualLayout(layout: DualLayout) {
+        preferences.edit().putString(DUAL_LAYOUT, layout.key).apply()
+        _settings.value = _settings.value.copy(dualLayout = layout)
+    }
+
     private fun read(): AppSettings {
         val defaults = AppSettings()
         val storedKey = preferences.getString(VIDEO_QUALITY, null)
+        val storedMode = preferences.getString(CAMERA_MODE, null)
+        val storedLayout = preferences.getString(DUAL_LAYOUT, null)
         return defaults.copy(
             videoQuality = VideoQuality.entries.find { it.key == storedKey } ?: defaults.videoQuality,
             zoom = preferences.getString(ZOOM, null)?.let(::parseZoom) ?: defaults.zoom,
+            cameraMode = CameraMode.entries.find { it.key == storedMode } ?: defaults.cameraMode,
+            dualLayout = DualLayout.entries.find { it.key == storedLayout } ?: defaults.dualLayout,
         )
     }
 
@@ -48,6 +64,8 @@ class PreferencesSettingsRepository(private val preferences: SharedPreferences) 
     private companion object {
         const val VIDEO_QUALITY = "video_quality"
         const val ZOOM = "zoom"
+        const val CAMERA_MODE = "camera_mode"
+        const val DUAL_LAYOUT = "dual_layout"
         const val WIDE_LENS = "wide"
     }
 }

@@ -30,14 +30,14 @@ val Phase.isBusy: Boolean
 
 enum class StopReason { User, Background, LowStorage, CameraLost, Error }
 
-enum class CameraProblem { InUse, Disabled, NoCamera, Timeout, Unknown }
+enum class CameraProblem { InUse, Disabled, NoCamera, FrontCamera, Timeout, Unknown }
 
 sealed interface Notice {
     data class Saved(val reason: StopReason) : Notice
     /** There was no footage to keep. */
     data class NotSaved(val reason: StopReason) : Notice
 
-    /** The footage is safe but not among the videos yet. Becomes [Saved] once it is. */
+    /** The footage is safe but not among the videos yet. Becomes [Saved] or [NotSaved] once that is known. */
     data class SavedLater(val recordingId: String, val reason: StopReason) : Notice
     data object StorageLowCannotStart : Notice
     data object StorageUnavailable : Notice

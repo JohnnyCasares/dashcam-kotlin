@@ -61,6 +61,23 @@ class RecordingAlertsTest {
     }
 
     @Test
+    fun alertAboutALateVideoIsReplacedOrRemovedOnceItIsSaved() = runTest {
+        alerts(visible = false)
+        val savedLater = Notice.SavedLater("video", StopReason.LowStorage)
+        val saved = Notice.Saved(StopReason.LowStorage)
+        end(savedLater)
+        session.value = SessionState(notice = saved)
+        runCurrent()
+        assertEquals(listOf(savedLater, saved).map(Strings::notice), display.shown)
+        assertEquals(0, display.cancelCount)
+
+        end(Notice.SavedLater("video", StopReason.User))
+        session.value = SessionState(notice = Notice.Saved(StopReason.User))
+        runCurrent()
+        assertEquals(1, display.cancelCount)
+    }
+
+    @Test
     fun nothingIsPostedWhileTheAppIsVisible() = runTest {
         val alerts = alerts(visible = true)
         end(Notice.Saved(StopReason.LowStorage))

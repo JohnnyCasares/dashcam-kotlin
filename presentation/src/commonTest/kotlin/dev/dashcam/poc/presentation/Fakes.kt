@@ -5,7 +5,10 @@ import dev.dashcam.poc.domain.AppSettings
 import dev.dashcam.poc.domain.BackgroundCapture
 import dev.dashcam.poc.domain.CameraCapabilities
 import dev.dashcam.poc.domain.CameraConfig
+import dev.dashcam.poc.domain.CameraMode
+import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.FinishCause
+import dev.dashcam.poc.domain.LateCommit
 import dev.dashcam.poc.domain.PermissionGateway
 import dev.dashcam.poc.domain.PermissionState
 import dev.dashcam.poc.domain.PermissionStatus
@@ -29,6 +32,7 @@ class FakeVideoRecorder : VideoRecorder {
     override val events: Flow<RecorderEvent> = channel.receiveAsFlow()
     var isOpen = false
     var openCount = 0
+    var lastConfig: CameraConfig? = null
     var openResult: RecorderEvent =
         RecorderEvent.CameraReady(ZoomCapabilities(min = 1f, max = 10f, hasWideLens = true))
     val zoomRatios = mutableListOf<Float>()
@@ -38,6 +42,7 @@ class FakeVideoRecorder : VideoRecorder {
     override fun openCamera(config: CameraConfig) {
         isOpen = true
         openCount++
+        lastConfig = config
         channel.trySend(openResult)
     }
 
@@ -64,6 +69,7 @@ class FakeVideoRecorder : VideoRecorder {
 
 class FakeRecordingRepository : RecordingRepository {
     override val recordings = MutableStateFlow<List<Recording>?>(null)
+    override val lateCommits = MutableStateFlow(emptyMap<String, LateCommit>())
     var stored = listOf<Recording>()
     var refreshError: Exception? = null
     var deleteSucceeds = true
@@ -130,6 +136,14 @@ class FakeSettingsRepository : SettingsRepository {
         settings.value = settings.value.copy(videoQuality = quality)
     }
 
+    override suspend fun setCameraMode(mode: CameraMode) {
+        settings.value = settings.value.copy(cameraMode = mode)
+    }
+
+    override suspend fun setDualLayout(layout: DualLayout) {
+        settings.value = settings.value.copy(dualLayout = layout)
+    }
+
     override suspend fun setZoom(zoom: Zoom) {
         savedZooms += zoom
         settings.value = settings.value.copy(zoom = zoom)
@@ -138,5 +152,9 @@ class FakeSettingsRepository : SettingsRepository {
 
 class FakeCameraCapabilities : CameraCapabilities {
     var supported = VideoQuality.entries.toSet()
-    override suspend fun supportedQualities() = supported
+    var supportedByBoth = VideoQuality.entries.toSet()
+    var supportsBoth = true
+    override suspend fun supportedQualities(mode: CameraMode) =
+        if (mode == CameraMode.FrontAndRear) supportedByBoth else supported
+    override suspend fun supportsFrontAndRear() = supportsBoth
 }

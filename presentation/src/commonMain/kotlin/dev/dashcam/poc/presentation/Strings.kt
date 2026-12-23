@@ -1,6 +1,8 @@
 package dev.dashcam.poc.presentation
 
+import dev.dashcam.poc.domain.CameraMode
 import dev.dashcam.poc.domain.CameraProblem
+import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.Notice
 import dev.dashcam.poc.domain.StopReason
 import dev.dashcam.poc.domain.VideoQuality
@@ -49,6 +51,12 @@ object Strings {
     const val VIDEO_QUALITY = "Video quality"
     const val APPLIES_TO_NEXT = "Applies to your next recording"
     const val QUALITY_UNAVAILABLE = "Not available on this phone"
+    const val QUALITY_NOT_WITH_BOTH = "Not available with both cameras"
+    const val CAMERAS = "Cameras"
+    const val DUAL_UNAVAILABLE = "This phone cannot use both cameras at the same time."
+    const val DUAL_COST = "Experimental. Uses more battery and makes the phone warmer."
+    const val DUAL_LAYOUT = "Layout"
+    const val USE_REAR_ONLY = "Use rear camera only"
     const val NOTIFICATION_SECTION = "Recording notification"
     const val NOTIFICATION_TEXT = "Turn on to see and stop a recording from other apps"
     const val TURN_ON = "Turn on"
@@ -72,9 +80,32 @@ object Strings {
     }
 
     fun qualityDescription(quality: VideoQuality) = when (quality) {
-        VideoQuality.High -> "1080p. Best for reading number plates"
-        VideoQuality.Standard -> "720p. Good detail, half the space"
-        VideoQuality.SpaceSaver -> "480p. Longest recording time"
+        VideoQuality.High -> "${resolution(quality)}. Best for reading number plates"
+        VideoQuality.Standard -> "${resolution(quality)}. Good detail, half the space"
+        VideoQuality.SpaceSaver -> "${resolution(quality)}. Longest recording time"
+    }
+
+    fun recordsInstead(quality: VideoQuality) = "Records in ${resolution(quality)} instead"
+
+    private fun resolution(quality: VideoQuality) = when (quality) {
+        VideoQuality.High -> "1080p"
+        VideoQuality.Standard -> "720p"
+        VideoQuality.SpaceSaver -> "480p"
+    }
+
+    fun cameraModeName(mode: CameraMode) = when (mode) {
+        CameraMode.RearOnly -> "Rear only"
+        CameraMode.FrontAndRear -> "Front and rear"
+    }
+
+    fun layoutName(layout: DualLayout) = when (layout) {
+        DualLayout.Inset -> "Inset"
+        DualLayout.Split -> "Split"
+    }
+
+    fun layoutDescription(layout: DualLayout) = when (layout) {
+        DualLayout.Inset -> "Sharper road view, with the front camera in a corner"
+        DualLayout.Split -> "Both pictures complete, but smaller"
     }
 
     fun sizePerHour(size: String) = "About $size per hour"
@@ -90,6 +121,7 @@ object Strings {
         CameraProblem.InUse -> "Another app is using the camera"
         CameraProblem.Disabled -> "The camera is turned off on this phone"
         CameraProblem.NoCamera -> "No back camera found"
+        CameraProblem.FrontCamera -> "The front camera stopped working"
         CameraProblem.Timeout, CameraProblem.Unknown -> "The camera stopped working"
     }
 

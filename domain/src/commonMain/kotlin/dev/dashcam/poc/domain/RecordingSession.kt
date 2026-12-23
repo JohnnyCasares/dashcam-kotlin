@@ -56,7 +56,7 @@ class RecordingSession(
     val state: StateFlow<SessionState> = _state.asStateFlow()
 
     private var cameraWanted = false
-    private var openedQuality: VideoQuality? = null
+    private var openedConfig: CameraConfig? = null
 
     /** Starts as the saved zoom; the camera may not be able to reach it. */
     private var wantedZoom = settings.value.zoom
@@ -73,7 +73,7 @@ class RecordingSession(
     init {
         scope.launch { recorder.events.collect(::onRecorderEvent) }
         scope.launch { settings.collect { if (phase == Phase.Ready) settle(cameraProblem = null) } }
-        scope.launch { repository.recordings.collect { confirmSavedLater() } }
+        scope.launch { repository.lateCommits.collect { resolveSavedLater() } }
     }
 
     /** [wanted] means the record screen is visible and the camera permission is granted. */
@@ -120,8 +120,8 @@ class RecordingSession(
             !zoom.usesSameLensAs(current.current) -> changeLens(zoom, current.capabilities)
             zoom is Zoom.Ratio -> {
                 val ratio = Zoom.Ratio(current.capabilities.clamp(zoom.value))
-                if (ratio == current.current) return
                 wantedZoom = ratio
+                if (ratio == current.current) return
                 recorder.setZoomRatio(ratio.value)
                 _state.value = _state.value.copy(zoom = current.copy(current = ratio))
             }
@@ -144,12 +144,21 @@ class RecordingSession(
         openCamera()
     }
 
+    private fun wantedConfig(): CameraConfig {
+        val settings = settings.value
+        return CameraConfig(
+            settings.videoQuality,
+            wantedZoom,
+            settings.dualLayout.takeIf { settings.cameraMode == CameraMode.FrontAndRear },
+        )
+    }
+
     private fun openCamera() {
-        val quality = settings.value.videoQuality
-        openedQuality = quality
+        val config = wantedConfig()
+        openedConfig = config
         _state.value = _state.value.copy(phase = Phase.Opening, zoom = null)
         startTimeout(OPEN_TIMEOUT) { closeCamera(Phase.Failed(CameraProblem.Timeout)) }
-        recorder.openCamera(CameraConfig(quality, wantedZoom))
+        recorder.openCamera(config)
     }
 
     private fun closeCamera(next: Phase) {
@@ -266,7 +275,7 @@ class RecordingSession(
             val notice = settleFile()
             attempt = null
             _state.value = _state.value.copy(notice = notice)
-            confirmSavedLater()
+            resolveSavedLater()
             settle(current.cameraProblem)
             // While the request is still running, prepare() releases it when it returns.
             if (current.background == Background.Held || current.background == Background.Unavailable) {
@@ -275,18 +284,21 @@ class RecordingSession(
         }
     }
 
-    private fun confirmSavedLater() {
+    private fun resolveSavedLater() {
         val notice = _state.value.notice as? Notice.SavedLater ?: return
-        if (repository.recordings.value.orEmpty().any { it.id == notice.recordingId }) {
-            _state.value = _state.value.copy(notice = Notice.Saved(notice.reason))
+        val outcome = when (repository.lateCommits.value[notice.recordingId]) {
+            LateCommit.Saved -> Notice.Saved(notice.reason)
+            LateCommit.Dropped -> Notice.NotSaved(notice.reason)
+            LateCommit.Waiting, null -> return
         }
+        _state.value = _state.value.copy(notice = outcome)
     }
 
     private fun settle(cameraProblem: CameraProblem?) {
         when {
             !cameraWanted -> closeCamera(Phase.CameraOff)
             cameraProblem != null -> closeCamera(Phase.Failed(cameraProblem))
-            settings.value.videoQuality != openedQuality -> {
+            openedConfig?.copy(zoom = wantedZoom) != wantedConfig() -> {
                 recorder.closeCamera()
                 openCamera()
             }
@@ -311,11 +323,13 @@ class RecordingSession(
     private fun onCameraReady(capabilities: ZoomCapabilities) {
         if (phase != Phase.Opening) return
         timeout?.cancel()
-        if (!capabilities.hasWideLens && wantedZoom is Zoom.WideLens) wantedZoom = Zoom.Ratio(1f)
+        val usesBothCameras = openedConfig?.dualLayout != null
         val current = when (val zoom = wantedZoom) {
             is Zoom.Ratio -> Zoom.Ratio(capabilities.clamp(zoom.value))
-            Zoom.WideLens -> zoom
+            Zoom.WideLens -> if (capabilities.hasWideLens) zoom else Zoom.Ratio(1f)
         }
+        // With both cameras the wide lens is only unavailable for now, so the choice is kept.
+        if (wantedZoom is Zoom.WideLens && !usesBothCameras) wantedZoom = current
         _state.value = _state.value.copy(zoom = ZoomState(current, capabilities))
         settle(cameraProblem = null)
     }

@@ -20,9 +20,19 @@ enum class VideoQuality(val key: String, val videoBitsPerSecond: Int) {
     }
 }
 
+/** What is recorded where only [supported] are possible: the next lower quality, or else the next higher. */
+fun VideoQuality.closestIn(supported: Set<VideoQuality>): VideoQuality? {
+    val fromHighest = VideoQuality.entries
+    return fromHighest.drop(ordinal).firstOrNull { it in supported }
+        ?: fromHighest.take(ordinal).lastOrNull { it in supported }
+}
+
 data class AppSettings(
     val videoQuality: VideoQuality = VideoQuality.High,
     val zoom: Zoom = Zoom.Ratio(1f),
+    val cameraMode: CameraMode = CameraMode.RearOnly,
+    /** Kept while only the rear camera is used. */
+    val dualLayout: DualLayout = DualLayout.Inset,
 )
 
 interface SettingsRepository {
@@ -32,9 +42,16 @@ interface SettingsRepository {
     suspend fun setVideoQuality(quality: VideoQuality)
 
     suspend fun setZoom(zoom: Zoom)
+
+    suspend fun setCameraMode(mode: CameraMode)
+
+    suspend fun setDualLayout(layout: DualLayout)
 }
 
 interface CameraCapabilities {
-    /** Qualities the camera records at their own resolution, without falling back to another. */
-    suspend fun supportedQualities(): Set<VideoQuality>
+    /** Qualities [mode] records at their own resolution, without falling back to another. */
+    suspend fun supportedQualities(mode: CameraMode): Set<VideoQuality>
+
+    /** Whether the phone can use a front and a rear camera at the same time. */
+    suspend fun supportsFrontAndRear(): Boolean
 }

@@ -2,6 +2,8 @@ package dev.dashcam.poc.data
 
 import android.content.SharedPreferences
 import dev.dashcam.poc.domain.AppSettings
+import dev.dashcam.poc.domain.CameraMode
+import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.VideoQuality
 import dev.dashcam.poc.domain.Zoom
 import kotlinx.coroutines.test.runTest
@@ -58,6 +60,28 @@ class PreferencesSettingsRepositoryTest {
             preferences.edit().putString("zoom", stored).apply()
             assertEquals(Zoom.Ratio(1f), PreferencesSettingsRepository(preferences).settings.value.zoom, stored)
         }
+    }
+
+    @Test
+    fun cameraModeAndLayoutSurviveARestart() = runTest {
+        assertEquals(AppSettings(), PreferencesSettingsRepository(preferences).settings.value)
+        for (mode in CameraMode.entries) for (layout in DualLayout.entries) {
+            PreferencesSettingsRepository(preferences).apply {
+                setCameraMode(mode)
+                setDualLayout(layout)
+            }
+            val restarted = PreferencesSettingsRepository(preferences).settings.value
+            assertEquals(AppSettings(cameraMode = mode, dualLayout = layout), restarted)
+        }
+    }
+
+    @Test
+    fun cameraDefaultsAndStoredKeysNeverChangeByAccident() {
+        assertEquals(CameraMode.RearOnly, AppSettings().cameraMode)
+        assertEquals(listOf("rear", "front_and_rear"), CameraMode.entries.map { it.key })
+        assertEquals(listOf("inset", "split"), DualLayout.entries.map { it.key })
+        preferences.edit().putString("camera_mode", "side").putString("dual_layout", "round").apply()
+        assertEquals(AppSettings(), PreferencesSettingsRepository(preferences).settings.value)
     }
 }
 

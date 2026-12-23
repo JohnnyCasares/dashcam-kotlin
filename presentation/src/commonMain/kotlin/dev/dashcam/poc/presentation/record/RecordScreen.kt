@@ -134,6 +134,11 @@ private fun CameraContent(
                     Phase.CameraOff, Phase.Opening -> CenteredMessage(title = null, text = Strings.STARTING_CAMERA)
                     is Phase.Failed -> CenteredMessage(Strings.cameraProblem(phase.problem), text = null) {
                         PrimaryButton(Strings.TRY_AGAIN, viewModel::retryCamera)
+                        if (state.canUseRearOnly) {
+                            TextButton(viewModel::useRearOnly, Modifier.heightIn(min = 48.dp)) {
+                                Text(Strings.USE_REAR_ONLY)
+                            }
+                        }
                     }
                     else -> Unit
                 }

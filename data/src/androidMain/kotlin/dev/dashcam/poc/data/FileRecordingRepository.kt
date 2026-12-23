@@ -1,5 +1,6 @@
 package dev.dashcam.poc.data
 
+import dev.dashcam.poc.domain.LateCommit
 import dev.dashcam.poc.domain.Recording
 import dev.dashcam.poc.domain.RecordingDraft
 import dev.dashcam.poc.domain.RecordingRepository
@@ -13,6 +14,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -31,6 +33,9 @@ class FileRecordingRepository(
 
     private val _recordings = MutableStateFlow<List<Recording>?>(null)
     override val recordings: StateFlow<List<Recording>?> = _recordings.asStateFlow()
+
+    private val _lateCommits = MutableStateFlow(emptyMap<String, LateCommit>())
+    override val lateCommits: StateFlow<Map<String, LateCommit>> = _lateCommits.asStateFlow()
 
     private val durations = ConcurrentHashMap<FileKey, Long>()
     private val thumbnails: MutableMap<String, ByteArray> =
@@ -64,6 +69,9 @@ class FileRecordingRepository(
         mutex.withLock {
             val recording = try {
                 commitFile(files.pending(draft.id))
+            } catch (e: IOException) {
+                _lateCommits.update { it + (draft.id to LateCommit.Waiting) }
+                throw e
             } finally {
                 // After a failure too: from now on the draft is one to recover.
                 draftsOfThisProcess -= draft.id
@@ -117,16 +125,28 @@ class FileRecordingRepository(
 
     override suspend fun freeBytes(): Long = withContext(io) { files.freeBytes() }
 
-    private suspend fun recoverDrafts(): Int = files.listPending()
-        .filter { it.name !in draftsOfThisProcess }
-        .count { file ->
-            try {
-                commitFile(file) != null
-            } catch (_: IOException) {
-                // Stays pending, to be tried again.
-                false
+    private suspend fun recoverDrafts(): Int {
+        val recovered = files.listPending()
+            .filter { it.name !in draftsOfThisProcess }
+            .count { file ->
+                try {
+                    commitFile(file) != null
+                } catch (_: IOException) {
+                    // Stays pending, to be tried again.
+                    false
+                }
             }
+        _lateCommits.update { commits ->
+            commits.mapValues { (id, state) -> if (state == LateCommit.Waiting) lateCommitOf(id) else state }
         }
+        return recovered
+    }
+
+    private fun lateCommitOf(id: String): LateCommit = when {
+        files.pending(id).isFile -> LateCommit.Waiting
+        files.finished(id).isFile -> LateCommit.Saved
+        else -> LateCommit.Dropped
+    }
 
     /** Only deletes a file that cannot contain footage; anything doubtful is kept. */
     private suspend fun commitFile(file: File): Recording? {

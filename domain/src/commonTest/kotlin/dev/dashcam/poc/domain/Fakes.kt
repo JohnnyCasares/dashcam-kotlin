@@ -46,6 +46,7 @@ class FakeVideoRecorder(private val calls: MutableList<String> = mutableListOf()
 
 class FakeRecordingRepository(private val calls: MutableList<String> = mutableListOf()) : RecordingRepository {
     override val recordings = MutableStateFlow<List<Recording>?>(null)
+    override val lateCommits = MutableStateFlow(emptyMap<String, LateCommit>())
 
     var free = Long.MAX_VALUE
     var freeError: Exception? = null
