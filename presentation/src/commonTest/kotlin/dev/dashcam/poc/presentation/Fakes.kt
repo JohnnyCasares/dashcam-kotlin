@@ -1,5 +1,9 @@
 package dev.dashcam.poc.presentation
 
+import dev.dashcam.poc.domain.AppPermission
+import dev.dashcam.poc.domain.AppSettings
+import dev.dashcam.poc.domain.BackgroundCapture
+import dev.dashcam.poc.domain.CameraCapabilities
 import dev.dashcam.poc.domain.FinishCause
 import dev.dashcam.poc.domain.PermissionGateway
 import dev.dashcam.poc.domain.PermissionState
@@ -8,6 +12,8 @@ import dev.dashcam.poc.domain.RecorderEvent
 import dev.dashcam.poc.domain.Recording
 import dev.dashcam.poc.domain.RecordingDraft
 import dev.dashcam.poc.domain.RecordingRepository
+import dev.dashcam.poc.domain.SettingsRepository
+import dev.dashcam.poc.domain.VideoQuality
 import dev.dashcam.poc.domain.VideoRecorder
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -24,7 +30,7 @@ class FakeVideoRecorder : VideoRecorder {
     var recordingWithAudio: Boolean? = null
     private var draftId = ""
 
-    override fun openCamera() {
+    override fun openCamera(quality: VideoQuality) {
         isOpen = true
         openCount++
         channel.trySend(openResult)
@@ -40,8 +46,10 @@ class FakeVideoRecorder : VideoRecorder {
         channel.trySend(RecorderEvent.Started(draft.id, withAudio))
     }
 
-    override fun stop() {
-        channel.trySend(RecorderEvent.Finished(draftId, FinishCause.Requested))
+    override fun stop() = finish(FinishCause.Requested)
+
+    fun finish(cause: FinishCause) {
+        channel.trySend(RecorderEvent.Finished(draftId, cause))
     }
 }
 
@@ -50,6 +58,7 @@ class FakeRecordingRepository : RecordingRepository {
     var stored = listOf<Recording>()
     var refreshError: Exception? = null
     var deleteSucceeds = true
+    var free: Long? = Long.MAX_VALUE
     val deleted = mutableListOf<String>()
 
     override suspend fun refresh() {
@@ -71,18 +80,18 @@ class FakeRecordingRepository : RecordingRepository {
     override suspend fun discard(draft: RecordingDraft) = Unit
     override suspend fun recoverInterrupted() = 0
     override suspend fun thumbnail(id: String) = id.encodeToByteArray()
-    override suspend fun freeBytes() = Long.MAX_VALUE
+    override suspend fun freeBytes(): Long = free ?: throw IllegalStateException("no storage")
 }
 
 class FakePermissionGateway(var state: PermissionState) : PermissionGateway {
     var answer = state
-    var requestCount = 0
+    val requests = mutableListOf<Set<AppPermission>>()
     var settingsOpened = 0
 
     override fun current() = state
 
-    override suspend fun request(): PermissionState {
-        requestCount++
+    override suspend fun request(permissions: Set<AppPermission>): PermissionState {
+        requests += permissions
         state = answer
         return state
     }
@@ -95,4 +104,23 @@ class FakePermissionGateway(var state: PermissionState) : PermissionGateway {
 fun permissions(
     camera: PermissionStatus = PermissionStatus.Granted,
     microphone: PermissionStatus = PermissionStatus.Granted,
-) = PermissionState(camera, microphone)
+    notifications: PermissionStatus = PermissionStatus.Granted,
+) = PermissionState(camera, microphone, notifications)
+
+object FakeBackgroundCapture : BackgroundCapture {
+    override suspend fun acquire(withAudio: Boolean) = true
+    override fun release() = Unit
+}
+
+class FakeSettingsRepository : SettingsRepository {
+    override val settings = MutableStateFlow(AppSettings())
+
+    override suspend fun setVideoQuality(quality: VideoQuality) {
+        settings.value = AppSettings(quality)
+    }
+}
+
+class FakeCameraCapabilities : CameraCapabilities {
+    var supported = VideoQuality.entries.toSet()
+    override suspend fun supportedQualities() = supported
+}

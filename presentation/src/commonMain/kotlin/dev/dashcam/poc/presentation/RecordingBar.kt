@@ -1,0 +1,55 @@
+package dev.dashcam.poc.presentation
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.dashcam.poc.domain.Phase
+import dev.dashcam.poc.domain.SessionState
+import kotlinx.coroutines.flow.StateFlow
+
+/** Shown on the other screens while a recording is running; tapping it leads back to it. */
+@Composable
+fun RecordingBar(session: StateFlow<SessionState>, onClick: () -> Unit) {
+    val state by session.collectAsStateWithLifecycle()
+    val text = when (val phase = state.phase) {
+        is Phase.Recording -> Strings.recordingTime(formatTimer(phase.elapsedMs))
+        is Phase.Stopping -> Strings.SAVING
+        else -> return
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(PanelShape)
+            .background(DashCamColors.Surface)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp),
+    ) {
+        Box(Modifier.size(12.dp).background(DashCamColors.Record, CircleShape))
+        Text(
+            text,
+            color = DashCamColors.Text,
+            style = MaterialTheme.typography.titleMedium.merge(TextStyle(fontFeatureSettings = "tnum")),
+        )
+    }
+}

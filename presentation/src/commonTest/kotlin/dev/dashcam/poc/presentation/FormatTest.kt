@@ -29,6 +29,15 @@ class FormatTest {
     }
 
     @Test
+    fun approximateDurationIsRoundedDownToMinutes() {
+        assertEquals("0 min", formatApproximateDuration(ms(seconds = 59)))
+        assertEquals("50 min", formatApproximateDuration(ms(minutes = 50)))
+        assertEquals("4 h", formatApproximateDuration(ms(hours = 4, seconds = 30)))
+        assertEquals("4 h 50 min", formatApproximateDuration(ms(4, 50, 59)))
+        assertEquals("120 h 1 min", formatApproximateDuration(ms(120, 1)))
+    }
+
+    @Test
     fun sizeUsesDecimalUnits() {
         assertEquals("0 KB", formatSize(0))
         assertEquals("1 KB", formatSize(1))

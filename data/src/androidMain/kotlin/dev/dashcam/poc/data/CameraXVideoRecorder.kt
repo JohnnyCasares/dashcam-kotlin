@@ -8,8 +8,10 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.Display
+import android.view.Surface
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraState
+import androidx.camera.core.DynamicRange
 import androidx.camera.core.Preview
 import androidx.camera.core.SurfaceRequest
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
@@ -29,10 +31,12 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.Observer
+import dev.dashcam.poc.domain.CameraCapabilities
 import dev.dashcam.poc.domain.CameraProblem
 import dev.dashcam.poc.domain.FinishCause
 import dev.dashcam.poc.domain.RecorderEvent
 import dev.dashcam.poc.domain.RecordingDraft
+import dev.dashcam.poc.domain.VideoQuality
 import dev.dashcam.poc.domain.VideoRecorder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -51,7 +55,7 @@ class CameraXVideoRecorder(
     private val context: Context,
     private val files: RecordingFiles,
     private val scope: CoroutineScope,
-) : VideoRecorder {
+) : VideoRecorder, CameraCapabilities {
 
     /** Belongs to this class instead of an Activity: the domain decides when the camera runs. */
     private class CameraLifecycle : LifecycleOwner {
@@ -77,11 +81,18 @@ class CameraXVideoRecorder(
     private val channel = Channel<RecorderEvent>(Channel.UNLIMITED)
     override val events: Flow<RecorderEvent> = channel.receiveAsFlow()
 
-    private val _surfaceRequests = MutableStateFlow<SurfaceRequest?>(null)
-    val surfaceRequests: StateFlow<SurfaceRequest?> = _surfaceRequests.asStateFlow()
+    private val _previewStream = MutableStateFlow<PreviewStream?>(null)
+
+    /** Null while the camera is closed. */
+    val previewStream: StateFlow<PreviewStream?> = _previewStream.asStateFlow()
 
     private val cameraLifecycle = CameraLifecycle()
     private val displayManager = context.getSystemService(DisplayManager::class.java)
+    private val _displayRotation = MutableStateFlow(readDisplayRotation())
+
+    /** A `Surface.ROTATION_` value; up to date while the camera is open. */
+    val displayRotation: StateFlow<Int> = _displayRotation.asStateFlow()
+
     private var camera: OpenCamera? = null
 
     /** Changes whenever the camera is opened or closed, which invalidates an unfinished open. */
@@ -94,21 +105,19 @@ class CameraXVideoRecorder(
         override fun onDisplayAdded(displayId: Int) = Unit
         override fun onDisplayRemoved(displayId: Int) = Unit
         override fun onDisplayChanged(displayId: Int) {
-            val open = camera ?: return
             if (displayId != Display.DEFAULT_DISPLAY) return
-            val rotation = displayRotation()
-            open.preview.targetRotation = rotation
-            open.videoCapture.targetRotation = rotation
+            _displayRotation.value = readDisplayRotation()
+            applyRotation()
         }
     }
 
-    override fun openCamera() {
+    override fun openCamera(quality: VideoQuality) {
         closeCamera()
         val openGeneration = generation
         scope.launch {
             try {
                 val provider = ProcessCameraProvider.awaitInstance(context)
-                if (openGeneration == generation) bind(provider)
+                if (openGeneration == generation) bind(provider, quality)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -127,7 +136,7 @@ class CameraXVideoRecorder(
         displayManager.unregisterDisplayListener(rotationListener)
         open.provider.unbind(open.preview, open.videoCapture)
         cameraLifecycle.moveTo(Lifecycle.State.CREATED)
-        _surfaceRequests.value = null
+        _previewStream.value = null
     }
 
     override fun start(draft: RecordingDraft, withAudio: Boolean) {
@@ -150,12 +159,27 @@ class CameraXVideoRecorder(
         activeRecording?.recording?.stop()
     }
 
-    private fun bind(provider: ProcessCameraProvider) {
+    override suspend fun supportedQualities(): Set<VideoQuality> = try {
+        val cameraInfo = ProcessCameraProvider.awaitInstance(context)
+            .getCameraInfo(CameraSelector.DEFAULT_BACK_CAMERA)
+        val supported = Recorder.getVideoCapabilities(cameraInfo).getSupportedQualities(DynamicRange.SDR)
+        VideoQuality.entries.filter { it.resolution in supported }.toSet()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        // Offering everything is harmless, because recording falls back to what the camera has.
+        Log.w(TAG, "Cannot read the camera's video qualities", e)
+        VideoQuality.entries.toSet()
+    }
+
+    private fun bind(provider: ProcessCameraProvider, quality: VideoQuality) {
         if (!provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)) {
             emit(RecorderEvent.CameraFailed(CameraProblem.NoCamera))
             return
         }
-        val rotation = displayRotation()
+        val rotation = readDisplayRotation()
+        _displayRotation.value = rotation
+        val sensorRotation = provider.getCameraInfo(CameraSelector.DEFAULT_BACK_CAMERA).sensorRotationDegrees
         val preview = Preview.Builder()
             // The same shape as the video, so the preview shows what is recorded.
             .setResolutionSelector(
@@ -163,17 +187,16 @@ class CameraXVideoRecorder(
                     .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
                     .build(),
             )
-            .setTargetRotation(rotation)
             .build()
-        preview.setSurfaceProvider { request -> _surfaceRequests.value = request }
+        preview.setSurfaceProvider { request -> providePreview(request, sensorRotation) }
         val recorder = Recorder.Builder()
             .setQualitySelector(
                 QualitySelector.fromOrderedList(
-                    listOf(Quality.FHD, Quality.HD, Quality.SD),
+                    RESOLUTIONS.dropWhile { it != quality.resolution },
                     FallbackStrategy.lowerQualityOrHigherThan(Quality.SD),
                 ),
             )
-            .setTargetVideoEncodingBitRate(VIDEO_BIT_RATE)
+            .setTargetVideoEncodingBitRate(quality.videoBitsPerSecond)
             .build()
         val videoCapture = VideoCapture.Builder(recorder).setTargetRotation(rotation).build()
 
@@ -190,6 +213,25 @@ class CameraXVideoRecorder(
         cameraLifecycle.moveTo(Lifecycle.State.RESUMED)
         state.observe(cameraLifecycle, observer)
         observer.isInitialValue = false
+    }
+
+    private fun providePreview(request: SurfaceRequest, sensorRotation: Int) {
+        val texture = PreviewTexture(request.resolution)
+        val surface = Surface(texture)
+        request.provideSurface(surface, context.mainExecutor) {
+            // The camera has let go of the surface; releasing it any earlier would break the session.
+            surface.release()
+            texture.release()
+        }
+        _previewStream.value = PreviewStream(texture, request.resolution, sensorRotation)
+    }
+
+    /**
+     * A recording keeps the orientation it started with. Other apps can turn the display while this
+     * one is in the background, and that must not reach the running camera session.
+     */
+    private fun applyRotation() {
+        if (activeRecording == null) camera?.videoCapture?.targetRotation = _displayRotation.value
     }
 
     private inner class CameraStateObserver : Observer<CameraState> {
@@ -230,6 +272,7 @@ class CameraXVideoRecorder(
                 is VideoRecordEvent.Finalize -> {
                     if (event.hasError()) Log.w(TAG, "Recording ended with error ${event.error}", event.cause)
                     if (activeRecording?.draftId == draft.id) activeRecording = null
+                    applyRotation()
                     emit(RecorderEvent.Finished(draft.id, finishCauseFor(event.error)))
                 }
             }
@@ -245,12 +288,21 @@ class CameraXVideoRecorder(
         channel.trySend(event)
     }
 
-    private fun displayRotation(): Int = displayManager.getDisplay(Display.DEFAULT_DISPLAY).rotation
+    private fun readDisplayRotation(): Int = displayManager.getDisplay(Display.DEFAULT_DISPLAY).rotation
 
     private companion object {
         const val TAG = "DashCamCamera"
-        const val VIDEO_BIT_RATE = 10_000_000
         const val PROGRESS_INTERVAL_MS = 200L
+
+        /** From best to worst; a camera without the chosen one falls back downwards. */
+        val RESOLUTIONS = listOf(Quality.FHD, Quality.HD, Quality.SD)
+
+        val VideoQuality.resolution: Quality
+            get() = when (this) {
+                VideoQuality.High -> Quality.FHD
+                VideoQuality.Standard -> Quality.HD
+                VideoQuality.SpaceSaver -> Quality.SD
+            }
 
         /** Null for errors CameraX recovers from; the session's timeouts cover failed recovery. */
         fun problemFor(errorCode: Int): CameraProblem? = when (errorCode) {

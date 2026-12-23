@@ -5,10 +5,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
+import dev.dashcam.poc.domain.AppPermission
 import dev.dashcam.poc.domain.PermissionGateway
 import dev.dashcam.poc.domain.PermissionState
 import dev.dashcam.poc.domain.PermissionStatus
@@ -18,15 +20,15 @@ class AndroidPermissionGateway(private val context: Context) : PermissionGateway
     private var activity: ComponentActivity? = null
     private var launcher: ActivityResultLauncher<Array<String>>? = null
     private var pendingRequest: CompletableDeferred<Unit>? = null
-    private var hasRequested = false
+    private val requestedBefore = mutableSetOf<String>()
 
     /** Call from onCreate; Android requires registration before the activity starts. */
     fun attach(activity: ComponentActivity) {
         this.activity = activity
         launcher = activity.registerForActivityResult(
             ActivityResultContracts.RequestMultiplePermissions(),
-        ) {
-            hasRequested = true
+        ) { results ->
+            requestedBefore += results.keys
             completeRequest()
         }
     }
@@ -42,13 +44,16 @@ class AndroidPermissionGateway(private val context: Context) : PermissionGateway
     override fun current() = PermissionState(
         camera = status(Manifest.permission.CAMERA),
         microphone = status(Manifest.permission.RECORD_AUDIO),
+        notifications = AppPermission.Notifications.androidName?.let(::status) ?: PermissionStatus.Granted,
     )
 
-    override suspend fun request(): PermissionState {
+    override suspend fun request(permissions: Set<AppPermission>): PermissionState {
+        val names = permissions.mapNotNull { it.androidName }
         val launcher = launcher ?: return current()
+        if (names.isEmpty()) return current()
         val request = pendingRequest ?: CompletableDeferred<Unit>().also {
             pendingRequest = it
-            launcher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
+            launcher.launch(names.toTypedArray())
         }
         request.await()
         return current()
@@ -63,6 +68,19 @@ class AndroidPermissionGateway(private val context: Context) : PermissionGateway
         )
     }
 
+    /** Null if this Android version needs no permission for it. */
+    private val AppPermission.androidName: String?
+        get() = when (this) {
+            AppPermission.Camera -> Manifest.permission.CAMERA
+            AppPermission.Microphone -> Manifest.permission.RECORD_AUDIO
+            AppPermission.Notifications ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    Manifest.permission.POST_NOTIFICATIONS
+                } else {
+                    null
+                }
+        }
+
     private fun completeRequest() {
         pendingRequest?.complete(Unit)
         pendingRequest = null
@@ -71,8 +89,8 @@ class AndroidPermissionGateway(private val context: Context) : PermissionGateway
     private fun status(permission: String): PermissionStatus = when {
         context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED ->
             PermissionStatus.Granted
-        // Android gives the same answer before the first request, hence the flag.
-        hasRequested && activity?.shouldShowRequestPermissionRationale(permission) == false ->
+        // Android gives the same answer before the first request, hence the check.
+        permission in requestedBefore && activity?.shouldShowRequestPermissionRationale(permission) == false ->
             PermissionStatus.PermanentlyDenied
         else -> PermissionStatus.Denied
     }

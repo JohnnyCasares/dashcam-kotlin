@@ -2,6 +2,7 @@ package dev.dashcam.poc.presentation.record
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.dashcam.poc.domain.AppPermission
 import dev.dashcam.poc.domain.Notice
 import dev.dashcam.poc.domain.PermissionGateway
 import dev.dashcam.poc.domain.PermissionState
@@ -57,16 +58,15 @@ class RecordViewModel(
     /** The user can change permissions in the system settings and come back. */
     fun refreshPermissions() = onPermissions(permissions.current())
 
-    fun requestPermissions() {
-        viewModelScope.launch { onPermissions(permissions.request()) }
-    }
+    /** Everything at once, so that nothing has to be asked while driving. */
+    fun requestPermissions() = request(AppPermission.entries.toSet())
 
     fun openSettings() = permissions.openAppSettings()
 
     fun enableSound() {
         when (permissionState.value.microphone) {
             PermissionStatus.Granted -> Unit
-            PermissionStatus.Denied -> requestPermissions()
+            PermissionStatus.Denied -> request(setOf(AppPermission.Microphone))
             PermissionStatus.PermanentlyDenied -> openSettings()
         }
     }
@@ -82,6 +82,10 @@ class RecordViewModel(
     fun retryCamera() = session.retry()
 
     fun dismissNotice() = session.dismissNotice()
+
+    private fun request(wanted: Set<AppPermission>) {
+        viewModelScope.launch { onPermissions(permissions.request(wanted)) }
+    }
 
     private fun onPermissions(state: PermissionState) {
         permissionState.value = state

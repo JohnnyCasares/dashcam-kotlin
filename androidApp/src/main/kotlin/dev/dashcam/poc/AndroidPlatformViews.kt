@@ -3,16 +3,14 @@ package dev.dashcam.poc
 import android.net.Uri
 import androidx.activity.compose.BackHandler as SystemBackHandler
 import androidx.annotation.OptIn
-import androidx.camera.compose.CameraXViewfinder
-import androidx.camera.core.SurfaceRequest
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -24,6 +22,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import dev.dashcam.poc.data.PreviewStream
 import dev.dashcam.poc.data.RecordingFiles
 import dev.dashcam.poc.presentation.PlatformViews
 import kotlinx.coroutines.flow.StateFlow
@@ -31,15 +30,23 @@ import java.io.File
 import java.io.IOException
 
 class AndroidPlatformViews(
-    private val surfaceRequests: StateFlow<SurfaceRequest?>,
+    private val previewStream: StateFlow<PreviewStream?>,
+    private val displayRotation: StateFlow<Int>,
     private val files: RecordingFiles,
 ) : PlatformViews {
 
     @Composable
     override fun CameraPreview(modifier: Modifier) {
-        val surfaceRequest by surfaceRequests.collectAsStateWithLifecycle()
-        surfaceRequest?.let {
-            CameraXViewfinder(surfaceRequest = it, modifier = modifier, contentScale = ContentScale.Crop)
+        val stream by previewStream.collectAsStateWithLifecycle()
+        val rotation by displayRotation.collectAsStateWithLifecycle()
+        stream?.let {
+            key(it) {
+                AndroidView(
+                    factory = { context -> CameraPreviewView(context, it) },
+                    update = { view -> view.setDisplayRotation(rotation) },
+                    modifier = modifier,
+                )
+            }
         }
     }
 

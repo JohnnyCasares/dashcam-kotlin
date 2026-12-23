@@ -26,14 +26,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.keepScreenOn
@@ -54,17 +49,15 @@ import dev.dashcam.poc.presentation.PlatformViews
 import dev.dashcam.poc.presentation.PrimaryButton
 import dev.dashcam.poc.presentation.Strings
 import dev.dashcam.poc.presentation.formatTimer
-import kotlinx.coroutines.delay
-import kotlin.time.Duration.Companion.seconds
 
 private val ControlStripSize = 168.dp
-private val HintDuration = 4.seconds
 
 @Composable
 fun RecordScreen(
     viewModel: RecordViewModel,
     platformViews: PlatformViews,
     onOpenGallery: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -78,8 +71,10 @@ fun RecordScreen(
     }
 
     when (val current = state) {
-        is RecordUiState.NeedsPermission -> PermissionContent(current.permanent, viewModel, onOpenGallery)
-        is RecordUiState.Camera -> CameraContent(current, viewModel, platformViews, onOpenGallery)
+        is RecordUiState.NeedsPermission -> 
+            PermissionContent(current.permanent, viewModel, onOpenGallery, onOpenSettings)
+        is RecordUiState.Camera -> 
+            CameraContent(current, viewModel, platformViews, onOpenGallery, onOpenSettings)
     }
 }
 
@@ -88,6 +83,7 @@ private fun PermissionContent(
     permanent: Boolean,
     viewModel: RecordViewModel,
     onOpenGallery: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     ControlsLayout(
         content = {
@@ -106,7 +102,8 @@ private fun PermissionContent(
             }
         },
         recordButton = {},
-        galleryButton = { GalleryButton(enabled = true, onOpenGallery) },
+        galleryButton = { StripButton(Strings.GALLERY, onOpenGallery) },
+        settingsButton = { StripButton(Strings.SETTINGS, onOpenSettings) },
     )
 }
 
@@ -116,17 +113,9 @@ private fun CameraContent(
     viewModel: RecordViewModel,
     platformViews: PlatformViews,
     onOpenGallery: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     val phase = state.phase
-    var showLeaveHint by remember(phase.isBusy) { mutableStateOf(false) }
-    if (showLeaveHint) {
-        LaunchedEffect(Unit) {
-            delay(HintDuration)
-            showLeaveHint = false
-        }
-    }
-    platformViews.BackHandler(enabled = phase.isBusy) { showLeaveHint = true }
-
     Box(if (phase.isBusy) Modifier.fillMaxSize().keepScreenOn() else Modifier.fillMaxSize()) {
         // Needed while opening too: the camera is ready only once it can draw into the preview.
         platformViews.CameraPreview(Modifier.fillMaxSize())
@@ -144,11 +133,12 @@ private fun CameraContent(
                 }
                 StatusLabels(state, viewModel::enableSound, Modifier.align(Alignment.TopStart))
                 val notice = state.notice
-                val messageModifier = Modifier.align(Alignment.BottomCenter)
-                if (showLeaveHint) {
-                    MessageBar(Strings.STOP_BEFORE_LEAVING, { showLeaveHint = false }, messageModifier)
-                } else if (notice != null) {
-                    MessageBar(Strings.notice(notice), viewModel::dismissNotice, messageModifier)
+                if (notice != null) {
+                    MessageBar(
+                        Strings.notice(notice),
+                        viewModel::dismissNotice,
+                        Modifier.align(Alignment.BottomCenter),
+                    )
                 }
             },
             recordButton = {
@@ -158,12 +148,8 @@ private fun CameraContent(
                     onClick = viewModel::onRecordButton,
                 )
             },
-            galleryButton = {
-                GalleryButton(
-                    enabled = phase == Phase.Ready || phase == Phase.CameraOff || phase is Phase.Failed,
-                    onClick = onOpenGallery,
-                )
-            },
+            galleryButton = { StripButton(Strings.GALLERY, onOpenGallery) },
+            settingsButton = { StripButton(Strings.SETTINGS, onOpenSettings) },
         )
     }
 }
@@ -177,6 +163,7 @@ private fun ControlsLayout(
     content: @Composable BoxScope.() -> Unit,
     recordButton: @Composable () -> Unit,
     galleryButton: @Composable () -> Unit,
+    settingsButton: @Composable () -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val isLandscape = maxWidth > maxHeight
@@ -185,6 +172,7 @@ private fun ControlsLayout(
             Row(safeArea) {
                 Box(Modifier.weight(1f).fillMaxHeight().padding(16.dp), content = content)
                 Box(Modifier.width(ControlStripSize).fillMaxHeight()) {
+                    Box(Modifier.align(Alignment.TopCenter).padding(top = 16.dp)) { settingsButton() }
                     Box(Modifier.align(Alignment.Center)) { recordButton() }
                     Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp)) { galleryButton() }
                 }
@@ -195,6 +183,7 @@ private fun ControlsLayout(
                 Box(Modifier.height(ControlStripSize).fillMaxWidth()) {
                     Box(Modifier.align(Alignment.Center)) { recordButton() }
                     Box(Modifier.align(Alignment.CenterStart).padding(start = 16.dp)) { galleryButton() }
+                    Box(Modifier.align(Alignment.CenterEnd).padding(end = 16.dp)) { settingsButton() }
                 }
             }
         }
@@ -219,6 +208,9 @@ private fun StatusLabels(state: RecordUiState.Camera, onEnableSound: () -> Unit,
                 color = DashCamColors.Warning,
                 onClick = onEnableSound.takeIf { phase == Phase.Ready },
             )
+        }
+        if (phase is Phase.Recording && !phase.continuesInBackground) {
+            Label(Strings.KEEP_APP_OPEN, color = DashCamColors.Warning)
         }
     }
 }
@@ -262,18 +254,15 @@ private fun Label(
 }
 
 @Composable
-private fun GalleryButton(enabled: Boolean, onClick: () -> Unit) {
+private fun StripButton(text: String, onClick: () -> Unit) {
     Button(
         onClick = onClick,
-        enabled = enabled,
         colors = ButtonDefaults.buttonColors(
             containerColor = DashCamColors.Overlay,
             contentColor = DashCamColors.Text,
-            disabledContainerColor = DashCamColors.Overlay,
-            disabledContentColor = DashCamColors.Text,
         ),
-        modifier = Modifier.height(56.dp).alpha(if (enabled) 1f else 0.38f),
+        modifier = Modifier.height(56.dp),
     ) {
-        Text(Strings.GALLERY, style = MaterialTheme.typography.titleMedium)
+        Text(text, style = MaterialTheme.typography.titleMedium)
     }
 }

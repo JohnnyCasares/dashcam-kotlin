@@ -4,16 +4,24 @@ A proof-of-concept dashcam app in Kotlin Multiplatform. Mount the phone, press t
 every recording appears in the gallery, where it can be played and deleted. It works on Android;
 the shared code already compiles for iOS, but there is no iOS app yet.
 
-The full design, including the reasons behind it, is in [docs/PLAN.md](docs/PLAN.md).
+- **Recording continues in the background**: use navigation or music, or switch the screen off. A
+  notification shows the running time and has a Stop button. Swiping the app away from the recent
+  apps does not stop the recording either.
+- **Settings** offers three video qualities, from about 4.5 GB down to 1 GB per hour, and shows how
+  much recording time is left with each. A change during a recording applies to the next one.
+- When nothing is being recorded, leaving the app releases the camera.
+
+The design and the reasons behind it are in [docs/PLAN.md](docs/PLAN.md) and, for background
+recording and settings, [docs/PLAN-V2.md](docs/PLAN-V2.md), which wins where they differ.
 
 ## Modules
 
 | Module | Contents | May depend on |
 |---|---|---|
-| `:domain` | Recording rules (`RecordingSession`) and the interfaces they need. Plain Kotlin. | nothing |
-| `:data` | Android implementations: CameraX, files, permissions. | `:domain` |
+| `:domain` | Recording rules (`RecordingSession`), settings, and the interfaces they need. Plain Kotlin. | nothing |
+| `:data` | Android implementations: CameraX, files, stored settings, permissions. | `:domain` |
 | `:presentation` | Shared Compose screens and ViewModels. | `:domain` |
-| `:androidApp` | Entry point; creates and connects everything; camera preview and player views. | all |
+| `:androidApp` | Entry point; creates and connects everything; foreground service, notifications, camera preview and player views. | all |
 
 Dependencies point inwards only, and the module boundaries make the compiler enforce that.
 
@@ -31,17 +39,23 @@ adb install -r androidApp/build/outputs/apk/debug/androidApp-debug.apk
 ./gradlew :domain:compileKotlinIosArm64 :presentation:compileKotlinIosArm64
 ```
 
-Tests on a real phone are described in section 9 of the plan.
+Tests on a real phone are described in section 9 of each plan.
 
 Videos are in `Android/data/dev.dashcam.poc/files/Movies/recordings` on the phone, reachable over
 USB or `adb pull`.
 
 ## Known limits
 
-- Recording stops, and is saved, when the app leaves the screen: Home, another app such as
-  navigation, or the screen being switched off.
+- Background recording is Android only; iOS does not allow it.
+- If Android refuses the background service, the app says "Keep this app open to record", and leaving
+  the app then stops and saves the recording.
+- If another app takes the camera, the recording ends, is saved, and has to be started again by hand.
+- "Stop" in Android's list of active apps, and some manufacturers' battery savers, kill the app. The
+  video is recovered at the next launch, but recording does not resume.
+- During phone calls Android may record silence.
+- Bit rates are targets, so real file sizes vary with the scene.
 - **Uninstalling the app deletes the videos.** They do not appear in the phone's own gallery.
 - There is no loop recording: when storage runs low, recording stops.
-- If the app is killed, roughly the last second of the video can be missing.
+- If the app is killed, the last seconds of the video can be missing.
 - Turning the phone during a recording does not change the orientation of that video.
 - Tested on one phone only (POCO X3 NFC, Android 15).

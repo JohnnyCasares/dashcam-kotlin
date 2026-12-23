@@ -1,6 +1,8 @@
 package dev.dashcam.poc.presentation
 
+import dev.dashcam.poc.domain.AppPermission
 import dev.dashcam.poc.domain.CameraProblem
+import dev.dashcam.poc.domain.FinishCause
 import dev.dashcam.poc.domain.Notice
 import dev.dashcam.poc.domain.PermissionState
 import dev.dashcam.poc.domain.PermissionStatus.Denied
@@ -44,7 +46,13 @@ class RecordViewModelTest {
 
     private inner class Harness(private val test: TestScope, initial: PermissionState) {
         val permissions = FakePermissionGateway(initial)
-        val session = RecordingSession(recorder, FakeRecordingRepository(), test.backgroundScope)
+        val session = RecordingSession(
+            recorder,
+            FakeRecordingRepository(),
+            FakeBackgroundCapture,
+            FakeSettingsRepository().settings,
+            test.backgroundScope,
+        )
         val viewModel = RecordViewModel(session, permissions)
         val state get() = viewModel.uiState.value
         val camera get() = assertIs<RecordUiState.Camera>(state)
@@ -91,6 +99,7 @@ class RecordViewModelTest {
 
         permissions.answer = permissions()
         act { requestPermissions() }
+        assertEquals(listOf(AppPermission.entries.toSet()), permissions.requests)
         assertTrue(recorder.isOpen)
         assertEquals(Phase.Ready, camera.phase)
 
@@ -114,10 +123,19 @@ class RecordViewModelTest {
     fun recordButtonStartsAndStops() = viewModelTest {
         act { onVisibleChanged(true) }
         act { onRecordButton() }
-        assertEquals(Phase.Recording(0, hasAudio = true), camera.phase)
+        assertEquals(Phase.Recording(0, hasAudio = true, continuesInBackground = true), camera.phase)
         act { onRecordButton() }
         assertEquals(Phase.Ready, camera.phase)
         assertEquals(Notice.Saved(StopReason.User), camera.notice)
+    }
+
+    @Test
+    fun leavingTheScreenDoesNotStopTheRecording() = viewModelTest {
+        act { onVisibleChanged(true) }
+        act { onRecordButton() }
+        act { onVisibleChanged(false) }
+        assertIs<Phase.Recording>(camera.phase)
+        assertTrue(recorder.isOpen)
     }
 
     @Test
@@ -125,17 +143,17 @@ class RecordViewModelTest {
         act { onVisibleChanged(true) }
         act { onRecordButton() }
         assertEquals(false, recorder.recordingWithAudio)
-        assertEquals(Phase.Recording(0, hasAudio = false), camera.phase)
+        assertEquals(Phase.Recording(0, hasAudio = false, continuesInBackground = true), camera.phase)
     }
 
     @Test
     fun enablingSoundAsksOrOpensSettings() = viewModelTest(permissions(Granted, Denied)) {
         permissions.answer = permissions(Granted, PermanentlyDenied)
         act { enableSound() }
-        assertEquals(1, permissions.requestCount)
+        assertEquals(listOf(setOf(AppPermission.Microphone)), permissions.requests)
         assertEquals(0, permissions.settingsOpened)
         act { enableSound() }
-        assertEquals(1, permissions.requestCount)
+        assertEquals(1, permissions.requests.size)
         assertEquals(1, permissions.settingsOpened)
     }
 
@@ -154,11 +172,10 @@ class RecordViewModelTest {
     fun explanationStaysUntilDismissed() = viewModelTest {
         act { onVisibleChanged(true) }
         act { onRecordButton() }
-        act { onVisibleChanged(false) }
-        act { onVisibleChanged(true) }
+        recorder.finish(FinishCause.EncoderError)
         pass(60_000)
         assertEquals(Phase.Ready, camera.phase)
-        assertEquals(Notice.Saved(StopReason.Background), camera.notice)
+        assertEquals(Notice.Saved(StopReason.Error), camera.notice)
         act { dismissNotice() }
         assertNull(camera.notice)
     }

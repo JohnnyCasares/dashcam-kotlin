@@ -7,6 +7,7 @@ import dev.dashcam.poc.domain.RecorderEvent.Progress
 import dev.dashcam.poc.domain.RecorderEvent.Started
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -18,12 +19,15 @@ import kotlin.test.assertNull
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class RecordingSessionTest {
-    private val recorder = FakeVideoRecorder()
-    private val repository = FakeRecordingRepository()
+    private val calls = mutableListOf<String>()
+    private val recorder = FakeVideoRecorder(calls)
+    private val repository = FakeRecordingRepository(calls)
+    private val background = FakeBackgroundCapture(calls)
+    private val settings = MutableStateFlow(AppSettings())
     private val limits = RecordingLimits(minFreeToStart = 500, minFreeToContinue = 200)
 
     private inner class Harness(private val test: TestScope) {
-        val session = RecordingSession(recorder, repository, test.backgroundScope, limits)
+        val session = RecordingSession(recorder, repository, background, settings, test.backgroundScope, limits)
         val phase get() = session.state.value.phase
         val notice get() = session.state.value.notice
 
@@ -41,6 +45,27 @@ class RecordingSessionTest {
 
         fun wanted(value: Boolean) {
             session.setCameraWanted(value)
+            settle()
+        }
+
+        fun appVisible(value: Boolean) {
+            session.setAppVisible(value)
+            settle()
+        }
+
+        /** Home, another app or the screen going off: both inputs change. */
+        fun leaveApp() {
+            session.setAppVisible(false)
+            wanted(false)
+        }
+
+        fun returnToApp() {
+            session.setAppVisible(true)
+            wanted(true)
+        }
+
+        fun choose(quality: VideoQuality) {
+            settings.value = AppSettings(quality)
             settle()
         }
 
@@ -69,7 +94,7 @@ class RecordingSessionTest {
         fun toRecording() {
             toStarting()
             emit(Started(DRAFT, hasAudio = true))
-            assertEquals(Phase.Recording(0, true), phase)
+            assertEquals(recording(0, hasAudio = true), phase)
         }
 
         fun toStopping() {
@@ -162,9 +187,9 @@ class RecordingSessionTest {
         start(withAudio = false)
         assertEquals(listOf(DRAFT to false), recorder.started)
         emit(Started(DRAFT, hasAudio = false))
-        assertEquals(Phase.Recording(0, false), phase)
+        assertEquals(recording(0, hasAudio = false), phase)
         emit(Progress(DRAFT, 1_500))
-        assertEquals(Phase.Recording(1_500, false), phase)
+        assertEquals(recording(1_500, hasAudio = false), phase)
         stop()
         assertEquals(Phase.Stopping(StopReason.User, 1_500), phase)
         assertEquals(1, recorder.stopCount)
@@ -255,20 +280,6 @@ class RecordingSessionTest {
     }
 
     @Test
-    fun leavingBeforeRecorderStartedClosesCamera() = sessionTest {
-        repository.freeGate = CompletableDeferred()
-        toReady()
-        start()
-        wanted(false)
-        assertEquals(Phase.CameraOff, phase)
-        assertEquals(1, recorder.closeCount)
-        repository.freeGate?.complete(Unit)
-        settle()
-        assertEquals(0, repository.draftCount)
-        assertEquals(0, recorder.started.size)
-    }
-
-    @Test
     fun stopAfterRecorderStartedWaitsForFile() = sessionTest {
         toStarting()
         stop()
@@ -278,18 +289,6 @@ class RecordingSessionTest {
         emit(Finished(DRAFT, FinishCause.NoData))
         assertEquals(Phase.Ready, phase)
         assertEquals(Notice.NotSaved(StopReason.User), notice)
-    }
-
-    @Test
-    fun leavingAfterRecorderStartedSavesThenClosesCamera() = sessionTest {
-        toStarting()
-        wanted(false)
-        assertEquals(Phase.Stopping(StopReason.Background, 0), phase)
-        assertEquals(0, recorder.closeCount)
-        emit(Finished(DRAFT, FinishCause.Requested))
-        assertEquals(Phase.CameraOff, phase)
-        assertEquals(1, recorder.closeCount)
-        assertEquals(Notice.Saved(StopReason.Background), notice)
     }
 
     @Test
@@ -310,6 +309,7 @@ class RecordingSessionTest {
         emit(CameraFailed(CameraProblem.InUse))
         assertEquals(Phase.Failed(CameraProblem.InUse), phase)
         assertEquals(1, recorder.closeCount)
+        assertEquals(0, background.releaseCount)
         repository.draftGate?.complete(Unit)
         settle()
         assertEquals(listOf(DRAFT), repository.discarded)
@@ -342,6 +342,274 @@ class RecordingSessionTest {
         repository.freeGate?.complete(Unit)
         settle()
         assertEquals(0, recorder.started.size)
+    }
+
+    // Permission to continue in the background
+
+    @Test
+    fun permitIsTakenBeforeRecordingAndReturnedLast() = sessionTest {
+        toReady()
+        start(withAudio = false)
+        assertEquals(listOf("createDraft", "acquire", "recorder.start"), calls)
+        assertEquals(listOf(false), background.acquiredWithAudio)
+        emit(Started(DRAFT, false))
+        leaveApp()
+        stop()
+        assertEquals(0, background.releaseCount)
+        emit(Finished(DRAFT, FinishCause.Requested))
+        assertEquals(listOf("commit", "closeCamera", "release"), calls.drop(3))
+        assertEquals(Phase.CameraOff, phase)
+    }
+
+    @Test
+    fun permitIsReturnedOnlyAfterTheFileIsSaved() = sessionTest {
+        repository.commitGate = CompletableDeferred()
+        toStopping()
+        emit(Finished(DRAFT, FinishCause.Requested))
+        assertEquals(0, background.releaseCount)
+        repository.commitGate?.complete(Unit)
+        settle()
+        assertEquals(1, background.releaseCount)
+    }
+
+    @Test
+    fun recordingContinuesWhenTheAppIsLeft() = sessionTest {
+        toRecording()
+        leaveApp()
+        emit(Progress(DRAFT, 3_000))
+        assertEquals(recording(3_000), phase)
+        assertEquals(0, recorder.closeCount)
+        assertEquals(0, recorder.stopCount)
+
+        returnToApp()
+        emit(Progress(DRAFT, 4_000))
+        assertEquals(recording(4_000), phase)
+        assertEquals(1, recorder.openCount)
+
+        leaveApp()
+        stop()
+        emit(Finished(DRAFT, FinishCause.Requested))
+        assertEquals(Phase.CameraOff, phase)
+        assertEquals(1, recorder.closeCount)
+        assertEquals(Notice.Saved(StopReason.User), notice)
+        returnToApp()
+        emit(CameraReady)
+        assertEquals(Phase.Ready, phase)
+        assertEquals(1, recorder.started.size)
+    }
+
+    @Test
+    fun withoutPermitRecordingStopsWhenTheAppIsLeft() = sessionTest {
+        background.isAvailable = false
+        toStarting()
+        emit(Started(DRAFT, true))
+        assertEquals(recording(0, continuesInBackground = false), phase)
+        emit(Progress(DRAFT, 3_000))
+        leaveApp()
+        assertEquals(Phase.Stopping(StopReason.Background, 3_000), phase)
+        assertEquals(1, recorder.stopCount)
+        emit(Finished(DRAFT, FinishCause.Requested))
+        assertEquals(Phase.CameraOff, phase)
+        assertEquals(Notice.Saved(StopReason.Background), notice)
+        assertEquals(1, background.releaseCount)
+    }
+
+    @Test
+    fun otherScreensDoNotStopRecordingEvenWithoutPermit() = sessionTest {
+        background.isAvailable = false
+        toStarting()
+        wanted(false)
+        assertEquals(Phase.Starting, phase)
+        emit(Started(DRAFT, true))
+        emit(Progress(DRAFT, 2_000))
+        assertEquals(recording(2_000, continuesInBackground = false), phase)
+        stop()
+        emit(Finished(DRAFT, FinishCause.Requested))
+        assertEquals(Phase.CameraOff, phase)
+        assertEquals(1, recorder.closeCount)
+    }
+
+    @Test
+    fun leavingBeforeThePermitIsGrantedCancels() = sessionTest {
+        repository.freeGate = CompletableDeferred()
+        toReady()
+        start()
+        leaveApp()
+        assertEquals(Phase.CameraOff, phase)
+        assertNull(notice)
+        repository.freeGate?.complete(Unit)
+        settle()
+        assertEquals(0, repository.draftCount)
+        assertEquals(0, background.acquiredWithAudio.size)
+        assertEquals(0, background.releaseCount)
+    }
+
+    @Test
+    fun cancellingWhileThePermitIsRequestedReturnsItOnce() {
+        val cancellations = mapOf<String, Harness.() -> Unit>(
+            "stop" to { stop() },
+            "leave" to { leaveApp() },
+            "camera" to { emit(CameraFailed(CameraProblem.InUse)) },
+        )
+        cancellations.forEach { (name, cancel) ->
+            calls.clear()
+            recorder.started.clear()
+            background.releaseCount = 0
+            background.gate = CompletableDeferred()
+            sessionTest {
+                toReady()
+                start()
+                cancel()
+                assertEquals("discard", calls[2], name)
+                assertEquals(0, background.releaseCount, name)
+                assertNull(notice, name)
+                background.gate?.complete(Unit)
+                settle()
+                assertEquals(1, background.releaseCount, name)
+                assertEquals(0, recorder.started.size, name)
+            }
+        }
+    }
+
+    @Test
+    fun lateReleaseOfACancelledAttemptDoesNotTakeTheNextPermit() = sessionTest {
+        val firstGate = CompletableDeferred<Unit>()
+        background.gate = firstGate
+        toReady()
+        start()
+        stop()
+        assertEquals(Phase.Ready, phase)
+        background.gate = null
+        start()
+        assertEquals(1, background.acquiredWithAudio.size)
+        firstGate.complete(Unit)
+        settle()
+        assertEquals(listOf("release", "acquire", "recorder.start"), calls.takeLast(3))
+        emit(Started("draft2", true))
+        assertEquals(recording(0), phase)
+    }
+
+    @Test
+    fun permitRequestThatNeverReturnsEndsTheAttempt() = sessionTest {
+        background.gate = CompletableDeferred()
+        toReady()
+        start()
+        pass(5_000)
+        assertEquals(Phase.Ready, phase)
+        assertEquals(Notice.NotSaved(StopReason.Error), notice)
+        assertEquals(listOf(DRAFT), repository.discarded)
+    }
+
+    @Test
+    fun slowStorageDoesNotShortenTheTimeForThePermit() = sessionTest {
+        repository.freeGate = CompletableDeferred()
+        background.gate = CompletableDeferred()
+        toReady()
+        start()
+        pass(4_000)
+        repository.freeGate?.complete(Unit)
+        settle()
+        pass(4_000)
+        assertEquals(Phase.Starting, phase)
+        background.gate?.complete(Unit)
+        settle()
+        assertEquals(1, recorder.started.size)
+    }
+
+    @Test
+    fun leavingAfterTheRecorderStarted() = sessionTest {
+        toStarting()
+        leaveApp()
+        assertEquals(Phase.Starting, phase)
+        emit(Started(DRAFT, true))
+        assertEquals(recording(0), phase)
+        stop()
+        emit(Finished(DRAFT, FinishCause.Requested))
+
+        background.isAvailable = false
+        returnToApp()
+        emit(CameraReady)
+        start()
+        leaveApp()
+        assertEquals(Phase.Stopping(StopReason.Background, 0), phase)
+        emit(Finished("draft2", FinishCause.Requested))
+        assertEquals(Phase.CameraOff, phase)
+        assertEquals(2, background.releaseCount)
+    }
+
+    @Test
+    fun permitIsNotRequestedWhenStorageRefuses() = sessionTest {
+        repository.free = 0
+        toReady()
+        start()
+        assertEquals(0, background.acquiredWithAudio.size)
+        assertEquals(0, background.releaseCount)
+    }
+
+    @Test
+    fun visibilityAloneChangesNothingWithoutARecording() = sessionTest {
+        toReady()
+        appVisible(false)
+        appVisible(true)
+        assertEquals(Phase.Ready, phase)
+    }
+
+    // Quality
+
+    @Test
+    fun cameraOpensWithTheChosenQuality() = sessionTest {
+        choose(VideoQuality.SpaceSaver)
+        assertEquals(0, recorder.openCount)
+        toReady()
+        assertEquals(listOf(VideoQuality.SpaceSaver), recorder.openedQualities)
+    }
+
+    @Test
+    fun qualityChangedWhileReadyOrOpeningReopensTheCamera() = sessionTest {
+        toReady()
+        choose(VideoQuality.Standard)
+        assertEquals(Phase.Opening, phase)
+        assertEquals(1, recorder.closeCount)
+        choose(VideoQuality.SpaceSaver)
+        assertEquals(2, recorder.openCount)
+        emit(CameraReady)
+        assertEquals(Phase.Opening, phase)
+        emit(CameraReady)
+        assertEquals(Phase.Ready, phase)
+        assertEquals(
+            listOf(VideoQuality.High, VideoQuality.Standard, VideoQuality.SpaceSaver),
+            recorder.openedQualities,
+        )
+    }
+
+    @Test
+    fun qualityChangedWhileRecordingAppliesOnceAfterwards() = sessionTest {
+        toRecording()
+        choose(VideoQuality.Standard)
+        choose(VideoQuality.SpaceSaver)
+        assertEquals(recording(0), phase)
+        assertEquals(1, recorder.openCount)
+        stop()
+        assertEquals(1, recorder.openCount)
+        emit(Finished(DRAFT, FinishCause.Requested))
+        assertEquals(Phase.Opening, phase)
+        assertEquals(Notice.Saved(StopReason.User), notice)
+        assertEquals(listOf(VideoQuality.High, VideoQuality.SpaceSaver), recorder.openedQualities)
+        assertEquals("release", calls.last())
+        emit(CameraReady)
+        assertEquals(Phase.Ready, phase)
+        assertEquals(2, recorder.openCount)
+    }
+
+    @Test
+    fun qualityChangedBackWhileRecordingDoesNotReopen() = sessionTest {
+        toRecording()
+        choose(VideoQuality.Standard)
+        choose(VideoQuality.High)
+        stop()
+        emit(Finished(DRAFT, FinishCause.Requested))
+        assertEquals(Phase.Ready, phase)
+        assertEquals(1, recorder.openCount)
     }
 
     // Recording
@@ -390,22 +658,7 @@ class RecordingSessionTest {
         toRecording()
         repository.freeError = IllegalStateException("stat failed")
         emit(Progress(DRAFT, 5_000))
-        assertEquals(Phase.Recording(5_000, true), phase)
-    }
-
-    @Test
-    fun leavingWhileRecordingSavesAndDoesNotResume() = sessionTest {
-        toRecording()
-        emit(Progress(DRAFT, 3_000))
-        wanted(false)
-        assertEquals(Phase.Stopping(StopReason.Background, 3_000), phase)
-        emit(Finished(DRAFT, FinishCause.Requested))
-        assertEquals(Phase.CameraOff, phase)
-        wanted(true)
-        emit(CameraReady)
-        assertEquals(Phase.Ready, phase)
-        assertEquals(Notice.Saved(StopReason.Background), notice)
-        assertEquals(1, recorder.started.size)
+        assertEquals(recording(5_000, hasAudio = true), phase)
     }
 
     @Test
@@ -429,7 +682,7 @@ class RecordingSessionTest {
         pass(4_000)
         emit(Progress(DRAFT, 4_000))
         pass(4_999)
-        assertEquals(Phase.Recording(4_000, true), phase)
+        assertEquals(recording(4_000, hasAudio = true), phase)
         pass(1)
         assertEquals(Phase.Stopping(StopReason.CameraLost, 4_000), phase)
         assertEquals(1, recorder.stopCount)
@@ -449,8 +702,9 @@ class RecordingSessionTest {
             listOf(true, false).forEach { hadStarted ->
                 val recorder = FakeVideoRecorder()
                 val repository = FakeRecordingRepository()
+                val background = FakeBackgroundCapture()
                 runTest {
-                    val session = RecordingSession(recorder, repository, backgroundScope, limits)
+                    val session = RecordingSession(recorder, repository, background, settings, backgroundScope, limits)
                     session.setCameraWanted(true)
                     recorder.emit(CameraReady)
                     runCurrent()
@@ -464,6 +718,7 @@ class RecordingSessionTest {
                     val next =
                         if (reason == StopReason.CameraLost) Phase.Failed(CameraProblem.Unknown) else Phase.Ready
                     assertEquals(next, session.state.value.phase, "$cause")
+                    assertEquals(1, background.releaseCount, "$cause")
                 }
             }
         }
@@ -497,9 +752,11 @@ class RecordingSessionTest {
 
     @Test
     fun returningWhileStoppingKeepsCameraOpen() = sessionTest {
-        toRecording()
-        wanted(false)
-        wanted(true)
+        background.isAvailable = false
+        toStarting()
+        emit(Started(DRAFT, true))
+        leaveApp()
+        returnToApp()
         assertEquals(Phase.Stopping(StopReason.Background, 0), phase)
         emit(Finished(DRAFT, FinishCause.Requested))
         assertEquals(Phase.Ready, phase)
@@ -549,8 +806,8 @@ class RecordingSessionTest {
 
     @Test
     fun stopTimeoutWhenNotWantedEndsWithCameraOff() = sessionTest {
-        toRecording()
-        wanted(false)
+        toStopping()
+        leaveApp()
         pass(10_000)
         assertEquals(Phase.CameraOff, phase)
         assertEquals(listOf(DRAFT), repository.committed)
@@ -595,7 +852,7 @@ class RecordingSessionTest {
         emit(Started(DRAFT, true))
         emit(Progress("old", 9_000))
         emit(Finished("old", FinishCause.EncoderError))
-        assertEquals(Phase.Recording(0, true), phase)
+        assertEquals(recording(0, hasAudio = true), phase)
         stop()
         emit(Finished("old", FinishCause.Requested))
         assertEquals(Phase.Stopping(StopReason.User, 0), phase)
@@ -624,7 +881,7 @@ class RecordingSessionTest {
         emit(CameraReady)
         emit(Started(DRAFT, false))
         session.retry()
-        assertEquals(Phase.Recording(0, true), phase)
+        assertEquals(recording(0, hasAudio = true), phase)
     }
 
     @Test
@@ -635,6 +892,9 @@ class RecordingSessionTest {
         assertNull(notice)
         assertEquals(Phase.Ready, phase)
     }
+
+    private fun recording(elapsedMs: Long, hasAudio: Boolean = true, continuesInBackground: Boolean = true) =
+        Phase.Recording(elapsedMs, hasAudio, continuesInBackground)
 
     private companion object {
         const val DRAFT = "draft1"

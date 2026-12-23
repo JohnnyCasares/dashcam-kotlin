@@ -1,6 +1,6 @@
 # DashCam v2: background recording and settings
 
-Amends [PLAN.md](PLAN.md). Written 2026-12-22 against the v1 source. Where the two differ, this document wins; everything else in PLAN.md still holds (versions, build settings, dependency rule, device rules).
+Amends [PLAN.md](PLAN.md). Written 2026-12-22 against the v1 source; implemented the same day, with the deviations marked *Implementation note*. Where the two differ, this document wins; everything else in PLAN.md still holds (versions, build settings, dependency rule, device rules).
 
 ## 1. What changes
 
@@ -49,6 +49,8 @@ class PreviewStream(val texture: SurfaceTexture, val bufferSize: Size, val senso
 - `AndroidPlatformViews.CameraPreview` shows a `TextureView` in an `AndroidView`, keyed on the stream: `setSurfaceTexture(stream.texture)` once, and a listener whose `onSurfaceTextureDestroyed` returns **false**. A later view, even in a new Activity, attaches to the same texture. Skip attaching if `texture.isReleased`.
 - **During a recording never call** `bind`, `unbind`, `setSurfaceProvider`, `invalidate`, or change any target rotation.
 
+*Implementation note:* when a window is hidden, `TextureView` drops its texture and comes back with an empty one of its own. The view (`androidApp/.../CameraPreviewView.kt`) therefore attaches the stream again in `onSurfaceTextureAvailable`.
+
 With no view attached, the camera keeps delivering frames and the queue drops old ones. Encoding uses a separate surface.
 
 A `TextureView` needs its own transform, applied on every size or `displayRotation` change:
@@ -77,6 +79,8 @@ Remove the `camera-compose` dependency.
 | Unbinding is the wrong tool | CameraX `PendingRecording.asPersistentRecording` docs: a persistent recording survives unbinding but gets no data until the stream is active again |
 
 These are source readings, not a test on this phone, whose vendor camera code could behave differently.
+
+**Result of step 1: the mechanism works, the fallback was not needed.** With a minimal service on the test phone, ten Home/return cycles and five minutes in the background gave one file each, with no camera reopening and a largest video gap of 0.10 s (0.033 s in the portrait runs). The preview was correct in all four display rotations and live after returning.
 
 **If step 1 fails** (a video gap over 250 ms at a transition, or the recording ends): make recordings persistent, unbind only `Preview` when the app becomes invisible, and rebind it on return. That reconfigures the session, so a short gap is then accepted, limited to 1 s, and listed under known limits.
 
@@ -111,6 +115,7 @@ Checked against developer.android.com (foreground service types, launch, backgro
 
 - Start with `context.startService`, not `startForegroundService`. The app is visible, so it is allowed, and a failure cannot trigger the "did not then call startForeground" crash.
 - Catch `RuntimeException` around both `startService` and `startForeground`: log, stop the service, report unavailable. The controller also gives up after 2 s.
+- *Implementation note:* a restricted app gets no error from `startForeground`; Android just ignores it. From API 30 on the service therefore checks `foregroundServiceType` afterwards and reports unavailable if it is 0. Tested with `cmd appops set $P START_FOREGROUND ignore` (then `default`).
 - `START_NOT_STICKY`: a restarted service could not get the camera back.
 - Hold one partial wake lock (`DashCam:recording`) from a successful start until `onDestroy`, without a timeout. A foreground service alone does not keep the processor awake with the screen off.
 - After a Recents swipe Android marks the process "waiting to kill" and may kill it once the service ends. The service must therefore be released **after** the file is committed.
@@ -218,14 +223,20 @@ and **last**, `background.release()`.
 
 The app being not visible while Starting after `recorder.start()` without `holdsBackground` is treated as in Recording: -> Stopping(Background). The 5 s Starting timeout restarts when the draft exists, so a slow service start is not mistaken for a storage fault. If an attempt is cancelled while `acquire` is still running, call `release()` when it returns. CameraLost still ends in Failed when the camera is wanted, so the user can retry.
 
+*Implementation notes:*
+
+- If `acquire` is still running 5 s after the draft exists, the draft is discarded and the attempt Finishes with notice NotSaved(Error).
+- A new attempt waits until the `acquire` of a cancelled earlier one has returned; otherwise that one's late `release()` would take away the new permit.
+- A quality change while Opening is applied when the camera reports ready, by the same check as in Finish.
+
 ## 6. Where the code goes
 
 | Module | New or changed |
 |---|---|
 | `:domain` | `BackgroundCapture.kt`, `Settings.kt` (settings, quality, capabilities); changed session, state, recorder, permission files |
-| `:data` | `PreviewStream.kt`; `PreferencesSettingsRepository.kt`; changed recorder (also implements `CameraCapabilities`) and permission gateway (remember requests per permission) |
-| `:androidApp` | `recording/RecordingService.kt`, `recording/ServiceBackgroundCapture.kt` (implements the port), `recording/RecordingNotifications.kt`, `recording/RecordingAlerts.kt`; changed container, manifest, platform views |
-| `:presentation` | `settings/SettingsViewModel.kt`, `settings/SettingsScreen.kt`, `RecordingBar.kt`; changed app, record screen, strings, dependencies |
+| `:data` | `PreviewStream.kt`; `PreferencesSettingsRepository.kt`; changed recorder (also implements `CameraCapabilities`) and permission gateway (remember requests per permission; closing the dialog without an answer does not count as a denial) |
+| `:androidApp` | `recording/RecordingService.kt`, `recording/ServiceBackgroundCapture.kt` (implements the port), `recording/RecordingNotifications.kt`, `recording/RecordingAlerts.kt`; `CameraPreviewView.kt`; changed container, manifest, platform views |
+| `:presentation` | `settings/SettingsViewModel.kt`, `settings/SettingsScreen.kt`, `RecordingBar.kt`; `TopBar.kt` moved out of `gallery/`; changed app, record screen, strings, dependencies |
 
 The service is an outer-layer mechanism: it links to the Activity and shows UI text, so it lives in `:androidApp`. It contains no recording rules. The dependency rule is unchanged, and `:domain` still has no Android type.
 
@@ -242,8 +253,8 @@ The service is an outer-layer mechanism: it links to the Activity and shows UI t
 | Space saver | 480p. Longest recording time | 2 Mbit/s | about 957 MB |
 
 - Each preset also shows "Room for about 4 h 50 min": `(freeBytes - minFreeToContinue) / bytesPerHour`, never negative; omitted if free space cannot be read.
-- **Unsupported resolution:** `Recorder.getVideoCapabilities(cameraInfo).getSupportedQualities(SDR)`, read without opening the camera. The preset is disabled with "Not available on this phone". A stored but unsupported value still records through the fallback. This phone's media profile lists all three.
-- **Changing it while recording** affects the next recording; the page then shows "Applies to your next recording". CameraX fixes the bit rate when its `Recorder` is built, so the camera is reopened after the current recording (state machine).
+- **Unsupported resolution:** `Recorder.getVideoCapabilities(cameraInfo).getSupportedQualities(SDR)`, read without opening the camera. The preset is disabled with "Not available on this phone". A stored but unsupported value still records through the fallback. If the capabilities cannot be read, every preset is offered, because the fallback makes that harmless. This phone's media profile lists all three.
+- **Changing it while recording** affects the next recording; the page shows "Applies to your next recording" for as long as a recording runs. CameraX fixes the bit rate when its `Recorder` is built, so the camera is reopened after the current recording (state machine).
 - **Storage:** `SharedPreferences` file `settings`, value = `key`; unknown value -> default. It is read synchronously, so the first camera opening already has the right quality. DataStore would add a dependency for one value.
 - **Bit rate:** CameraX passes the requested value to the encoder, clamped to its supported range (`EncoderImpl.clampBitrateIfNotSupported`). Whether this phone's encoder respects it is device test 34.
 
@@ -326,6 +337,12 @@ gaps(){ for s in v a; do ffprobe -v error -select_streams $s:0 -show_entries pac
 3. Another camera app while recording. Expect the alert and a saved video.
 4. A drive of 30 minutes or more on battery, without USB, with the screen off part of the time.
 5. Turning the phone by hand with a normal launch, including upside-down landscape.
+
+*Notes on method:*
+
+- Home resets `user_rotation` on this phone, so after returning set `wm user-rotation lock` again before tapping by coordinates.
+- The running time in the notification keeps `uiautomator` from finding an idle screen; locate our notification by screenshot and delete it at once.
+- ffmpeg's null muxer rounds times to 1/30 s and then reports "non monotonically increasing dts". The files are fine: raw packet times always increase. `-fps_mode passthrough -enc_time_base:v 1:90000` avoids the messages.
 
 ## 10. Implementation steps
 

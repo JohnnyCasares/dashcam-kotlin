@@ -7,7 +7,7 @@ interface VideoRecorder {
     /** For a single collector; no event is dropped. */
     val events: Flow<RecorderEvent>
 
-    fun openCamera()
+    fun openCamera(quality: VideoQuality)
 
     /** Idempotent. Forces finalisation if a recording is running. */
     fun closeCamera()

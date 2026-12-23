@@ -1,4 +1,4 @@
-package dev.dashcam.poc.presentation.gallery
+package dev.dashcam.poc.presentation
 
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,8 +11,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import dev.dashcam.poc.presentation.DashCamColors
-import dev.dashcam.poc.presentation.Strings
 
 @Composable
 internal fun TopBar(title: String, onBack: () -> Unit, trailing: @Composable () -> Unit = {}) {

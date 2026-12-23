@@ -53,6 +53,7 @@ import dev.dashcam.poc.presentation.PanelShape
 import dev.dashcam.poc.presentation.PlatformViews
 import dev.dashcam.poc.presentation.PrimaryButton
 import dev.dashcam.poc.presentation.Strings
+import dev.dashcam.poc.presentation.TopBar
 import dev.dashcam.poc.presentation.formatDate
 import dev.dashcam.poc.presentation.formatDuration
 import dev.dashcam.poc.presentation.formatSize
@@ -65,6 +66,7 @@ private const val VIDEO_ASPECT_RATIO = 16f / 9f
 fun GalleryScreen(
     viewModel: GalleryViewModel,
     platformViews: PlatformViews,
+    recordingBar: @Composable () -> Unit,
     onOpenVideo: (String) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -85,6 +87,7 @@ fun GalleryScreen(
                     )
                 }
             }
+            recordingBar()
             val recordings = state.recordings
             when {
                 state.storageUnavailable ->

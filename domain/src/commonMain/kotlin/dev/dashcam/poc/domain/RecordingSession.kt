@@ -18,30 +18,41 @@ data class RecordingLimits(
 
 /**
  * The recording state machine. It outlives any screen, so a recording is always finalised and
- * saved even when the user leaves.
+ * saved, whatever the user does meanwhile.
  *
  * Every function must be called on the single main thread that [scope] also runs on.
  */
 class RecordingSession(
     private val recorder: VideoRecorder,
     private val repository: RecordingRepository,
+    private val background: BackgroundCapture,
+    private val settings: StateFlow<AppSettings>,
     private val scope: CoroutineScope,
     private val limits: RecordingLimits = RecordingLimits(),
 ) {
-    /** One press of the record button. [draft] is set at the moment the recorder is started. */
+    /** One press of the record button, until its file is saved or discarded. */
     private class Attempt {
         var draft: RecordingDraft? = null
+        var isRecorderStarted = false
+        var background = Background.NotRequested
         var nextStorageCheckMs = STORAGE_CHECK_INTERVAL_MS
 
         /** Set when the camera cannot be used again without reopening it. */
         var cameraProblem: CameraProblem? = null
+
+        /** The file is being saved or discarded; nothing can change the outcome any more. */
+        var isFinishing = false
     }
+
+    private enum class Background { NotRequested, Requested, Held, Unavailable }
 
     private val _state = MutableStateFlow(SessionState())
     val state: StateFlow<SessionState> = _state.asStateFlow()
 
     private var cameraWanted = false
+    private var openedQuality: VideoQuality? = null
     private var attempt: Attempt? = null
+    private var preparation: Job? = null
     private var timeout: Job? = null
 
     private var phase: Phase
@@ -52,32 +63,38 @@ class RecordingSession(
 
     init {
         scope.launch { recorder.events.collect(::onRecorderEvent) }
+        scope.launch { settings.collect { if (phase == Phase.Ready) settle(cameraProblem = null) } }
     }
 
-    /** [wanted] means the camera screen is visible and the camera permission is granted. */
+    /** [wanted] means the record screen is visible and the camera permission is granted. */
     fun setCameraWanted(wanted: Boolean) {
         cameraWanted = wanted
         when (phase) {
             Phase.CameraOff -> if (wanted) openCamera()
             Phase.Opening, Phase.Ready, is Phase.Failed -> if (!wanted) closeCamera(Phase.CameraOff)
-            Phase.Starting, is Phase.Recording -> if (!wanted) requestStop(StopReason.Background)
-            is Phase.Stopping -> Unit
+            // A recording keeps the camera; what is wanted now matters when it ends.
+            Phase.Starting, is Phase.Recording, is Phase.Stopping -> Unit
+        }
+    }
+
+    /** Visible on any screen, not only the record screen. */
+    fun setAppVisible(visible: Boolean) {
+        if (visible) return
+        val current = activeAttempt() ?: return
+        when {
+            !current.isRecorderStarted -> cancelPreparation(current, notice = null)
+            current.background != Background.Held -> requestStop(StopReason.Background)
         }
     }
 
     fun start(withAudio: Boolean) {
         if (phase != Phase.Ready) return
-        val newAttempt = Attempt()
-        attempt = newAttempt
+        val current = Attempt()
+        attempt = current
         _state.value = SessionState(Phase.Starting, notice = null)
-        startTimeout(START_TIMEOUT) {
-            if (newAttempt.draft == null) {
-                cancelPreparation(notice = Notice.StorageUnavailable)
-            } else {
-                requestStop(StopReason.Error)
-            }
-        }
-        scope.launch { prepare(newAttempt, withAudio) }
+        startTimeout(START_TIMEOUT) { cancelPreparation(current, Notice.StorageUnavailable) }
+        val previous = preparation
+        preparation = scope.launch { prepare(current, withAudio, previous) }
     }
 
     fun stop() {
@@ -93,9 +110,11 @@ class RecordingSession(
     }
 
     private fun openCamera() {
+        val quality = settings.value.videoQuality
+        openedQuality = quality
         phase = Phase.Opening
         startTimeout(OPEN_TIMEOUT) { closeCamera(Phase.Failed(CameraProblem.Timeout)) }
-        recorder.openCamera()
+        recorder.openCamera(quality)
     }
 
     private fun closeCamera(next: Phase) {
@@ -104,77 +123,120 @@ class RecordingSession(
         phase = next
     }
 
-    /** Stopping or leaving meanwhile replaces [attempt], which is checked after each suspension. */
-    private suspend fun prepare(current: Attempt, withAudio: Boolean) {
-        try {
+    /** The attempt can be cancelled at every suspension, so each one is followed by a check. */
+    private suspend fun prepare(current: Attempt, withAudio: Boolean, previous: Job?) {
+        val draft = try {
             val freeBytes = repository.freeBytes()
-            if (attempt !== current) return
+            if (current.isFinishing) return
             if (freeBytes < limits.minFreeToStart) {
-                cancelPreparation(notice = Notice.StorageLowCannotStart)
+                cancelPreparation(current, Notice.StorageLowCannotStart)
                 return
             }
-            val draft = repository.createDraft()
-            if (attempt !== current) {
-                repository.discard(draft)
-                return
-            }
-            current.draft = draft
-            recorder.start(draft, withAudio)
+            repository.createDraft()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            if (attempt === current) cancelPreparation(notice = Notice.StorageUnavailable)
+            cancelPreparation(current, Notice.StorageUnavailable)
+            return
+        }
+        if (current.isFinishing) {
+            discard(draft)
+            return
+        }
+        current.draft = draft
+        // A slow background start must not be mistaken for a storage fault.
+        startTimeout(START_TIMEOUT) {
+            if (current.isRecorderStarted) {
+                requestStop(StopReason.Error)
+            } else {
+                cancelPreparation(current, Notice.NotSaved(StopReason.Error))
+            }
+        }
+        // A cancelled attempt may still be waiting for its permit, and its release would take ours.
+        previous?.join()
+        if (current.isFinishing) return
+        current.background = Background.Requested
+        val isHeld = background.acquire(withAudio)
+        if (current.isFinishing) {
+            background.release()
+            return
+        }
+        current.background = if (isHeld) Background.Held else Background.Unavailable
+        current.isRecorderStarted = true
+        recorder.start(draft, withAudio)
+    }
+
+    private fun cancelPreparation(current: Attempt, notice: Notice?) {
+        finish(current) {
+            current.draft?.let { discard(it) }
+            notice
         }
     }
 
-    private fun cancelPreparation(notice: Notice?) {
-        timeout?.cancel()
-        attempt = null
-        _state.value = _state.value.copy(notice = notice)
-        settle(cameraProblem = null)
+    private suspend fun discard(draft: RecordingDraft) {
+        try {
+            repository.discard(draft)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Recovered at the next launch, which drops it if it is empty.
+        }
     }
 
     private fun requestStop(reason: StopReason) {
-        if (attempt?.draft == null) {
-            cancelPreparation(notice = null)
+        val current = activeAttempt() ?: return
+        if (!current.isRecorderStarted) {
+            cancelPreparation(current, notice = null)
             return
         }
-        enterStopping(reason)
+        enterStopping(current, reason)
         recorder.stop()
     }
 
-    private fun enterStopping(reason: StopReason) {
+    private fun enterStopping(current: Attempt, reason: StopReason) {
         val elapsedMs = (phase as? Phase.Recording)?.elapsedMs ?: 0
         phase = Phase.Stopping(reason, elapsedMs)
-        if (reason == StopReason.CameraLost) attempt?.cameraProblem = CameraProblem.Unknown
+        if (reason == StopReason.CameraLost) current.cameraProblem = CameraProblem.Unknown
         startTimeout(STOP_TIMEOUT) {
-            attempt?.cameraProblem = CameraProblem.Timeout
+            current.cameraProblem = CameraProblem.Timeout
             recorder.closeCamera()
             delay(STOP_TIMEOUT)
-            save(reason)
+            save(current, reason)
         }
     }
 
     /** Always commits, whatever happened: the repository judges the file, not the event. */
-    private fun save(reason: StopReason) {
-        timeout?.cancel()
-        val finished = attempt ?: return
-        val draft = finished.draft ?: return
-        // Late events for this draft are ignored from here on.
-        finished.draft = null
-        scope.launch {
-            val saved = try {
+    private fun save(current: Attempt, reason: StopReason) {
+        val draft = current.draft ?: return
+        finish(current) {
+            val isSaved = try {
                 repository.commit(draft) != null
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 false
             }
+            if (isSaved) Notice.Saved(reason) else Notice.NotSaved(reason)
+        }
+    }
+
+    /**
+     * Ends an attempt: first the file, then the notice, then the camera, and the background
+     * permit last, because the process may not live long without it.
+     */
+    private fun finish(current: Attempt, settleFile: suspend () -> Notice?) {
+        if (current.isFinishing) return
+        current.isFinishing = true
+        timeout?.cancel()
+        scope.launch {
+            val notice = settleFile()
             attempt = null
-            _state.value = _state.value.copy(
-                notice = if (saved) Notice.Saved(reason) else Notice.NotSaved(reason),
-            )
-            settle(finished.cameraProblem)
+            _state.value = _state.value.copy(notice = notice)
+            settle(current.cameraProblem)
+            // While the request is still running, prepare() releases it when it returns.
+            if (current.background == Background.Held || current.background == Background.Unavailable) {
+                background.release()
+            }
         }
     }
 
@@ -182,9 +244,15 @@ class RecordingSession(
         when {
             !cameraWanted -> closeCamera(Phase.CameraOff)
             cameraProblem != null -> closeCamera(Phase.Failed(cameraProblem))
+            settings.value.videoQuality != openedQuality -> {
+                recorder.closeCamera()
+                openCamera()
+            }
             else -> phase = Phase.Ready
         }
     }
+
+    private fun activeAttempt(): Attempt? = attempt?.takeIf { !it.isFinishing }
 
     private fun onRecorderEvent(event: RecorderEvent) {
         when (event) {
@@ -196,33 +264,41 @@ class RecordingSession(
         }
     }
 
-    private fun isCurrent(draftId: String) = attempt?.draft?.id == draftId
+    private fun isCurrent(draftId: String) = activeAttempt()?.draft?.id == draftId
 
     private fun onCameraReady() {
         if (phase != Phase.Opening) return
         timeout?.cancel()
-        phase = Phase.Ready
+        settle(cameraProblem = null)
     }
 
     private fun onCameraFailed(problem: CameraProblem) {
         when (phase) {
             Phase.Opening, Phase.Ready -> closeCamera(Phase.Failed(problem))
-            Phase.Starting, is Phase.Recording ->
-                if (attempt?.draft == null) {
-                    timeout?.cancel()
-                    attempt = null
-                    closeCamera(Phase.Failed(problem))
-                } else {
-                    requestStop(StopReason.CameraLost)
+            Phase.Starting, is Phase.Recording, is Phase.Stopping -> {
+                val current = attempt ?: return
+                when {
+                    current.isFinishing || phase is Phase.Stopping ->
+                        current.cameraProblem = CameraProblem.Unknown
+                    current.isRecorderStarted -> requestStop(StopReason.CameraLost)
+                    else -> {
+                        current.cameraProblem = problem
+                        cancelPreparation(current, notice = null)
+                    }
                 }
-            is Phase.Stopping -> attempt?.cameraProblem = CameraProblem.Unknown
+            }
             Phase.CameraOff, is Phase.Failed -> Unit
         }
     }
 
     private fun onStarted(hasAudio: Boolean) {
+        val current = activeAttempt() ?: return
         if (phase != Phase.Starting) return
-        phase = Phase.Recording(elapsedMs = 0, hasAudio = hasAudio)
+        phase = Phase.Recording(
+            elapsedMs = 0,
+            hasAudio = hasAudio,
+            continuesInBackground = current.background == Background.Held,
+        )
         restartStallTimeout()
     }
 
@@ -234,9 +310,10 @@ class RecordingSession(
     }
 
     private fun onFinished(cause: FinishCause) {
+        val current = activeAttempt() ?: return
         val stopping = phase as? Phase.Stopping
         if (stopping != null) {
-            save(stopping.reason)
+            save(current, stopping.reason)
             return
         }
         val reason = when (cause) {
@@ -244,12 +321,12 @@ class RecordingSession(
             FinishCause.SourceLost -> StopReason.CameraLost
             FinishCause.Requested, FinishCause.EncoderError, FinishCause.NoData -> StopReason.Error
         }
-        enterStopping(reason)
-        save(reason)
+        enterStopping(current, reason)
+        save(current, reason)
     }
 
     private fun checkStorage(durationMs: Long) {
-        val current = attempt ?: return
+        val current = activeAttempt() ?: return
         if (durationMs < current.nextStorageCheckMs) return
         current.nextStorageCheckMs = durationMs + STORAGE_CHECK_INTERVAL_MS
         scope.launch {

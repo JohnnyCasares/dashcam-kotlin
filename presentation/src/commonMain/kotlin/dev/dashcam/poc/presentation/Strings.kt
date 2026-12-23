@@ -3,6 +3,7 @@ package dev.dashcam.poc.presentation
 import dev.dashcam.poc.domain.CameraProblem
 import dev.dashcam.poc.domain.Notice
 import dev.dashcam.poc.domain.StopReason
+import dev.dashcam.poc.domain.VideoQuality
 
 object Strings {
     const val START_RECORDING = "Start recording"
@@ -12,11 +13,13 @@ object Strings {
     const val SAVING = "Saving..."
     const val NO_SOUND = "No sound"
     const val TRY_AGAIN = "Try again"
-    const val STOP_BEFORE_LEAVING = "Stop recording before leaving this screen."
+    const val KEEP_APP_OPEN = "Keep this app open to record"
 
     const val PERMISSION_TITLE = "Camera access needed"
     const val PERMISSION_TEXT =
-        "DashCam uses the camera to record and the microphone for sound. Videos stay on this phone."
+        "DashCam uses the camera to record and the microphone for sound. " +
+            "Notifications show when a recording is running and let you stop it. " +
+            "Videos stay on this phone."
     const val PERMISSION_DENIED_TITLE = "Camera access is turned off"
     const val ALLOW_ACCESS = "Allow access"
     const val OPEN_SETTINGS = "Open settings"
@@ -35,6 +38,38 @@ object Strings {
     const val CANCEL = "Cancel"
     const val DELETE_TITLE = "Delete this video?"
     const val DELETE_FAILED = "Couldn't delete the video."
+
+    const val SETTINGS = "Settings"
+    const val VIDEO_QUALITY = "Video quality"
+    const val APPLIES_TO_NEXT = "Applies to your next recording"
+    const val QUALITY_UNAVAILABLE = "Not available on this phone"
+    const val NOTIFICATION_SECTION = "Recording notification"
+    const val NOTIFICATION_TEXT = "Turn on to see and stop a recording from other apps"
+    const val TURN_ON = "Turn on"
+
+    const val RECORDING = "Recording"
+    const val RECORDING_WITHOUT_SOUND = "Recording without sound"
+    const val STOP = "Stop"
+    const val RECORDING_CHANNEL = "Recording"
+    const val ALERT_CHANNEL = "Recording problems"
+
+    fun recordingTime(time: String) = "Recording $time"
+
+    fun qualityName(quality: VideoQuality) = when (quality) {
+        VideoQuality.High -> "High"
+        VideoQuality.Standard -> "Standard"
+        VideoQuality.SpaceSaver -> "Space saver"
+    }
+
+    fun qualityDescription(quality: VideoQuality) = when (quality) {
+        VideoQuality.High -> "1080p. Best for reading number plates"
+        VideoQuality.Standard -> "720p. Good detail, half the space"
+        VideoQuality.SpaceSaver -> "480p. Longest recording time"
+    }
+
+    fun sizePerHour(size: String) = "About $size per hour"
+
+    fun roomFor(duration: String) = "Room for about $duration"
 
     fun deleteVideo(date: String) = "Delete video from $date"
 

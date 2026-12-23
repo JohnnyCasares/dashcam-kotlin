@@ -28,7 +28,6 @@ dependencies {
     implementation(project(":data"))
     implementation(project(":presentation"))
     implementation(libs.activity.compose)
-    implementation(libs.camera.compose)
     implementation(libs.compose.foundation)
     implementation(libs.compose.runtime)
     implementation(libs.compose.ui)

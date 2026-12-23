@@ -7,11 +7,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 
-class FakeVideoRecorder : VideoRecorder {
+class FakeVideoRecorder(private val calls: MutableList<String> = mutableListOf()) : VideoRecorder {
     private val channel = Channel<RecorderEvent>(Channel.UNLIMITED)
     override val events: Flow<RecorderEvent> = channel.receiveAsFlow()
 
-    var openCount = 0
+    val openedQualities = mutableListOf<VideoQuality>()
+    val openCount get() = openedQualities.size
     var closeCount = 0
     var stopCount = 0
     val started = mutableListOf<Pair<String, Boolean>>()
@@ -20,16 +21,18 @@ class FakeVideoRecorder : VideoRecorder {
         channel.trySend(event).getOrThrow()
     }
 
-    override fun openCamera() {
-        openCount++
+    override fun openCamera(quality: VideoQuality) {
+        openedQualities += quality
     }
 
     override fun closeCamera() {
         closeCount++
+        calls += "closeCamera"
     }
 
     override fun start(draft: RecordingDraft, withAudio: Boolean) {
         started += draft.id to withAudio
+        calls += "recorder.start"
     }
 
     override fun stop() {
@@ -37,7 +40,7 @@ class FakeVideoRecorder : VideoRecorder {
     }
 }
 
-class FakeRecordingRepository : RecordingRepository {
+class FakeRecordingRepository(private val calls: MutableList<String> = mutableListOf()) : RecordingRepository {
     override val recordings: StateFlow<List<Recording>?> = MutableStateFlow(null)
 
     var free = Long.MAX_VALUE
@@ -66,6 +69,7 @@ class FakeRecordingRepository : RecordingRepository {
     override suspend fun createDraft(): RecordingDraft {
         draftGate?.await()
         draftError?.let { throw it }
+        calls += "createDraft"
         return RecordingDraft("draft${++draftCount}")
     }
 
@@ -73,15 +77,38 @@ class FakeRecordingRepository : RecordingRepository {
         committed += draft.id
         commitGate?.await()
         commitError?.let { throw it }
+        calls += "commit"
         return if (commitKeepsFile) Recording(draft.id, 0, 1_000, 1_000) else null
     }
 
     override suspend fun discard(draft: RecordingDraft) {
         discarded += draft.id
+        calls += "discard"
     }
 
     override suspend fun refresh() = Unit
     override suspend fun recoverInterrupted() = 0
     override suspend fun delete(id: String) = true
     override suspend fun thumbnail(id: String): ByteArray? = null
+}
+
+class FakeBackgroundCapture(private val calls: MutableList<String> = mutableListOf()) : BackgroundCapture {
+    var isAvailable = true
+
+    /** When set, [acquire] suspends until the test completes it. */
+    var gate: CompletableDeferred<Unit>? = null
+    val acquiredWithAudio = mutableListOf<Boolean>()
+    var releaseCount = 0
+
+    override suspend fun acquire(withAudio: Boolean): Boolean {
+        acquiredWithAudio += withAudio
+        calls += "acquire"
+        gate?.await()
+        return isAvailable
+    }
+
+    override fun release() {
+        releaseCount++
+        calls += "release"
+    }
 }

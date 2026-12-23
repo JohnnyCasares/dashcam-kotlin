@@ -26,6 +26,16 @@ class MainActivity : ComponentActivity() {
         setContent { DashCamApp(container.dependencies, container.platformViews) }
     }
 
+    override fun onStart() {
+        super.onStart()
+        container.alerts.setAppVisible(true)
+    }
+
+    override fun onStop() {
+        container.alerts.setAppVisible(false)
+        super.onStop()
+    }
+
     override fun onDestroy() {
         container.permissions.detach(this)
         super.onDestroy()

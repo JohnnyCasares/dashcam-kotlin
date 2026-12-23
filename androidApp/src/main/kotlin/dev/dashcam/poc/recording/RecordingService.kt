@@ -1,0 +1,142 @@
+package dev.dashcam.poc.recording
+
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import android.util.Log
+import dev.dashcam.poc.AppContainer
+import dev.dashcam.poc.DashCamApplication
+import dev.dashcam.poc.domain.Phase
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+
+/**
+ * Keeps the process, the camera and the microphone available while the app is not visible. It
+ * decides nothing about recording: [ServiceBackgroundCapture] starts and stops it.
+ */
+class RecordingService : Service() {
+    private val scope = CoroutineScope(Dispatchers.Main.immediate)
+    private var container: AppContainer? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var notificationUpdates: Job? = null
+    private var notification: Notification? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        container = (application as DashCamApplication).container
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val container = container
+        when {
+            // A tap on a notification that outlived its process; there is nothing to act on.
+            container == null -> stopSelf()
+            intent?.action == ACTION_START -> goForeground(container, intent.getBooleanExtra(EXTRA_WITH_AUDIO, false))
+            intent?.action == ACTION_STOP -> container.dependencies.session.stop()
+            intent?.action == ACTION_REPOST -> notification?.let(container.notifications::updateRecording)
+        }
+        if (wakeLock == null) stopSelf()
+        // The system could restart the service, but not give it the camera back.
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        wakeLock?.release()
+        super.onDestroy()
+    }
+
+    private fun goForeground(container: AppContainer, withAudio: Boolean) {
+        val initial = container.notifications.recording(withAudio, System.currentTimeMillis())
+        notification = initial
+        val isForeground = try {
+            enterForeground(initial, withAudio)
+            isInForeground()
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Cannot run in the foreground", e)
+            false
+        }
+        if (container.backgroundCapture.onServiceStarted(isForeground)) {
+            holdWakeLock()
+            if (notificationUpdates == null) notificationUpdates = scope.launch { updateNotification(container) }
+        }
+    }
+
+    private fun enterForeground(notification: Notification, withAudio: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val microphone = if (withAudio) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+            startForeground(
+                RecordingNotifications.RECORDING_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or microphone,
+            )
+        } else {
+            startForeground(RecordingNotifications.RECORDING_ID, notification)
+        }
+    }
+
+    /**
+     * When the user restricts the app, Android ignores startForeground without any error. Before
+     * Android 11 there is no type to ask for, so success has to be assumed.
+     */
+    private fun isInForeground(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.R || foregroundServiceType != 0
+
+    /** No timeout: a recording has no maximum length, and onDestroy always releases the lock. */
+    @SuppressLint("WakelockTimeout")
+    private fun holdWakeLock() {
+        if (wakeLock != null) return
+        wakeLock = getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG)
+            .apply { acquire() }
+    }
+
+    private suspend fun updateNotification(container: AppContainer) {
+        container.dependencies.session.state
+            .map { it.phase }
+            .distinctUntilChangedBy { it::class }
+            .collect { phase ->
+                val updated = when (phase) {
+                    is Phase.Recording -> container.notifications.recording(
+                        hasAudio = phase.hasAudio,
+                        startedAtEpochMs = System.currentTimeMillis() - phase.elapsedMs,
+                    )
+                    is Phase.Stopping -> container.notifications.saving()
+                    else -> return@collect
+                }
+                notification = updated
+                container.notifications.updateRecording(updated)
+            }
+    }
+
+    companion object {
+        private const val TAG = "DashCamService"
+        private const val WAKE_LOCK_TAG = "DashCam:recording"
+        private const val ACTION_START = "dev.dashcam.poc.START"
+        private const val ACTION_STOP = "dev.dashcam.poc.STOP"
+        private const val ACTION_REPOST = "dev.dashcam.poc.REPOST"
+        private const val EXTRA_WITH_AUDIO = "with_audio"
+
+        fun startIntent(context: Context, withAudio: Boolean): Intent =
+            intent(context).setAction(ACTION_START).putExtra(EXTRA_WITH_AUDIO, withAudio)
+
+        fun stopIntent(context: Context): Intent = intent(context).setAction(ACTION_STOP)
+
+        fun repostIntent(context: Context): Intent = intent(context).setAction(ACTION_REPOST)
+
+        fun intent(context: Context) = Intent(context, RecordingService::class.java)
+    }
+}

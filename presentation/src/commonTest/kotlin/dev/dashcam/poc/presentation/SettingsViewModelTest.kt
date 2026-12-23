@@ -1,0 +1,135 @@
+package dev.dashcam.poc.presentation
+
+import dev.dashcam.poc.domain.AppPermission
+import dev.dashcam.poc.domain.PermissionStatus.Denied
+import dev.dashcam.poc.domain.PermissionStatus.Granted
+import dev.dashcam.poc.domain.PermissionStatus.PermanentlyDenied
+import dev.dashcam.poc.domain.RecordingLimits
+import dev.dashcam.poc.domain.RecordingSession
+import dev.dashcam.poc.domain.VideoQuality
+import dev.dashcam.poc.presentation.settings.SettingsViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class SettingsViewModelTest {
+    private val repository = FakeRecordingRepository()
+    private val settings = FakeSettingsRepository()
+    private val capabilities = FakeCameraCapabilities()
+    private val permissions = FakePermissionGateway(permissions())
+    private val dispatcher = UnconfinedTestDispatcher()
+
+    @BeforeTest
+    fun setUp() = Dispatchers.setMain(dispatcher)
+
+    @AfterTest
+    fun tearDown() = Dispatchers.resetMain()
+
+    private inner class Harness(private val test: TestScope) {
+        val session = RecordingSession(
+            FakeVideoRecorder(),
+            repository,
+            FakeBackgroundCapture,
+            settings.settings,
+            test.backgroundScope,
+        )
+        val viewModel = SettingsViewModel(
+            AppDependencies(
+                session,
+                repository,
+                settings,
+                capabilities,
+                permissions,
+                RecordingLimits(minFreeToContinue = 1_000_000_000),
+            ),
+        )
+        val state get() = viewModel.uiState.value
+
+        fun settle() = test.runCurrent()
+    }
+
+    private fun settingsTest(block: Harness.() -> Unit) = runTest(dispatcher) { Harness(this).block() }
+
+    @Test
+    fun selectingAQualityStoresIt() = settingsTest {
+        assertEquals(VideoQuality.High, state.qualities.single { it.isSelected }.quality)
+        viewModel.selectQuality(VideoQuality.SpaceSaver)
+        assertEquals(VideoQuality.SpaceSaver, settings.settings.value.videoQuality)
+        assertEquals(VideoQuality.SpaceSaver, state.qualities.single { it.isSelected }.quality)
+    }
+
+    @Test
+    fun unsupportedQualityIsMarked() = settingsTest {
+        capabilities.supported = setOf(VideoQuality.Standard, VideoQuality.SpaceSaver)
+        viewModel.refresh()
+        assertEquals(
+            listOf(VideoQuality.High),
+            state.qualities.filter { !it.isSupported }.map { it.quality },
+        )
+    }
+
+    @Test
+    fun roomLeavesTheReserveFree() = settingsTest {
+        assertEquals(listOf(null, null, null), state.qualities.map { it.roomMs })
+        repository.free = 1_000_000_000 + 2 * VideoQuality.High.bytesPerHour
+        viewModel.refresh()
+        val room = state.qualities.associate { it.quality to it.roomMs }
+        assertEquals(2 * 3_600_000L, room[VideoQuality.High])
+        assertTrue(room.getValue(VideoQuality.SpaceSaver)!! > room.getValue(VideoQuality.Standard)!!)
+
+        repository.free = 10
+        viewModel.refresh()
+        assertEquals(listOf<Long?>(0, 0, 0), state.qualities.map { it.roomMs })
+
+        repository.free = null
+        viewModel.refresh()
+        assertEquals(listOf(null, null, null), state.qualities.map { it.roomMs })
+    }
+
+    @Test
+    fun notesThatAChangeAppliesToTheNextRecording() = settingsTest {
+        session.setCameraWanted(true)
+        settle()
+        assertFalse(state.appliesToNextRecording)
+        session.start(withAudio = true)
+        settle()
+        assertTrue(state.appliesToNextRecording)
+        session.stop()
+        settle()
+        assertFalse(state.appliesToNextRecording)
+    }
+
+    @Test
+    fun notificationSectionAppearsOnlyWhenTheyAreOff() = settingsTest {
+        assertFalse(state.notificationsOff)
+        permissions.state = permissions(notifications = Denied)
+        viewModel.refresh()
+        assertTrue(state.notificationsOff)
+
+        permissions.answer = permissions(notifications = PermanentlyDenied)
+        viewModel.turnOnNotifications()
+        assertEquals(listOf(setOf(AppPermission.Notifications)), permissions.requests)
+        assertTrue(state.notificationsOff)
+        assertEquals(0, permissions.settingsOpened)
+
+        viewModel.turnOnNotifications()
+        assertEquals(1, permissions.requests.size)
+        assertEquals(1, permissions.settingsOpened)
+
+        permissions.state = permissions(notifications = Granted)
+        viewModel.refresh()
+        assertFalse(state.notificationsOff)
+    }
+}

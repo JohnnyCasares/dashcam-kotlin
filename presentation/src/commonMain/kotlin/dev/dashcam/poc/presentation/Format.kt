@@ -39,6 +39,17 @@ fun formatDuration(ms: Long): String {
     return if (hours > 0) "$hours:$minutesAndSeconds" else minutesAndSeconds
 }
 
+/** "4 h 50 min", "4 h" or "50 min", rounded down. */
+fun formatApproximateDuration(ms: Long): String {
+    val minutes = ms / 60_000
+    val hours = minutes / 60
+    return when {
+        hours == 0L -> "$minutes min"
+        minutes % 60 == 0L -> "$hours h"
+        else -> "$hours h ${minutes % 60} min"
+    }
+}
+
 /** Decimal units, as Android's own settings show them: "12 KB", "940 MB", "4.6 GB". */
 fun formatSize(bytes: Long): String = when {
     bytes < MB -> "${(bytes + KB - 1) / KB} KB"

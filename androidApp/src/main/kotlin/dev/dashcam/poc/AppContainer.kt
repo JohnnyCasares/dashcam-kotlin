@@ -7,12 +7,16 @@ import dev.dashcam.poc.data.AndroidPermissionGateway
 import dev.dashcam.poc.data.AndroidVideoInspector
 import dev.dashcam.poc.data.CameraXVideoRecorder
 import dev.dashcam.poc.data.FileRecordingRepository
+import dev.dashcam.poc.data.PreferencesSettingsRepository
 import dev.dashcam.poc.data.RecordingFiles
 import dev.dashcam.poc.domain.Phase
 import dev.dashcam.poc.domain.RecordingLimits
 import dev.dashcam.poc.domain.RecordingSession
 import dev.dashcam.poc.domain.SessionState
 import dev.dashcam.poc.presentation.AppDependencies
+import dev.dashcam.poc.recording.RecordingAlerts
+import dev.dashcam.poc.recording.RecordingNotifications
+import dev.dashcam.poc.recording.ServiceBackgroundCapture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -25,11 +29,19 @@ class AppContainer(context: Context, limits: RecordingLimits) {
     private val files = RecordingFiles { context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) }
     private val repository = FileRecordingRepository(files, AndroidVideoInspector())
     private val recorder = CameraXVideoRecorder(context, files, scope)
-    private val session = RecordingSession(recorder, repository, scope, limits)
+    private val settings = PreferencesSettingsRepository(
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE),
+    )
 
+    val notifications = RecordingNotifications(context)
+    val backgroundCapture = ServiceBackgroundCapture(context)
+    private val session =
+        RecordingSession(recorder, repository, backgroundCapture, settings.settings, scope, limits)
+
+    val alerts = RecordingAlerts(session, notifications, scope)
     val permissions = AndroidPermissionGateway(context)
-    val dependencies = AppDependencies(session, repository, permissions)
-    val platformViews = AndroidPlatformViews(recorder.surfaceRequests, files)
+    val dependencies = AppDependencies(session, repository, settings, recorder, permissions, limits)
+    val platformViews = AndroidPlatformViews(recorder.previewStream, recorder.displayRotation, files)
 
     init {
         scope.launch { logSession() }
