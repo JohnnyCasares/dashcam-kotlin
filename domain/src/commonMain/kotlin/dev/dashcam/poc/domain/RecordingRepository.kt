@@ -1,0 +1,36 @@
+package dev.dashcam.poc.domain
+
+import kotlinx.coroutines.flow.StateFlow
+
+interface RecordingRepository {
+    /** Newest first; null until the first [refresh] completes. */
+    val recordings: StateFlow<List<Recording>?>
+
+    /** Throws if storage is unavailable. */
+    suspend fun refresh()
+
+    /** Throws if storage is unavailable. */
+    suspend fun createDraft(): RecordingDraft
+
+    /**
+     * Moves a finished draft into the gallery. Returns null if it held nothing worth keeping.
+     * Throws if it could not be moved; the draft is then kept for [recoverInterrupted].
+     */
+    suspend fun commit(draft: RecordingDraft): Recording?
+
+    suspend fun discard(draft: RecordingDraft)
+
+    /**
+     * Commits drafts left behind by a process that died. Returns how many were saved.
+     * Throws if storage is unavailable.
+     */
+    suspend fun recoverInterrupted(): Int
+
+    suspend fun delete(id: String): Boolean
+
+    /** A JPEG image, or null if none can be produced. */
+    suspend fun thumbnail(id: String): ByteArray?
+
+    /** Throws if storage is unavailable. */
+    suspend fun freeBytes(): Long
+}

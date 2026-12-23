@@ -1,0 +1,74 @@
+package dev.dashcam.poc
+
+import android.content.Context
+import android.os.Environment
+import android.util.Log
+import dev.dashcam.poc.data.AndroidPermissionGateway
+import dev.dashcam.poc.data.AndroidVideoInspector
+import dev.dashcam.poc.data.CameraXVideoRecorder
+import dev.dashcam.poc.data.FileRecordingRepository
+import dev.dashcam.poc.data.RecordingFiles
+import dev.dashcam.poc.domain.Phase
+import dev.dashcam.poc.domain.RecordingLimits
+import dev.dashcam.poc.domain.RecordingSession
+import dev.dashcam.poc.domain.SessionState
+import dev.dashcam.poc.presentation.AppDependencies
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import java.io.IOException
+
+/** The composition root: the only place where implementations are created and connected. */
+class AppContainer(context: Context, limits: RecordingLimits) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val files = RecordingFiles { context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) }
+    private val repository = FileRecordingRepository(files, AndroidVideoInspector())
+    private val recorder = CameraXVideoRecorder(context, files, scope)
+    private val session = RecordingSession(recorder, repository, scope, limits)
+
+    val permissions = AndroidPermissionGateway(context)
+    val dependencies = AppDependencies(session, repository, permissions)
+    val platformViews = AndroidPlatformViews(recorder.surfaceRequests, files)
+
+    init {
+        scope.launch { logSession() }
+        scope.launch { loadRecordings() }
+    }
+
+    private suspend fun loadRecordings() {
+        try {
+            val recovered = repository.recoverInterrupted()
+            if (recovered > 0) Log.i(TAG, "Recovered $recovered interrupted recording(s)")
+            repository.refresh()
+        } catch (e: IOException) {
+            // Shown to the user when they open the gallery, which refreshes again.
+            Log.w(TAG, "Cannot read the recordings", e)
+        }
+    }
+
+    private suspend fun logSession() {
+        var last: SessionState? = null
+        session.state.collect { state ->
+            if (last?.isWorthLogging(state) != false) {
+                Log.i(TAG, "phase=${state.phase} notice=${state.notice}")
+                last = state
+            }
+        }
+    }
+
+    /** Everything except elapsed time that moved by less than [ELAPSED_LOG_INTERVAL_MS]. */
+    private fun SessionState.isWorthLogging(next: SessionState): Boolean {
+        val before = phase
+        val after = next.phase
+        return notice != next.notice ||
+            before !is Phase.Recording ||
+            after !is Phase.Recording ||
+            after.elapsedMs - before.elapsedMs >= ELAPSED_LOG_INTERVAL_MS
+    }
+
+    private companion object {
+        const val TAG = "DashCam"
+        const val ELAPSED_LOG_INTERVAL_MS = 5_000
+    }
+}

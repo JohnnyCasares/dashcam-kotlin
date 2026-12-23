@@ -1,0 +1,49 @@
+package dev.dashcam.poc.presentation
+
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.UtcOffset
+import kotlinx.datetime.asTimeZone
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class FormatTest {
+    private fun ms(hours: Int = 0, minutes: Int = 0, seconds: Int = 0) =
+        ((hours * 60L + minutes) * 60 + seconds) * 1_000
+
+    @Test
+    fun timerAlwaysShowsHours() {
+        assertEquals("00:00:00", formatTimer(0))
+        assertEquals("00:00:00", formatTimer(999))
+        assertEquals("00:59:59", formatTimer(ms(minutes = 59, seconds = 59)))
+        assertEquals("01:02:03", formatTimer(ms(1, 2, 3)))
+        assertEquals("25:00:01", formatTimer(ms(25, 0, 1)))
+    }
+
+    @Test
+    fun durationShowsHoursOnlyWhenNeeded() {
+        assertEquals("00:00", formatDuration(0))
+        assertEquals("12:34", formatDuration(ms(minutes = 12, seconds = 34)))
+        assertEquals("59:59", formatDuration(ms(minutes = 59, seconds = 59)))
+        assertEquals("1:00:00", formatDuration(ms(hours = 1)))
+        assertEquals("25:00:01", formatDuration(ms(25, 0, 1)))
+    }
+
+    @Test
+    fun sizeUsesDecimalUnits() {
+        assertEquals("0 KB", formatSize(0))
+        assertEquals("1 KB", formatSize(1))
+        assertEquals("12 KB", formatSize(12_000))
+        assertEquals("1 MB", formatSize(1_000_000))
+        assertEquals("940 MB", formatSize(940_500_000))
+        assertEquals("1.0 GB", formatSize(1_000_000_000))
+        assertEquals("4.6 GB", formatSize(4_650_000_000))
+    }
+
+    @Test
+    fun dateIsShownInTheGivenTimeZone() {
+        val epochMs = 1_798_000_000_123
+        assertEquals("23 Dec 2026, 04:26", formatDate(epochMs, TimeZone.UTC))
+        assertEquals("22 Dec 2026, 23:26", formatDate(epochMs, UtcOffset(hours = -5).asTimeZone()))
+        assertEquals("1 Jan 1970, 00:00", formatDate(0, TimeZone.UTC))
+    }
+}
