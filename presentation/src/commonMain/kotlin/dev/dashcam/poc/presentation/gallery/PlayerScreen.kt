@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,13 +32,13 @@ fun PlayerScreen(
     onBack: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val isLoaded = state.trips != null
     // Fixed from the start: a trip that grows or loses clips must not interrupt playback.
-    var playlist by rememberSaveable(clipId) { mutableStateOf<List<String>?>(null) }
+    val playlist = rememberSaveable(clipId, isLoaded) {
+        mutableStateOf(if (isLoaded) state.playlistFrom(clipId) else null)
+    }.value
     var currentId by rememberSaveable(clipId) { mutableStateOf(clipId) }
     var failed by remember(clipId) { mutableStateOf(false) }
-    LaunchedEffect(clipId, state.trips != null) {
-        if (playlist == null && state.trips != null) playlist = state.playlistFrom(clipId)
-    }
     DisposableEffect(playlist) {
         viewModel.setPlaylist(playlist.orEmpty())
         onDispose { viewModel.setPlaylist(emptyList()) }
@@ -52,15 +51,14 @@ fun PlayerScreen(
             TopBar(title = current?.let { formatDate(it.createdAtEpochMs) }.orEmpty(), onBack = onBack) {
                 if (current != null) KeepButton(current.isKept, onChange = { viewModel.setKept(current, it) })
             }
-            val clipIds = playlist
             when {
-                failed || clipIds?.isEmpty() == true ->
+                failed || playlist?.isEmpty() == true ->
                     CenteredMessage(title = Strings.PLAYBACK_FAILED, text = null) {
                         PrimaryButton(Strings.BACK, onBack)
                     }
-                clipIds == null -> CenteredMessage(title = null, text = Strings.LOADING)
+                playlist == null -> CenteredMessage(title = null, text = Strings.LOADING)
                 else -> platformViews.VideoPlayer(
-                    clipIds = clipIds,
+                    clipIds = playlist,
                     onClipChanged = { currentId = it },
                     onError = { failed = true },
                     modifier = Modifier.fillMaxWidth().weight(1f),
