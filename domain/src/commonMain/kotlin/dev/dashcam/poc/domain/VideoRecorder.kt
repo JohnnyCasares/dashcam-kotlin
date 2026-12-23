@@ -33,6 +33,12 @@ interface VideoRecorder {
      */
     fun start(draft: RecordingDraft, withAudio: Boolean, clipLength: Duration?)
 
+    /**
+     * Records silence instead of sound, without a gap. Allowed from [start] on, and ignored when no
+     * recording with sound is running.
+     */
+    fun setMuted(muted: Boolean)
+
     /** Idempotent. [RecorderEvent.Finished] follows once the file is complete. */
     fun stop()
 }
@@ -42,8 +48,8 @@ sealed interface RecorderEvent {
     /** [ZoomCapabilities.hasWideLens] is also false when the wide lens turned out not to work. */
     data class CameraReady(val zoom: ZoomCapabilities) : RecorderEvent
     data class CameraFailed(val problem: CameraProblem) : RecorderEvent
-    data class Started(val draftId: String, val hasAudio: Boolean) : RecorderEvent
-    data class Progress(val draftId: String, val durationMs: Long, val hasAudio: Boolean) : RecorderEvent
+    data class Started(val draftId: String, val sound: RecordedSound) : RecorderEvent
+    data class Progress(val draftId: String, val durationMs: Long, val sound: RecordedSound) : RecorderEvent
 
     /** The next clip has begun; the one before it can still change until its [ClipFinished]. */
     data class ClipStarted(val draftId: String, val clip: RecordingDraft) : RecorderEvent

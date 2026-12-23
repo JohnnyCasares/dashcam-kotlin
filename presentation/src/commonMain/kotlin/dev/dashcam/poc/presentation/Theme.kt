@@ -6,6 +6,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import dev.dashcam.poc.domain.Sound
 
 object DashCamColors {
     val Background = Color(0xFF0E1113)
@@ -20,6 +21,10 @@ object DashCamColors {
     /** Behind text that lies on the camera preview. */
     val Overlay = Color.Black.copy(alpha = 0.6f)
 }
+
+/** Off by choice is no reason to worry; missing sound is. */
+internal fun soundColor(sound: Sound) =
+    if (sound == Sound.Unavailable) DashCamColors.Warning else DashCamColors.Text
 
 val PanelShape = RoundedCornerShape(12.dp)
 

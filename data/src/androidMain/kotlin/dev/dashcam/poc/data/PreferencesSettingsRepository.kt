@@ -64,6 +64,11 @@ class PreferencesSettingsRepository(private val preferences: SharedPreferences) 
         _settings.value = _settings.value.copy(whenFull = whenFull)
     }
 
+    override suspend fun setRecordSound(recordSound: Boolean) {
+        preferences.edit().putBoolean(RECORD_SOUND, recordSound).apply()
+        _settings.value = _settings.value.copy(recordSound = recordSound)
+    }
+
     private fun read(): AppSettings {
         val defaults = AppSettings()
         val storedKey = preferences.getString(VIDEO_QUALITY, null)
@@ -83,6 +88,7 @@ class PreferencesSettingsRepository(private val preferences: SharedPreferences) 
                 // An unreadable choice deletes nothing.
                 else -> WhenFull.StopRecording
             },
+            recordSound = preferences.getBoolean(RECORD_SOUND, defaults.recordSound),
         )
     }
 
@@ -103,6 +109,7 @@ class PreferencesSettingsRepository(private val preferences: SharedPreferences) 
     private companion object {
         const val VIDEO_QUALITY = "video_quality"
         const val ZOOM = "zoom"
+        const val RECORD_SOUND = "record_sound"
         const val CAMERA_MODE = "camera_mode"
         const val DUAL_LAYOUT = "dual_layout"
         const val CLIP_LENGTH = "clip_length"

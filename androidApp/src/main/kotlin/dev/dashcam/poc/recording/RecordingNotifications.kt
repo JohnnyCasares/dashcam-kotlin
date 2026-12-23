@@ -9,6 +9,7 @@ import android.content.Intent
 import android.os.Build
 import dev.dashcam.poc.MainActivity
 import dev.dashcam.poc.R
+import dev.dashcam.poc.domain.Sound
 import dev.dashcam.poc.presentation.Strings
 
 /** Builds and posts this app's notifications. Without the permission Android drops them silently. */
@@ -34,8 +35,8 @@ class RecordingNotifications(private val context: Context) : RecordingAlerts.Ale
     }
 
     /** Android counts the elapsed time from [startedAtEpochMs] itself, so this needs no updates. */
-    fun recording(hasAudio: Boolean, startedAtEpochMs: Long): Notification =
-        ongoing(if (hasAudio) Strings.RECORDING else Strings.RECORDING_WITHOUT_SOUND)
+    fun recording(sound: Sound, startedAtEpochMs: Long): Notification =
+        ongoing(Strings.recording(sound))
             .setWhen(startedAtEpochMs)
             .setShowWhen(true)
             .setUsesChronometer(true)

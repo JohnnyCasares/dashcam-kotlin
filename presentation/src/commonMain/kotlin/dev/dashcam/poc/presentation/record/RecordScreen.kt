@@ -43,6 +43,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dashcam.poc.domain.Phase
+import dev.dashcam.poc.domain.Sound
 import dev.dashcam.poc.domain.isBusy
 import dev.dashcam.poc.presentation.CenteredMessage
 import dev.dashcam.poc.presentation.DashCamColors
@@ -52,6 +53,7 @@ import dev.dashcam.poc.presentation.PlatformViews
 import dev.dashcam.poc.presentation.PrimaryButton
 import dev.dashcam.poc.presentation.Strings
 import dev.dashcam.poc.presentation.formatTimer
+import dev.dashcam.poc.presentation.soundColor
 
 private val ControlStripSize = 168.dp
 private val RecordButtonSpace = 112.dp
@@ -144,14 +146,20 @@ private fun CameraContent(
                     }
                     else -> Unit
                 }
-                StatusLabels(state, viewModel::enableSound, Modifier.align(Alignment.TopStart))
+            },
+            status = { StatusLabels(state, onAllowSound = { viewModel.setSound(true) }) },
+            soundButton = {
+                if (phase == Phase.Ready || phase.isBusy) {
+                    SoundButton(state.wantsSound, !state.isMicrophoneAllowed, viewModel::setSound)
+                }
             },
             message = {
                 val notice = state.notice
+                val hint = state.hint
                 if (notice != null) {
                     MessageBar(Strings.notice(notice), viewModel::dismissNotice)
-                } else if (state.lensLocked) {
-                    MessageBar(Strings.LENS_LOCKED, viewModel::dismissLensLocked)
+                } else if (hint != null) {
+                    MessageBar(Strings.hint(hint), viewModel::dismissHint)
                 } else if (!phase.isBusy) {
                     question()
                 }
@@ -175,7 +183,7 @@ private fun CameraContent(
 /**
  * Places the controls in a strip at the bottom (portrait) or at the end edge (landscape), with the
  * record button always in the middle of that strip. The zoom control lies on the content, beside the
- * strip and centred on the record button; a message never covers it.
+ * strip and centred on the record button; a message never covers it, nor the sound button above it.
  */
 @Composable
 private fun ControlsLayout(
@@ -183,9 +191,17 @@ private fun ControlsLayout(
     recordButton: @Composable () -> Unit,
     galleryButton: @Composable () -> Unit,
     settingsButton: @Composable () -> Unit,
+    status: @Composable () -> Unit = {},
+    soundButton: @Composable () -> Unit = {},
     message: @Composable () -> Unit = {},
     zoomControl: @Composable (isVertical: Boolean) -> Unit = {},
 ) {
+    val topRow = @Composable {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+            Box(Modifier.weight(1f)) { status() }
+            soundButton()
+        }
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val isLandscape = maxWidth > maxHeight
         val safeArea = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
@@ -203,6 +219,7 @@ private fun ControlsLayout(
                             contentAlignment = Alignment.BottomCenter,
                             modifier = Modifier.weight(1f).fillMaxHeight().padding(vertical = 16.dp),
                         ) {
+                            Box(Modifier.align(Alignment.TopStart)) { topRow() }
                             message()
                         }
                         zoomControl(true)
@@ -218,6 +235,7 @@ private fun ControlsLayout(
             Column(safeArea) {
                 Box(Modifier.weight(1f).fillMaxWidth().padding(16.dp)) {
                     content()
+                    topRow()
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -244,23 +262,20 @@ private fun ControlsLayout(
 }
 
 @Composable
-private fun StatusLabels(state: RecordUiState.Camera, onEnableSound: () -> Unit, modifier: Modifier) {
+private fun StatusLabels(state: RecordUiState.Camera, onAllowSound: () -> Unit) {
     val phase = state.phase
     val elapsedMs = when (phase) {
         is Phase.Recording -> phase.elapsedMs
         is Phase.Stopping -> phase.elapsedMs
         else -> null
     }
-    val isSilent = if (phase is Phase.Recording) !phase.hasAudio else state.micMissing
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    // Turned off before a recording, the crossed-out microphone says enough.
+    val sound = state.sound.takeIf { phase.isBusy || it == Sound.Unavailable }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (elapsedMs != null) Timer(elapsedMs)
         if (phase is Phase.Stopping) Label(Strings.SAVING)
-        if (isSilent && (phase == Phase.Ready || phase.isBusy)) {
-            Label(
-                Strings.NO_SOUND,
-                color = DashCamColors.Warning,
-                onClick = onEnableSound.takeIf { phase == Phase.Ready },
-            )
+        sound?.let { Strings.soundProblem(it) }?.let { problem ->
+            Label(problem, soundColor(sound), onClick = onAllowSound.takeIf { phase == Phase.Ready })
         }
         if (phase is Phase.Recording && !phase.continuesInBackground) {
             Label(Strings.KEEP_APP_OPEN, color = DashCamColors.Warning)
@@ -282,7 +297,10 @@ private fun Timer(elapsedMs: Long) {
         Text(
             formatTimer(elapsedMs),
             color = DashCamColors.Text,
-            style = TextStyle(fontSize = 40.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+            style = TextStyle(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+            maxLines = 1,
+            // Shrinks beside the sound button when the user has chosen very large text.
+            autoSize = TextAutoSize.StepBased(minFontSize = 16.sp, maxFontSize = 40.sp),
         )
     }
 }

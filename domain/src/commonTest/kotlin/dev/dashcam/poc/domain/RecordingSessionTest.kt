@@ -77,8 +77,13 @@ class RecordingSessionTest {
             settle()
         }
 
-        fun progress(durationMs: Long, hasAudio: Boolean = true) =
-            emit(Progress(DRAFT, durationMs, hasAudio))
+        fun progress(durationMs: Long, sound: RecordedSound = RecordedSound.On) =
+            emit(Progress(DRAFT, durationMs, sound))
+
+        fun wantSound(value: Boolean) {
+            settings.value = settings.value.copy(recordSound = value)
+            settle()
+        }
 
         fun wanted(value: Boolean) {
             session.setCameraWanted(value)
@@ -111,8 +116,8 @@ class RecordingSessionTest {
             settle()
         }
 
-        fun start(withAudio: Boolean = true) {
-            session.start(withAudio)
+        fun start(canRecordSound: Boolean = true) {
+            session.start(canRecordSound)
             settle()
         }
 
@@ -135,8 +140,8 @@ class RecordingSessionTest {
 
         fun toRecording() {
             toStarting()
-            emit(Started(DRAFT, hasAudio = true))
-            assertEquals(recording(0, hasAudio = true), phase)
+            emit(Started(DRAFT, RecordedSound.On))
+            assertEquals(recording(0), phase)
         }
 
         fun toStopping() {
@@ -229,12 +234,12 @@ class RecordingSessionTest {
     @Test
     fun recordsAndSavesOnce() = sessionTest {
         toReady()
-        start(withAudio = false)
+        start(canRecordSound = false)
         assertEquals(listOf(DRAFT to false), recorder.started)
-        emit(Started(DRAFT, hasAudio = false))
-        assertEquals(recording(0, hasAudio = false), phase)
-        progress(1_500, hasAudio = false)
-        assertEquals(recording(1_500, hasAudio = false), phase)
+        emit(Started(DRAFT, RecordedSound.NoTrack))
+        assertEquals(recording(0, Sound.Unavailable), phase)
+        progress(1_500, RecordedSound.NoTrack)
+        assertEquals(recording(1_500, Sound.Unavailable), phase)
         stop()
         assertEquals(Phase.Stopping(StopReason.User, 1_500), phase)
         assertEquals(1, recorder.stopCount)
@@ -255,7 +260,7 @@ class RecordingSessionTest {
         assertEquals(Phase.Starting, phase)
         session.start(true)
         settle()
-        emit(Started(DRAFT, true))
+        emit(Started(DRAFT, RecordedSound.On))
         start()
         assertEquals(1, repository.draftCount)
         assertEquals(1, recorder.started.size)
@@ -394,10 +399,10 @@ class RecordingSessionTest {
     @Test
     fun permitIsTakenBeforeRecordingAndReturnedLast() = sessionTest {
         toReady()
-        start(withAudio = false)
+        start(canRecordSound = false)
         assertEquals(listOf("createDraft", "acquire", "recorder.start"), calls)
         assertEquals(listOf(false), background.acquiredWithAudio)
-        emit(Started(DRAFT, false))
+        emit(Started(DRAFT, RecordedSound.NoTrack))
         leaveApp()
         stop()
         assertEquals(0, background.releaseCount)
@@ -447,7 +452,7 @@ class RecordingSessionTest {
     fun withoutPermitRecordingStopsWhenTheAppIsLeft() = sessionTest {
         background.isAvailable = false
         toStarting()
-        emit(Started(DRAFT, true))
+        emit(Started(DRAFT, RecordedSound.On))
         assertEquals(recording(0, continuesInBackground = false), phase)
         progress(3_000)
         leaveApp()
@@ -465,7 +470,7 @@ class RecordingSessionTest {
         toStarting()
         wanted(false)
         assertEquals(Phase.Starting, phase)
-        emit(Started(DRAFT, true))
+        emit(Started(DRAFT, RecordedSound.On))
         progress(2_000)
         assertEquals(recording(2_000, continuesInBackground = false), phase)
         stop()
@@ -530,7 +535,7 @@ class RecordingSessionTest {
         firstGate.complete(Unit)
         settle()
         assertEquals(listOf("release", "acquire", "recorder.start"), calls.takeLast(3))
-        emit(Started("draft2", true))
+        emit(Started("draft2", RecordedSound.On))
         assertEquals(recording(0), phase)
     }
 
@@ -566,7 +571,7 @@ class RecordingSessionTest {
         toStarting()
         leaveApp()
         assertEquals(Phase.Starting, phase)
-        emit(Started(DRAFT, true))
+        emit(Started(DRAFT, RecordedSound.On))
         assertEquals(recording(0), phase)
         stop()
         emit(Finished(DRAFT, FinishCause.Requested))
@@ -667,7 +672,7 @@ class RecordingSessionTest {
         assertEquals(Phase.Ready, phase)
 
         start()
-        emit(Started(DRAFT, hasAudio = true))
+        emit(Started(DRAFT, RecordedSound.On))
         progress(3_000)
         zoom(Zoom.Ratio(5f))
         assertEquals(Zoom.Ratio(5f), zoom)
@@ -968,6 +973,100 @@ class RecordingSessionTest {
         assertEquals(Phase.Ready, phase)
     }
 
+    // Sound
+
+    @Test
+    fun soundTurnedOffBeforeAsksForNoMicrophone() = sessionTest {
+        wantSound(false)
+        toReady()
+        start()
+        emit(Started(DRAFT, RecordedSound.NoTrack))
+        assertEquals(listOf(false), background.acquiredWithAudio)
+        assertEquals(listOf(DRAFT to false), recorder.started)
+        assertEquals(recording(0, Sound.Off), phase)
+
+        // It cannot be added, and the user does not have to think that it was.
+        wantSound(true)
+        progress(1_000, RecordedSound.NoTrack)
+        assertEquals(recording(1_000, Sound.Off), phase)
+    }
+
+    @Test
+    fun soundCanBeTurnedOffAndOnWhileRecording() = sessionTest {
+        toRecording()
+        wantSound(false)
+        assertEquals(listOf(true), recorder.muteCalls)
+        // Until the recorder says so, there still is sound.
+        progress(1_000)
+        assertEquals(recording(1_000), phase)
+        progress(1_200, RecordedSound.Muted)
+        assertEquals(recording(1_200, Sound.Muted), phase)
+        wantSound(true)
+        assertEquals(listOf(true, false), recorder.muteCalls)
+        progress(1_400)
+        assertEquals(recording(1_400), phase)
+        assertEquals(1, recorder.openCount)
+        assertEquals(0, recorder.stopCount)
+    }
+
+    @Test
+    fun soundTurnedOffWhileStartingIsNotRecorded() = sessionTest {
+        background.gate = CompletableDeferred()
+        toStarting()
+        wantSound(false)
+        background.gate?.complete(Unit)
+        settle()
+        assertEquals(listOf(DRAFT to false), recorder.started)
+
+        // Between the start and its first frame.
+        wantSound(true)
+        wantSound(false)
+        assertEquals(listOf(false, true), recorder.muteCalls)
+    }
+
+    @Test
+    fun soundTurnedOnWhileStartingWaitsForTheNextRecording() = sessionTest {
+        wantSound(false)
+        background.gate = CompletableDeferred()
+        toStarting()
+        wantSound(true)
+        background.gate?.complete(Unit)
+        settle()
+        // The microphone was not asked for, so using it could fail.
+        assertEquals(listOf(DRAFT to false), recorder.started)
+        emit(Started(DRAFT, RecordedSound.NoTrack))
+        assertEquals(recording(0, Sound.Off), phase)
+    }
+
+    @Test
+    fun soundOnlyReachesARunningRecording() = sessionTest {
+        toReady()
+        wantSound(false)
+        wantSound(true)
+        assertEquals(1, recorder.openCount)
+        toStopping()
+        wantSound(false)
+        emit(Finished(DRAFT, FinishCause.Requested))
+        wantSound(true)
+        assertEquals(listOf(true), recorder.muteCalls)
+        assertEquals(Notice.Saved(StopReason.User), notice)
+    }
+
+    @Test
+    fun whatTheUserHasToKnowAboutSound() {
+        fun sound(recorded: RecordedSound, was: Boolean, wants: Boolean) = soundOf(recorded, was, wants)
+        for (was in listOf(true, false)) for (wants in listOf(true, false)) {
+            assertEquals(Sound.On, sound(RecordedSound.On, was, wants))
+            assertEquals(Sound.Muted, sound(RecordedSound.Muted, was, wants))
+        }
+        assertEquals(Sound.Unavailable, sound(RecordedSound.NoTrack, was = true, wants = true))
+        assertEquals(Sound.Off, sound(RecordedSound.NoTrack, was = true, wants = false))
+        assertEquals(Sound.Off, sound(RecordedSound.NoTrack, was = false, wants = true))
+        assertEquals(Sound.Unavailable, sound(RecordedSound.Failed, was = true, wants = true))
+        // Whoever has turned sound off needs no warning.
+        assertEquals(Sound.Muted, sound(RecordedSound.Failed, was = true, wants = false))
+    }
+
     // Making room
 
     private fun clip(id: String, daysAgo: Int, sizeBytes: Long = 100, isKept: Boolean = false) =
@@ -1263,7 +1362,7 @@ class RecordingSessionTest {
         toRecording()
         repository.freeError = IllegalStateException("stat failed")
         progress(5_000)
-        assertEquals(recording(5_000, hasAudio = true), phase)
+        assertEquals(recording(5_000), phase)
     }
 
     @Test
@@ -1287,7 +1386,7 @@ class RecordingSessionTest {
         pass(4_000)
         progress(4_000)
         pass(4_999)
-        assertEquals(recording(4_000, hasAudio = true), phase)
+        assertEquals(recording(4_000), phase)
         pass(1)
         assertEquals(Phase.Stopping(StopReason.CameraLost, 4_000), phase)
         assertEquals(1, recorder.stopCount)
@@ -1316,7 +1415,7 @@ class RecordingSessionTest {
                     recorder.emit(CameraReady(zoomRange))
                     runCurrent()
                     session.start(true)
-                    if (hadStarted) recorder.emit(Started(DRAFT, true))
+                    if (hadStarted) recorder.emit(Started(DRAFT, RecordedSound.On))
                     runCurrent()
                     recorder.emit(Finished(DRAFT, cause))
                     runCurrent()
@@ -1334,10 +1433,10 @@ class RecordingSessionTest {
     @Test
     fun soundLostAndRegainedWhileRecordingIsVisible() = sessionTest {
         toRecording()
-        progress(1_000, hasAudio = false)
-        assertEquals(recording(1_000, hasAudio = false), phase)
-        progress(2_000, hasAudio = true)
-        assertEquals(recording(2_000, hasAudio = true), phase)
+        progress(1_000, RecordedSound.Failed)
+        assertEquals(recording(1_000, Sound.Unavailable), phase)
+        progress(2_000)
+        assertEquals(recording(2_000), phase)
     }
 
     // Stopping
@@ -1359,7 +1458,7 @@ class RecordingSessionTest {
             recorder.stopCount = 0
             sessionTest {
                 toStarting()
-                emit(Started(DRAFT, true))
+                emit(Started(DRAFT, RecordedSound.On))
                 progress(4_000)
                 stopRecording()
                 val stopping = phase
@@ -1403,7 +1502,7 @@ class RecordingSessionTest {
     fun returningWhileStoppingKeepsCameraOpen() = sessionTest {
         background.isAvailable = false
         toStarting()
-        emit(Started(DRAFT, true))
+        emit(Started(DRAFT, RecordedSound.On))
         leaveApp()
         returnToApp()
         assertEquals(Phase.Stopping(StopReason.Background, 0), phase)
@@ -1611,7 +1710,7 @@ class RecordingSessionTest {
         assertNull(session.state.value.currentTripId)
         start()
         assertEquals(TRIP, session.state.value.currentTripId)
-        emit(Started(DRAFT, true))
+        emit(Started(DRAFT, RecordedSound.On))
         stop()
         assertEquals(TRIP, session.state.value.currentTripId)
         emit(Finished(DRAFT, FinishCause.Requested))
@@ -1790,12 +1889,12 @@ class RecordingSessionTest {
     @Test
     fun eventsForAnotherDraftAreIgnored() = sessionTest {
         toStarting()
-        emit(Started("old", true))
+        emit(Started("old", RecordedSound.On))
         assertEquals(Phase.Starting, phase)
-        emit(Started(DRAFT, true))
-        emit(Progress("old", 9_000, hasAudio = true))
+        emit(Started(DRAFT, RecordedSound.On))
+        emit(Progress("old", 9_000, RecordedSound.On))
         emit(Finished("old", FinishCause.EncoderError))
-        assertEquals(recording(0, hasAudio = true), phase)
+        assertEquals(recording(0), phase)
         stop()
         emit(Finished("old", FinishCause.Requested))
         assertEquals(Phase.Stopping(StopReason.User, 0), phase)
@@ -1820,11 +1919,11 @@ class RecordingSessionTest {
         assertEquals(1, recorder.openCount)
 
         start()
-        emit(Started(DRAFT, true))
+        emit(Started(DRAFT, RecordedSound.On))
         emit(CameraReady(zoomRange))
-        emit(Started(DRAFT, false))
+        emit(Started(DRAFT, RecordedSound.NoTrack))
         session.retry()
-        assertEquals(recording(0, hasAudio = true), phase)
+        assertEquals(recording(0), phase)
     }
 
     @Test
@@ -1836,8 +1935,8 @@ class RecordingSessionTest {
         assertEquals(Phase.Ready, phase)
     }
 
-    private fun recording(elapsedMs: Long, hasAudio: Boolean = true, continuesInBackground: Boolean = true) =
-        Phase.Recording(elapsedMs, hasAudio, continuesInBackground)
+    private fun recording(elapsedMs: Long, sound: Sound = Sound.On, continuesInBackground: Boolean = true) =
+        Phase.Recording(elapsedMs, sound, continuesInBackground)
 
     private companion object {
         const val DRAFT = "draft1"

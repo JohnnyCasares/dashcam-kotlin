@@ -98,7 +98,19 @@ class CameraXVideoRecorder(
     private class ObservedState(val state: LiveData<CameraState>, val observer: CameraStateObserver)
 
     /** CameraX stops a recording whose object is garbage collected, so [recording] must be held. */
-    private class ActiveRecording(val draftId: String, val recording: Recording)
+    private class ActiveRecording(val draftId: String, private val recording: Recording) {
+        private var isStopped = false
+
+        fun stop() {
+            isStopped = true
+            recording.stop()
+        }
+
+        /** CameraX throws once the recording has been stopped. */
+        fun setMuted(muted: Boolean) {
+            if (!isStopped) recording.mute(muted)
+        }
+    }
 
     private val channel = Channel<RecorderEvent>(Channel.UNLIMITED)
     override val events: Flow<RecorderEvent> = channel.receiveAsFlow()
@@ -185,7 +197,7 @@ class CameraXVideoRecorder(
 
     override fun closeCamera() {
         generation++
-        activeRecording?.recording?.stop()
+        activeRecording?.stop()
         val provider = boundProvider ?: return
         boundProvider = null
         camera?.states?.forEach { it.state.removeObserver(it.observer) }
@@ -214,8 +226,12 @@ class CameraXVideoRecorder(
         }
     }
 
+    override fun setMuted(muted: Boolean) {
+        activeRecording?.setMuted(muted)
+    }
+
     override fun stop() {
-        activeRecording?.recording?.stop()
+        activeRecording?.stop()
     }
 
     override suspend fun supportedQualities(mode: CameraMode): Set<VideoQuality> = try {
@@ -483,16 +499,18 @@ class CameraXVideoRecorder(
         if (canRecordAudio) pending.withAudioEnabled()
 
         var lastProgressMs = 0L
+        val sound = SoundReports()
         return pending.start(context.mainExecutor) { event ->
             when (event) {
                 is VideoRecordEvent.Start ->
-                    emit(RecorderEvent.Started(draft.id, event.recordingStats.audioStats.hasAudio()))
+                    emit(RecorderEvent.Started(draft.id, sound.next(event.recordingStats.audioStats.audioState)))
                 is VideoRecordEvent.Status -> {
                     // CameraX reports every encoded frame, far more often than anyone needs.
                     val durationMs = TimeUnit.NANOSECONDS.toMillis(event.recordingStats.recordedDurationNanos)
                     if (durationMs - lastProgressMs >= PROGRESS_INTERVAL_MS) {
                         lastProgressMs = durationMs
-                        emit(RecorderEvent.Progress(draft.id, durationMs, event.recordingStats.audioStats.hasAudio()))
+                        val state = event.recordingStats.audioStats.audioState
+                        emit(RecorderEvent.Progress(draft.id, durationMs, sound.next(state)))
                     }
                 }
                 is VideoRecordEvent.Finalize -> {

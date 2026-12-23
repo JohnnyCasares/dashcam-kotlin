@@ -14,8 +14,10 @@ import dev.dashcam.poc.domain.PermissionStatus.PermanentlyDenied
 import dev.dashcam.poc.domain.Phase
 import dev.dashcam.poc.domain.RecorderEvent
 import dev.dashcam.poc.domain.RecordingSession
+import dev.dashcam.poc.domain.Sound
 import dev.dashcam.poc.domain.StopReason
 import dev.dashcam.poc.domain.Zoom
+import dev.dashcam.poc.presentation.record.RecordHint
 import dev.dashcam.poc.presentation.record.RecordUiState
 import dev.dashcam.poc.presentation.record.RecordUiState.NeedsPermission
 import dev.dashcam.poc.presentation.record.RecordViewModel
@@ -92,11 +94,11 @@ class RecordViewModelTest {
 
         permissions.answer = permissions(Granted, Denied)
         act { requestPermissions() }
-        assertTrue(camera.micMissing)
+        assertEquals(false, camera.isMicrophoneAllowed)
 
         permissions.answer = permissions()
         act { requestPermissions() }
-        assertFalse(camera.micMissing)
+        assertTrue(camera.isMicrophoneAllowed)
     }
 
     @Test
@@ -130,7 +132,7 @@ class RecordViewModelTest {
     fun recordButtonStartsAndStops() = viewModelTest {
         act { onVisibleChanged(true) }
         act { onRecordButton() }
-        assertEquals(Phase.Recording(0, hasAudio = true, continuesInBackground = true), camera.phase)
+        assertEquals(Phase.Recording(0, Sound.On, continuesInBackground = true), camera.phase)
         act { onRecordButton() }
         assertEquals(Phase.Ready, camera.phase)
         assertEquals(Notice.Saved(StopReason.User), camera.notice)
@@ -150,16 +152,16 @@ class RecordViewModelTest {
         act { onVisibleChanged(true) }
         act { onRecordButton() }
         assertEquals(false, recorder.recordingWithAudio)
-        assertEquals(Phase.Recording(0, hasAudio = false, continuesInBackground = true), camera.phase)
+        assertEquals(Phase.Recording(0, Sound.Unavailable, continuesInBackground = true), camera.phase)
     }
 
     @Test
     fun enablingSoundAsksOrOpensSettings() = viewModelTest(permissions(Granted, Denied)) {
         permissions.answer = permissions(Granted, PermanentlyDenied)
-        act { enableSound() }
+        act { setSound(true) }
         assertEquals(listOf(setOf(AppPermission.Microphone)), permissions.requests)
         assertEquals(0, permissions.settingsOpened)
-        act { enableSound() }
+        act { setSound(true) }
         assertEquals(1, permissions.requests.size)
         assertEquals(1, permissions.settingsOpened)
     }
@@ -251,19 +253,19 @@ class RecordViewModelTest {
         act { onVisibleChanged(true) }
         act { onRecordButton() }
         act { selectZoom(Zoom.WideLens) }
-        assertTrue(camera.lensLocked)
+        assertEquals(RecordHint.LensLocked, camera.hint)
         assertIs<Phase.Recording>(camera.phase)
         assertEquals(1, recorder.openCount)
         assertEquals(emptyList(), settings.savedZooms)
 
         pass(3_999)
-        assertTrue(camera.lensLocked)
+        assertEquals(RecordHint.LensLocked, camera.hint)
         pass(1)
-        assertFalse(camera.lensLocked)
+        assertNull(camera.hint)
 
         act { selectZoom(Zoom.WideLens) }
-        act { dismissLensLocked() }
-        assertFalse(camera.lensLocked)
+        act { dismissHint() }
+        assertNull(camera.hint)
     }
 
     @Test
@@ -276,9 +278,115 @@ class RecordViewModelTest {
         act { onPinch(2f) }
         act { onPinchEnd() }
         act { selectZoom(Zoom.Ratio(1f)) }
-        assertTrue(camera.lensLocked)
+        assertEquals(RecordHint.LensLocked, camera.hint)
         assertEquals(Zoom.WideLens, camera.zoom?.current)
         assertEquals(listOf<Zoom>(Zoom.WideLens), settings.savedZooms)
         assertEquals(emptyList(), recorder.zoomRatios)
+    }
+
+    // Sound
+
+    @Test
+    fun soundIsOffForTheWholeRecordingIfTurnedOffBefore() = viewModelTest {
+        act { onVisibleChanged(true) }
+        assertEquals(Sound.On, camera.sound)
+        act { setSound(false) }
+        assertFalse(camera.wantsSound)
+        assertEquals(Sound.Off, camera.sound)
+        act { onRecordButton() }
+        assertEquals(false, recorder.recordingWithAudio)
+        assertEquals(Sound.Off, camera.sound)
+
+        act { setSound(true) }
+        assertTrue(camera.wantsSound)
+        assertEquals(Sound.Off, camera.sound)
+        assertEquals(RecordHint.SoundFromNext, camera.hint)
+        pass(4_000)
+        assertNull(camera.hint)
+
+        act { onRecordButton() }
+        act { onRecordButton() }
+        assertEquals(true, recorder.recordingWithAudio)
+        assertEquals(Sound.On, camera.sound)
+    }
+
+    @Test
+    fun soundCanBeTurnedOffAndOnWhileRecording() = viewModelTest {
+        act { onVisibleChanged(true) }
+        act { onRecordButton() }
+        act { setSound(false) }
+        assertEquals(Sound.Muted, camera.sound)
+        act { setSound(true) }
+        assertEquals(Sound.On, camera.sound)
+        assertNull(camera.hint)
+    }
+
+    @Test
+    fun turningSoundOffAgainTakesTheHintAway() = viewModelTest {
+        act { onVisibleChanged(true) }
+        act { setSound(false) }
+        act { onRecordButton() }
+        act { setSound(true) }
+        act { setSound(false) }
+        assertNull(camera.hint)
+    }
+
+    @Test
+    fun soundWithoutPermissionIsAWarningOnlyIfWanted() = viewModelTest(permissions(microphone = Denied)) {
+        act { onVisibleChanged(true) }
+        assertEquals(Sound.Unavailable, camera.sound)
+        act { onRecordButton() }
+        assertEquals(Sound.Unavailable, camera.sound)
+        act { onRecordButton() }
+        act { setSound(false) }
+        assertEquals(Sound.Off, camera.sound)
+        act { onRecordButton() }
+        assertEquals(Sound.Off, camera.sound)
+        assertEquals(emptyList(), permissions.requests)
+    }
+
+    @Test
+    fun turningSoundOnAsksForThePermission() = viewModelTest(permissions(microphone = Denied)) {
+        settings.settings.value = AppSettings(recordSound = false)
+        act { onVisibleChanged(true) }
+        act { setSound(true) }
+        assertEquals(listOf(setOf(AppPermission.Microphone)), permissions.requests)
+        assertFalse(camera.wantsSound)
+        assertEquals(Sound.Off, camera.sound)
+
+        permissions.answer = permissions()
+        act { setSound(true) }
+        assertTrue(camera.wantsSound)
+        assertEquals(Sound.On, camera.sound)
+    }
+
+    @Test
+    fun soundGoesOnWhenItWasAllowedInThePhonesSettings() =
+        viewModelTest(permissions(microphone = PermanentlyDenied)) {
+            settings.settings.value = AppSettings(recordSound = false)
+            act { onVisibleChanged(true) }
+            act { setSound(true) }
+            assertEquals(1, permissions.settingsOpened)
+            assertFalse(camera.wantsSound)
+
+            // Back without having allowed it, and later allowed for another reason.
+            act { refreshPermissions() }
+            permissions.state = permissions()
+            act { refreshPermissions() }
+            assertFalse(camera.wantsSound)
+
+            permissions.state = permissions(microphone = PermanentlyDenied)
+            act { setSound(true) }
+            permissions.state = permissions()
+            act { refreshPermissions() }
+            assertTrue(camera.wantsSound)
+            assertEquals(Sound.On, camera.sound)
+        }
+
+    @Test
+    fun theMicrophoneIsNotAskedForWithSoundOff() = viewModelTest(permissions(Denied, Denied)) {
+        settings.settings.value = AppSettings(recordSound = false)
+        act { requestPermissions() }
+        assertEquals(listOf(setOf(AppPermission.Camera, AppPermission.Notifications)), permissions.requests)
     }
 }

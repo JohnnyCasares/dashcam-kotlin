@@ -9,6 +9,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
@@ -58,6 +60,7 @@ class RecordingSession(
         val waitingClips = mutableSetOf<String>()
         var isAnySaved = false
         var isRecorderStarted = false
+        var wasSoundWanted = false
         var background = Background.NotRequested
         var nextStorageCheckMs = STORAGE_CHECK_INTERVAL_MS
         var isCheckingStorage = false
@@ -100,6 +103,7 @@ class RecordingSession(
     init {
         scope.launch { recorder.events.collect(::onRecorderEvent) }
         scope.launch { settings.collect { if (phase == Phase.Ready) settle(cameraProblem = null) } }
+        scope.launch { settings.map { it.recordSound }.distinctUntilChanged().collect { applySound() } }
         scope.launch { repository.lateCommits.collect { resolveSavedLater() } }
     }
 
@@ -126,14 +130,15 @@ class RecordingSession(
         }
     }
 
-    fun start(withAudio: Boolean) {
+    /** With sound if the user wants it and [canRecordSound], which is the permission. */
+    fun start(canRecordSound: Boolean) {
         if (phase != Phase.Ready) return
         val current = Attempt()
         attempt = current
         _state.value = _state.value.copy(phase = Phase.Starting, notice = null)
         expectStorage(current)
         val previous = preparation
-        preparation = scope.launch { prepare(current, withAudio, previous) }
+        preparation = scope.launch { prepare(current, canRecordSound, previous) }
     }
 
     fun stop() {
@@ -198,7 +203,7 @@ class RecordingSession(
         startTimeout(START_TIMEOUT) { cancelPreparation(current, Notice::StorageUnavailable) }
 
     /** The attempt can be cancelled at every suspension, so each one is followed by a check. */
-    private suspend fun prepare(current: Attempt, withAudio: Boolean, previous: Job?) {
+    private suspend fun prepare(current: Attempt, canRecordSound: Boolean, previous: Job?) {
         val draft = try {
             var freeBytes = repository.freeBytes()
             if (freeBytes < limits.minFreeToStart && !current.isFinishing) {
@@ -246,15 +251,17 @@ class RecordingSession(
         previous?.join()
         if (current.isFinishing) return
         current.background = Background.Requested
-        val isHeld = background.acquire(withAudio)
+        val wantsSound = settings.value.recordSound
+        val isHeld = background.acquire(canRecordSound && wantsSound)
         if (current.isFinishing) {
             background.release()
             return
         }
         current.background = if (isHeld) Background.Held else Background.Unavailable
         current.isRecorderStarted = true
+        current.wasSoundWanted = wantsSound && settings.value.recordSound
         _state.value = _state.value.copy(currentTripId = draft.tripId)
-        recorder.start(draft, withAudio, settings.value.clipLength.duration)
+        recorder.start(draft, canRecordSound && current.wasSoundWanted, settings.value.clipLength.duration)
     }
 
     private fun cancelPreparation(
@@ -404,8 +411,8 @@ class RecordingSession(
         when (event) {
             is RecorderEvent.CameraReady -> onCameraReady(event.zoom)
             is RecorderEvent.CameraFailed -> onCameraFailed(event.problem)
-            is RecorderEvent.Started -> if (isCurrent(event.draftId)) onStarted(event.hasAudio)
-            is RecorderEvent.Progress -> if (isCurrent(event.draftId)) onProgress(event.durationMs, event.hasAudio)
+            is RecorderEvent.Started -> if (isCurrent(event.draftId)) onStarted(event.sound)
+            is RecorderEvent.Progress -> if (isCurrent(event.draftId)) onProgress(event.durationMs, event.sound)
             is RecorderEvent.ClipStarted -> if (isCurrent(event.draftId)) onClipStarted(event.clip)
             is RecorderEvent.ClipFinished -> if (isCurrent(event.draftId)) onClipFinished(event.clip)
             is RecorderEvent.Finished -> if (isCurrent(event.draftId)) onFinished(event.cause)
@@ -444,22 +451,31 @@ class RecordingSession(
         }
     }
 
-    private fun onStarted(hasAudio: Boolean) {
+    private fun onStarted(sound: RecordedSound) {
         val current = activeAttempt() ?: return
         if (phase != Phase.Starting) return
         phase = Phase.Recording(
             elapsedMs = 0,
-            hasAudio = hasAudio,
+            sound = soundOf(current, sound),
             continuesInBackground = current.background == Background.Held,
         )
         restartStallTimeout()
     }
 
-    private fun onProgress(durationMs: Long, hasAudio: Boolean) {
+    private fun onProgress(durationMs: Long, sound: RecordedSound) {
+        val current = activeAttempt() ?: return
         val recording = phase as? Phase.Recording ?: return
-        phase = recording.copy(elapsedMs = durationMs, hasAudio = hasAudio)
+        phase = recording.copy(elapsedMs = durationMs, sound = soundOf(current, sound))
         restartStallTimeout()
         checkStorage(durationMs)
+    }
+
+    private fun soundOf(current: Attempt, recorded: RecordedSound) =
+        soundOf(recorded, current.wasSoundWanted, isWanted = settings.value.recordSound)
+
+    /** The user can change it at any time, from any screen. */
+    private fun applySound() {
+        if (activeAttempt()?.isRecorderStarted == true) recorder.setMuted(!settings.value.recordSound)
     }
 
     private fun onFinished(cause: FinishCause) {

@@ -10,14 +10,17 @@ import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.ExpiredVideos
 import dev.dashcam.poc.domain.PermissionState
 import dev.dashcam.poc.domain.PermissionStatus
+import dev.dashcam.poc.domain.Phase
 import dev.dashcam.poc.domain.RetentionPeriod
 import dev.dashcam.poc.domain.RetentionUnit
 import dev.dashcam.poc.domain.SessionState
+import dev.dashcam.poc.domain.Sound
 import dev.dashcam.poc.domain.VideoQuality
 import dev.dashcam.poc.domain.WhenFull
 import dev.dashcam.poc.domain.closestIn
 import dev.dashcam.poc.domain.isBusy
 import dev.dashcam.poc.presentation.AppDependencies
+import dev.dashcam.poc.presentation.SoundSwitch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -73,9 +76,17 @@ data class RetentionUiState(
     val failedDeletions: Int,
 )
 
+data class SoundUiState(
+    val isOn: Boolean,
+    val isMicrophoneAllowed: Boolean,
+    /** The running recording was started without sound. */
+    val appliesToNextRecording: Boolean,
+)
+
 data class SettingsUiState(
     val cameras: CamerasUiState,
     val qualities: List<QualityOption>,
+    val sound: SoundUiState,
     val clipLength: ClipLength,
     val retention: RetentionUiState,
     val whenFull: WhenFull,
@@ -105,6 +116,7 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
     )
 
     private val permissions = dependencies.permissions
+    private val soundSwitch = SoundSwitch(dependencies.settings, permissions)
     private val phone = MutableStateFlow(PhoneState(permissions.current()))
     private val retention = MutableStateFlow(RetentionEdit())
     private var retentionCheck: Job? = null
@@ -124,6 +136,7 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
     /** Call whenever the page appears: space and permissions change outside the app. */
     fun refresh() {
         phone.update { it.copy(permissions = permissions.current()) }
+        viewModelScope.launch { soundSwitch.onReturn() }
         viewModelScope.launch {
             val freeBytes = try {
                 dependencies.repository.freeBytes()
@@ -152,6 +165,13 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
 
     fun selectLayout(layout: DualLayout) {
         viewModelScope.launch { dependencies.settings.setDualLayout(layout) }
+    }
+
+    fun setSound(isOn: Boolean) {
+        viewModelScope.launch {
+            soundSwitch.set(isOn)
+            phone.update { it.copy(permissions = permissions.current()) }
+        }
     }
 
     fun selectClipLength(length: ClipLength) {
@@ -254,6 +274,12 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
                     roomMs = phone.freeBytes?.let { roomMs(it, quality) },
                 )
             },
+            sound = SoundUiState(
+                isOn = settings.recordSound,
+                isMicrophoneAllowed = phone.permissions.microphone == PermissionStatus.Granted,
+                appliesToNextRecording =
+                    settings.recordSound && (session.phase as? Phase.Recording)?.sound == Sound.Off,
+            ),
             clipLength = settings.clipLength,
             retention = toUiState(settings.deleteAfter, retention),
             whenFull = settings.whenFull,

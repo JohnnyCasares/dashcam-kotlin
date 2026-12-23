@@ -23,6 +23,7 @@ import dev.dashcam.poc.presentation.settings.CamerasUiState
 import dev.dashcam.poc.presentation.settings.QualitySupport
 import dev.dashcam.poc.presentation.settings.RetentionChoice
 import dev.dashcam.poc.presentation.settings.SettingsViewModel
+import dev.dashcam.poc.presentation.settings.SoundUiState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
@@ -306,12 +307,40 @@ class SettingsViewModelTest {
         session.setCameraWanted(true)
         settle()
         assertFalse(state.appliesToNextRecording)
-        session.start(withAudio = true)
+        session.start(canRecordSound = true)
         settle()
         assertTrue(state.appliesToNextRecording)
         session.stop()
         settle()
         assertFalse(state.appliesToNextRecording)
+    }
+
+    @Test
+    fun soundCanBeChanged() = settingsTest {
+        assertEquals(SoundUiState(isOn = true, isMicrophoneAllowed = true, appliesToNextRecording = false), state.sound)
+        viewModel.setSound(false)
+        assertFalse(state.sound.isOn)
+
+        session.setCameraWanted(true)
+        settle()
+        session.start(canRecordSound = true)
+        settle()
+        assertFalse(state.sound.appliesToNextRecording)
+        viewModel.setSound(true)
+        settle()
+        assertEquals(SoundUiState(isOn = true, isMicrophoneAllowed = true, appliesToNextRecording = true), state.sound)
+        session.stop()
+        settle()
+        assertFalse(state.sound.appliesToNextRecording)
+    }
+
+    @Test
+    fun soundStaysOffIfTheMicrophoneIsRefused() = settingsTest {
+        permissions.state = permissions(microphone = Denied)
+        permissions.answer = permissions(microphone = Denied)
+        viewModel.setSound(false)
+        viewModel.setSound(true)
+        assertEquals(SoundUiState(isOn = false, isMicrophoneAllowed = false, appliesToNextRecording = false), state.sound)
     }
 
     @Test

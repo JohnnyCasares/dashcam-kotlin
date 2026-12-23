@@ -15,6 +15,8 @@ the shared code already compiles for iOS, but there is no iOS app yet.
 - **Keep** a clip with the lock next to it, and it is never deleted automatically.
 - **Settings** offers three video qualities, from about 4.5 GB down to 1 GB per hour, and shows how
   much recording time is left with each. A change during a recording applies to the next one.
+- **Record without sound** if you prefer: the microphone button on the record screen, or the switch in Settings, turns
+  sound off and on, also in the middle of a recording.
 - **Zoom** with large buttons, also during a recording, or by pinching the preview. The choice is kept.
   Phones with a separate wide-angle lens get a **Wide** button, which works between recordings.
 - **Front and rear camera together** in one video, on phones that can run both at once: the front camera in a
@@ -76,6 +78,8 @@ keep in `recordings-kept` next to it. Both are reachable over USB or `adb pull`.
 - "Stop" in Android's list of active apps, and some manufacturers' battery savers, kill the app. The
   video is recovered at the next launch, but recording does not resume.
 - During phone calls Android may record silence.
+- A recording that was started without sound stays without it; turning sound on applies to the next one. If you turn
+  sound off during a recording, only silence is saved, but Android still shows the microphone as in use until the end.
 - Bit rates are targets, so real file sizes vary with the scene.
 - **Uninstalling the app deletes the videos.** They do not appear in the phone's own gallery.
 - Zoom is digital: far beyond 2x the picture gets larger, not more detailed.

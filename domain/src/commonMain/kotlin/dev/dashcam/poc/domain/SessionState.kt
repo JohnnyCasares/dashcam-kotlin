@@ -17,7 +17,7 @@ sealed interface Phase {
     data class Recording(
         val elapsedMs: Long,
         /** Can change while recording, for example when a phone call takes the microphone. */
-        val hasAudio: Boolean,
+        val sound: Sound,
         /** False: the recording stops, and is saved, when the app is left. */
         val continuesInBackground: Boolean,
     ) : Phase

@@ -1,9 +1,11 @@
 package dev.dashcam.poc.data
 
 import androidx.camera.core.CameraState
+import androidx.camera.video.AudioStats
 import androidx.camera.video.VideoRecordEvent.Finalize
 import dev.dashcam.poc.domain.CameraProblem
 import dev.dashcam.poc.domain.FinishCause
+import dev.dashcam.poc.domain.RecordedSound
 import dev.dashcam.poc.domain.RecorderEvent
 import dev.dashcam.poc.domain.ZoomCapabilities
 import kotlin.test.Test
@@ -110,5 +112,31 @@ class CameraXMappingTest {
     fun widestOfSeveralIsChosen() {
         val several = mapOf("wide" to LensGeometry(4f, 1.9f), "wider" to LensGeometry(4f, 1.5f))
         assertEquals("wider", findWideLens(main, several.keys.toList()) { several[it] })
+    }
+
+    @Test
+    fun audioStatesSayWhatIsRecorded() {
+        assertEquals(RecordedSound.On, recordedSoundFor(AudioStats.AUDIO_STATE_ACTIVE))
+        assertEquals(RecordedSound.Muted, recordedSoundFor(AudioStats.AUDIO_STATE_MUTED))
+        assertEquals(RecordedSound.NoTrack, recordedSoundFor(AudioStats.AUDIO_STATE_DISABLED))
+        listOf(
+            AudioStats.AUDIO_STATE_SOURCE_SILENCED,
+            AudioStats.AUDIO_STATE_ENCODER_ERROR,
+            AudioStats.AUDIO_STATE_SOURCE_ERROR,
+        ).forEach { assertEquals(RecordedSound.Failed, recordedSoundFor(it)) }
+    }
+
+    @Test
+    fun aFailureInARunningRecordingNeedsConfirmation() {
+        val silenced = AudioStats.AUDIO_STATE_SOURCE_SILENCED
+        val reports = SoundReports()
+        assertEquals(RecordedSound.On, reports.next(AudioStats.AUDIO_STATE_ACTIVE))
+        assertEquals(RecordedSound.Muted, reports.next(AudioStats.AUDIO_STATE_MUTED))
+        assertEquals(RecordedSound.Muted, reports.next(silenced))
+        assertEquals(RecordedSound.On, reports.next(AudioStats.AUDIO_STATE_ACTIVE))
+        assertEquals(RecordedSound.On, reports.next(silenced))
+        assertEquals(RecordedSound.Failed, reports.next(silenced))
+        assertEquals(RecordedSound.On, reports.next(AudioStats.AUDIO_STATE_ACTIVE))
+        assertEquals(RecordedSound.Failed, SoundReports().next(silenced))
     }
 }

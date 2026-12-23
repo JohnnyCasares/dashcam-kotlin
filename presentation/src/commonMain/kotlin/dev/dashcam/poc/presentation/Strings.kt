@@ -7,11 +7,13 @@ import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.Notice
 import dev.dashcam.poc.domain.RetentionPeriod
 import dev.dashcam.poc.domain.RetentionUnit
+import dev.dashcam.poc.domain.Sound
 import dev.dashcam.poc.domain.SpaceObstacle
 import dev.dashcam.poc.domain.SpaceReport
 import dev.dashcam.poc.domain.StopReason
 import dev.dashcam.poc.domain.VideoQuality
 import dev.dashcam.poc.domain.WhenFull
+import dev.dashcam.poc.presentation.record.RecordHint
 
 object Strings {
     const val START_RECORDING = "Start recording"
@@ -19,7 +21,11 @@ object Strings {
     const val GALLERY = "Gallery"
     const val STARTING_CAMERA = "Starting camera..."
     const val SAVING = "Saving..."
-    const val NO_SOUND = "No sound"
+    const val NO_SOUND = "No sound: microphone not available"
+    const val SOUND_OFF = "Sound off"
+    const val SOUND_FROM_NEXT = "Sound will be on from the next recording."
+    const val RECORD_SOUND = "Record sound"
+    const val ON_WITHOUT_ACCESS = "On, but the microphone is not allowed"
     const val TRY_AGAIN = "Try again"
     const val KEEP_APP_OPEN = "Keep this app open to record"
 
@@ -71,6 +77,9 @@ object Strings {
     const val DUAL_COST = "Experimental. Uses more battery and makes the phone warmer."
     const val DUAL_LAYOUT = "Layout"
     const val USE_REAR_ONLY = "Use rear camera only"
+    const val SOUND = "Sound"
+    const val RECORD_SOUND_TEXT = "Can be changed at any time, also while recording."
+    const val MICROPHONE_NOT_ALLOWED = "DashCam may not use the microphone, so videos have no sound."
     const val CLIP_LENGTH = "Clip length"
     const val CLIP_LENGTH_TEXT = "Long recordings are saved as several files, without gaps."
     const val DELETE_OLD = "Delete old videos"
@@ -88,15 +97,34 @@ object Strings {
     const val NOTIFICATION_TEXT = "Turn on to see and stop a recording from other apps"
     const val TURN_ON = "Turn on"
 
-    const val RECORDING = "Recording"
-    const val RECORDING_WITHOUT_SOUND = "Recording without sound"
+    private const val RECORDING = "Recording"
+    private const val RECORDING_SOUND_OFF = "Recording, sound off"
+    private const val RECORDING_WITHOUT_SOUND = "Recording without sound: microphone not available"
     const val STOP = "Stop"
     const val RECORDING_CHANNEL = "Recording"
     const val ALERT_CHANNEL = "Recording problems"
 
+    fun hint(hint: RecordHint) = when (hint) {
+        RecordHint.LensLocked -> LENS_LOCKED
+        RecordHint.SoundFromNext -> SOUND_FROM_NEXT
+    }
+
     fun zoomLabel(ratio: String) = "${ratio}x"
 
     fun zoomDescription(ratio: String) = "Zoom $ratio times"
+
+    /** Null if there is nothing to tell. */
+    fun soundProblem(sound: Sound) = when (sound) {
+        Sound.On -> null
+        Sound.Muted, Sound.Off -> SOUND_OFF
+        Sound.Unavailable -> NO_SOUND
+    }
+
+    fun recording(sound: Sound) = when (sound) {
+        Sound.On -> RECORDING
+        Sound.Muted, Sound.Off -> RECORDING_SOUND_OFF
+        Sound.Unavailable -> RECORDING_WITHOUT_SOUND
+    }
 
     fun recordingTime(time: String) = "Recording $time"
 

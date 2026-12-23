@@ -13,6 +13,7 @@ import android.util.Log
 import dev.dashcam.poc.AppContainer
 import dev.dashcam.poc.DashCamApplication
 import dev.dashcam.poc.domain.Phase
+import dev.dashcam.poc.domain.Sound
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -66,7 +67,12 @@ class RecordingService : Service() {
 
     private fun goForeground(container: AppContainer, token: Int, withAudio: Boolean) {
         if (!container.backgroundCapture.isAwaited(token)) return
-        val initial = container.notifications.recording(withAudio, System.currentTimeMillis())
+        val sound = when {
+            withAudio -> Sound.On
+            container.dependencies.settings.settings.value.recordSound -> Sound.Unavailable
+            else -> Sound.Off
+        }
+        val initial = container.notifications.recording(sound, System.currentTimeMillis())
         notification = initial
         val isForeground = try {
             enterForeground(initial, withAudio)
@@ -114,11 +120,11 @@ class RecordingService : Service() {
     private suspend fun updateNotification(container: AppContainer) {
         container.dependencies.session.state
             .map { it.phase }
-            .distinctUntilChangedBy { it::class to (it as? Phase.Recording)?.hasAudio }
+            .distinctUntilChangedBy { it::class to (it as? Phase.Recording)?.sound }
             .collect { phase ->
                 val updated = when (phase) {
                     is Phase.Recording -> container.notifications.recording(
-                        hasAudio = phase.hasAudio,
+                        sound = phase.sound,
                         startedAtEpochMs = System.currentTimeMillis() - phase.elapsedMs,
                     )
                     is Phase.Stopping -> container.notifications.saving()

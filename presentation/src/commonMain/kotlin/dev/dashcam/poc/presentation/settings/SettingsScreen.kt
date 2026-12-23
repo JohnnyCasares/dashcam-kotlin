@@ -19,9 +19,12 @@ import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -93,6 +96,7 @@ fun SettingsScreen(
                 QualityCard(option, onSelect = { viewModel.selectQuality(option.quality) })
             }
             camerasSection(state, viewModel)
+            soundSection(state.sound, viewModel::setSound)
             videosSection(state, viewModel)
             if (state.notificationsOff) {
                 item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle(Strings.NOTIFICATION_SECTION) }
@@ -109,7 +113,39 @@ internal fun SectionTitle(text: String, note: String? = null) {
     Column(Modifier.padding(horizontal = 4.dp)) {
         Text(text, color = DashCamColors.Text, style = MaterialTheme.typography.titleMedium)
         if (note != null) {
-            Text(note, color = DashCamColors.Warning, style = MaterialTheme.typography.bodyMedium)
+            Warning(note)
+        }
+    }
+}
+
+private fun LazyGridScope.soundSection(sound: SoundUiState, onChange: (Boolean) -> Unit) {
+    item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle(Strings.SOUND) }
+    item(span = { GridItemSpan(maxLineSpan) }) { SoundCard(sound, onChange) }
+}
+
+@Composable
+private fun SoundCard(sound: SoundUiState, onChange: (Boolean) -> Unit) {
+    val isBlocked = sound.isOn && !sound.isMicrophoneAllowed
+    Column(Modifier.fillMaxWidth().clip(PanelShape).background(DashCamColors.Surface)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .toggleable(value = sound.isOn, role = Role.Switch, onValueChange = onChange)
+                .padding(16.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(Strings.RECORD_SOUND, color = DashCamColors.Text, style = MaterialTheme.typography.titleMedium)
+                Detail(Strings.RECORD_SOUND_TEXT)
+                if (isBlocked) Warning(Strings.MICROPHONE_NOT_ALLOWED)
+                if (sound.appliesToNextRecording) Warning(Strings.SOUND_FROM_NEXT)
+            }
+            Switch(checked = sound.isOn, onCheckedChange = null)
+        }
+        if (isBlocked) {
+            TextButton({ onChange(true) }, Modifier.padding(start = 4.dp, bottom = 4.dp).heightIn(min = 48.dp)) {
+                Text(Strings.ALLOW_ACCESS)
+            }
         }
     }
 }
@@ -162,11 +198,7 @@ private fun QualityCard(option: QualityOption, onSelect: () -> Unit) {
             QualitySupport.NotOnThisPhone -> Detail(Strings.QUALITY_UNAVAILABLE)
         }
         if (option.isSelected && option.recordedAs != option.quality) {
-            Text(
-                Strings.recordsInstead(option.recordedAs),
-                color = DashCamColors.Warning,
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            Warning(Strings.recordsInstead(option.recordedAs))
         }
         if (option.isSelected || option.support == QualitySupport.Supported) {
             Detail(Strings.sizePerHour(formatSize(option.quality.bytesPerHour)))
@@ -253,4 +285,9 @@ private fun NotificationCard(onTurnOn: () -> Unit) {
 @Composable
 internal fun Detail(text: String) {
     Text(text, color = DashCamColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
+}
+
+@Composable
+internal fun Warning(text: String) {
+    Text(text, color = DashCamColors.Warning, style = MaterialTheme.typography.bodyMedium)
 }

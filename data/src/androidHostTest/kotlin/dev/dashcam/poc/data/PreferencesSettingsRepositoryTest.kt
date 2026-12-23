@@ -14,7 +14,9 @@ import dev.dashcam.poc.domain.Zoom
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Instant
 
 class PreferencesSettingsRepositoryTest {
@@ -33,6 +35,15 @@ class PreferencesSettingsRepositoryTest {
             assertEquals(quality, repository.settings.value.videoQuality)
             assertEquals(quality, PreferencesSettingsRepository(preferences).settings.value.videoQuality)
         }
+    }
+
+    @Test
+    fun soundIsOnUntilTurnedOffAndThatSurvivesARestart() = runTest {
+        val repository = PreferencesSettingsRepository(preferences)
+        assertTrue(repository.settings.value.recordSound)
+        repository.setRecordSound(false)
+        assertFalse(repository.settings.value.recordSound)
+        assertFalse(PreferencesSettingsRepository(preferences).settings.value.recordSound)
     }
 
     @Test
@@ -162,9 +173,9 @@ class PreferencesSettingsRepositoryTest {
 
 /** Only strings are supported, which is all the repository uses. */
 private class InMemoryPreferences : SharedPreferences {
-    private val values = mutableMapOf<String, String?>()
+    private val values = mutableMapOf<String, Any?>()
 
-    override fun getString(key: String, defValue: String?) = values[key] ?: defValue
+    override fun getString(key: String, defValue: String?) = values[key] as String? ?: defValue
     override fun contains(key: String) = key in values
     override fun getAll(): Map<String, *> = values.toMap()
     override fun edit(): SharedPreferences.Editor = Editor()
@@ -173,7 +184,7 @@ private class InMemoryPreferences : SharedPreferences {
     override fun getInt(key: String, defValue: Int) = unsupported()
     override fun getLong(key: String, defValue: Long) = unsupported()
     override fun getFloat(key: String, defValue: Float) = unsupported()
-    override fun getBoolean(key: String, defValue: Boolean) = unsupported()
+    override fun getBoolean(key: String, defValue: Boolean) = values[key] as Boolean? ?: defValue
     override fun registerOnSharedPreferenceChangeListener(
         listener: SharedPreferences.OnSharedPreferenceChangeListener,
     ) = unsupported()
@@ -182,7 +193,7 @@ private class InMemoryPreferences : SharedPreferences {
     ) = unsupported()
 
     private inner class Editor : SharedPreferences.Editor {
-        private val changes = mutableMapOf<String, String?>()
+        private val changes = mutableMapOf<String, Any?>()
 
         override fun putString(key: String, value: String?) = apply { changes[key] = value }
         override fun apply() = values.putAll(changes)
@@ -195,7 +206,7 @@ private class InMemoryPreferences : SharedPreferences {
         override fun putInt(key: String, value: Int) = unsupported()
         override fun putLong(key: String, value: Long) = unsupported()
         override fun putFloat(key: String, value: Float) = unsupported()
-        override fun putBoolean(key: String, value: Boolean) = unsupported()
+        override fun putBoolean(key: String, value: Boolean) = apply { changes[key] = value }
         override fun remove(key: String) = unsupported()
         override fun clear() = unsupported()
     }

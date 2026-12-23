@@ -43,6 +43,12 @@ class FakeVideoRecorder(private val calls: MutableList<String> = mutableListOf()
         calls += "recorder.start"
     }
 
+    val muteCalls = mutableListOf<Boolean>()
+
+    override fun setMuted(muted: Boolean) {
+        muteCalls += muted
+    }
+
     override fun stop() {
         stopCount++
     }
@@ -159,6 +165,7 @@ class FakeSettingsRepository(
         settings.value = settings.value.copy(whenFull = whenFull)
     }
 
+    override suspend fun setRecordSound(recordSound: Boolean) = error("not expected")
     override suspend fun setVideoQuality(quality: VideoQuality) = error("not expected")
     override suspend fun setZoom(zoom: Zoom) = error("not expected")
     override suspend fun setCameraMode(mode: CameraMode) = error("not expected")

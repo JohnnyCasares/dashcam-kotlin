@@ -13,11 +13,13 @@ import dev.dashcam.poc.domain.Phase
 import dev.dashcam.poc.domain.RecordingSession
 import dev.dashcam.poc.domain.SessionState
 import dev.dashcam.poc.domain.SettingsRepository
+import dev.dashcam.poc.domain.Sound
 import dev.dashcam.poc.domain.StopReason
 import dev.dashcam.poc.domain.Zoom
 import dev.dashcam.poc.domain.ZoomState
 import dev.dashcam.poc.domain.isBusy
 import dev.dashcam.poc.domain.usesSameLensAs
+import dev.dashcam.poc.presentation.SoundSwitch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,14 +38,20 @@ sealed interface RecordUiState {
     data class Camera(
         val phase: Phase,
         val notice: Notice?,
-        val micMissing: Boolean,
+        /** What the user has chosen, which can differ from [sound] while recording. */
+        val wantsSound: Boolean,
+        val isMicrophoneAllowed: Boolean,
+        /** Null while there is nothing to say about it yet. */
+        val sound: Sound?,
         val zoom: ZoomState?,
-        /** The user tried to change the lens during a recording. */
-        val lensLocked: Boolean,
+        val hint: RecordHint?,
         /** Both cameras are in use, so using one may solve a problem. */
         val canUseRearOnly: Boolean,
     ) : RecordUiState
 }
+
+/** Why something the user tried has no effect yet. */
+enum class RecordHint { LensLocked, SoundFromNext }
 
 class RecordViewModel(
     private val session: RecordingSession,
@@ -52,16 +60,17 @@ class RecordViewModel(
 ) : ViewModel() {
 
     private val permissionState = MutableStateFlow(permissions.current())
-    private val lensLocked = MutableStateFlow(false)
-    private var lensLockedTimer: Job? = null
+    private val soundSwitch = SoundSwitch(settings, permissions)
+    private val hint = MutableStateFlow<RecordHint?>(null)
+    private var hintTimer: Job? = null
     private var visible = false
     private var hasPinched = false
 
     val uiState: StateFlow<RecordUiState> =
-        combine(session.state, permissionState, lensLocked, settings.settings, ::toUiState).stateIn(
+        combine(session.state, permissionState, hint, settings.settings, ::toUiState).stateIn(
             viewModelScope,
             SharingStarted.Eagerly,
-            toUiState(session.state.value, permissionState.value, lensLocked.value, settings.settings.value),
+            toUiState(session.state.value, permissionState.value, hint.value, settings.settings.value),
         )
 
     init {
@@ -81,18 +90,31 @@ class RecordViewModel(
     }
 
     /** The user can change permissions in the system settings and come back. */
-    fun refreshPermissions() = onPermissions(permissions.current())
+    fun refreshPermissions() {
+        onPermissions(permissions.current())
+        viewModelScope.launch { soundSwitch.onReturn() }
+    }
 
     /** Everything at once, so that nothing has to be asked while driving. */
-    fun requestPermissions() = request(AppPermission.entries.toSet())
+    fun requestPermissions() {
+        val microphone = setOf(AppPermission.Microphone)
+        val isUnneeded = !settings.settings.value.recordSound
+        request(if (isUnneeded) AppPermission.entries.toSet() - microphone else AppPermission.entries.toSet())
+    }
 
     fun openSettings() = permissions.openAppSettings()
 
-    fun enableSound() {
-        when (permissionState.value.microphone) {
-            PermissionStatus.Granted -> Unit
-            PermissionStatus.Denied -> request(setOf(AppPermission.Microphone))
-            PermissionStatus.PermanentlyDenied -> openSettings()
+    /** Takes effect at once, unless a recording has been started without sound. */
+    fun setSound(isOn: Boolean) {
+        viewModelScope.launch {
+            soundSwitch.set(isOn)
+            onPermissions(permissions.current())
+            val sound = (session.state.value.phase as? Phase.Recording)?.sound
+            if (isOn && settings.settings.value.recordSound && sound == Sound.Off) {
+                show(RecordHint.SoundFromNext)
+            } else if (hint.value == RecordHint.SoundFromNext) {
+                dismissHint()
+            }
         }
     }
 
@@ -100,7 +122,7 @@ class RecordViewModel(
         if (session.state.value.phase is Phase.Recording) {
             session.stop()
         } else {
-            session.start(withAudio = permissionState.value.microphone == PermissionStatus.Granted)
+            session.start(canRecordSound = permissionState.value.microphone == PermissionStatus.Granted)
         }
     }
 
@@ -108,7 +130,7 @@ class RecordViewModel(
         val state = session.state.value
         val current = state.zoom?.current ?: return
         if (state.phase.isBusy && !zoom.usesSameLensAs(current)) {
-            showLensLocked()
+            show(RecordHint.LensLocked)
             return
         }
         session.setZoom(zoom)
@@ -129,9 +151,9 @@ class RecordViewModel(
         session.state.value.zoom?.let { saveZoom(it.current) }
     }
 
-    fun dismissLensLocked() {
-        lensLockedTimer?.cancel()
-        lensLocked.value = false
+    fun dismissHint() {
+        hintTimer?.cancel()
+        hint.value = null
     }
 
     fun retryCamera() = session.retry()
@@ -149,12 +171,12 @@ class RecordViewModel(
         viewModelScope.launch { settings.setZoom(zoom) }
     }
 
-    private fun showLensLocked() {
-        lensLocked.value = true
-        lensLockedTimer?.cancel()
-        lensLockedTimer = viewModelScope.launch {
+    private fun show(newHint: RecordHint) {
+        hint.value = newHint
+        hintTimer?.cancel()
+        hintTimer = viewModelScope.launch {
             delay(MESSAGE_DURATION)
-            lensLocked.value = false
+            hint.value = null
         }
     }
 
@@ -174,16 +196,18 @@ class RecordViewModel(
     private fun toUiState(
         session: SessionState,
         permissions: PermissionState,
-        lensLocked: Boolean,
+        hint: RecordHint?,
         settings: AppSettings,
     ): RecordUiState =
         if (permissions.camera == PermissionStatus.Granted) {
             RecordUiState.Camera(
                 phase = session.phase,
                 notice = session.notice,
-                micMissing = permissions.microphone != PermissionStatus.Granted,
+                wantsSound = settings.recordSound,
+                isMicrophoneAllowed = permissions.microphone == PermissionStatus.Granted,
+                sound = soundToShow(session.phase, settings.recordSound, permissions.microphone),
                 zoom = session.zoom,
-                lensLocked = lensLocked,
+                hint = hint,
                 canUseRearOnly = settings.cameraMode == CameraMode.FrontAndRear,
             )
         } else {
@@ -191,6 +215,15 @@ class RecordViewModel(
                 permanent = permissions.camera == PermissionStatus.PermanentlyDenied,
             )
         }
+
+    /** Before a recording runs, what it will be. */
+    private fun soundToShow(phase: Phase, isWanted: Boolean, microphone: PermissionStatus): Sound? = when {
+        phase is Phase.Recording -> phase.sound
+        phase != Phase.Ready && phase != Phase.Starting -> null
+        !isWanted -> Sound.Off
+        microphone != PermissionStatus.Granted -> Sound.Unavailable
+        else -> Sound.On
+    }
 
     private companion object {
         val MESSAGE_DURATION = 4.seconds

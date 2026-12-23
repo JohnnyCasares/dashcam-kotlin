@@ -276,7 +276,31 @@ seam(){ a=$(basename $1); b=$(basename $2); a=$(echo $a | cut -d_ -f4); b=$(echo
 
 **Accepted when** all unit tests and lint pass, 59-81 pass, tests 25, 26, 41 and 45 still pass, and the release build installs over 4.1 on the emulator with all videos intact.
 
-## 10. Steps
+## 10. Sound on or off (5.1)
+
+One saved setting, `record_sound`, on by default. A microphone button on the record screen and a switch in Settings both change it, before and during a recording.
+
+| Situation | Behaviour |
+|---|---|
+| Off before the recording | Microphone not opened, no microphone type for the service, no sound track |
+| Turned off while recording | `Recording.mute(true)`: CameraX replaces the samples with zeros. Encoder and timestamps go on, so clip changes stay as they are |
+| Turned on again | Sound returns |
+| Recording started without sound, then turned on | Saved for the next one, with a message. A track cannot be added to a running file |
+| Turned on without the permission | Asked for first. If refused, it stays off. If Android no longer asks, the phone's settings open, and it goes on when the user comes back with the permission |
+| Off, and no permission | No warning |
+
+- **What is shown while recording is what the recorder reports,** not what is chosen: "Sound off" in white by choice, "No sound: microphone not available" in yellow when it is missing against the user's wish. The recording bar on other pages and the notification say the same. `soundOf` in the domain decides.
+- Until the end of a recording that began with sound, Android shows the microphone as in use, also while it is off.
+- CameraX reports "silenced" for a moment after sound is turned on again, so a running recording counts as failed only the second time.
+
+| # | Test | Pass |
+|---|---|---|
+| 82 | Off, then record | `ffprobe`: no sound track. `dumpsys audio`: microphone not used. Turning it on shows the message; the next recording has sound |
+| 83 | 20 s clips, switched every second or faster, also in the same moment as start and stop, with both cameras, and in the background | Seams as in 60, every clip decodes, last choice wins |
+| 84 phone | 20 s clips: on, off, on. Measure loudness, never listen; delete afterwards | Digital silence exactly while off |
+| 85 P+L | Record screen and Settings with font 200% at 360 dp; permission refused | Nothing overlaps; record button where it was; states told apart |
+
+## 11. Steps
 
 Each step ends with unit tests, the listed device tests and a commit. The app works after each one.
 
@@ -291,7 +315,7 @@ Each step ends with unit tests, the listed device tests and a commit. The app wo
 
 If test 61 shows seams over 50 ms or broken files on the phone, stop and use `stop()`/`start()` with the same events. The Settings text then says "with short gaps".
 
-## 11. Known limits
+## 12. Known limits
 
 - Clips can be up to a keyframe interval longer than chosen (about 1 s).
 - Updating CameraX needs tests 60 and 61 again.

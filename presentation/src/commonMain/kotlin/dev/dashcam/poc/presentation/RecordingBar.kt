@@ -36,6 +36,8 @@ fun RecordingBar(session: StateFlow<SessionState>, onClick: () -> Unit) {
         is Phase.Stopping -> Strings.SAVING
         else -> return
     }
+    val sound = (phase as? Phase.Recording)?.sound
+    val soundProblem = sound?.let(Strings::soundProblem)
     // Without the background permit, the screen going off would end the recording.
     val mustStayOpen = phase is Phase.Recording && !phase.continuesInBackground
     Row(
@@ -58,6 +60,9 @@ fun RecordingBar(session: StateFlow<SessionState>, onClick: () -> Unit) {
                 color = DashCamColors.Text,
                 style = MaterialTheme.typography.titleMedium.merge(TextStyle(fontFeatureSettings = "tnum")),
             )
+            if (sound != null && soundProblem != null) {
+                Text(soundProblem, color = soundColor(sound), style = MaterialTheme.typography.bodyMedium)
+            }
             if (mustStayOpen) {
                 Text(
                     Strings.KEEP_APP_OPEN,

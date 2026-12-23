@@ -1,10 +1,12 @@
 package dev.dashcam.poc.data
 
 import androidx.camera.core.CameraState
+import androidx.camera.video.AudioStats
 import androidx.camera.video.VideoRecordEvent
 import androidx.lifecycle.Observer
 import dev.dashcam.poc.domain.CameraProblem
 import dev.dashcam.poc.domain.FinishCause
+import dev.dashcam.poc.domain.RecordedSound
 import dev.dashcam.poc.domain.RecorderEvent
 import dev.dashcam.poc.domain.ZoomCapabilities
 import kotlin.math.atan
@@ -76,4 +78,29 @@ internal fun finishCauseFor(error: Int): FinishCause = when (error) {
     VideoRecordEvent.Finalize.ERROR_SOURCE_INACTIVE -> FinishCause.SourceLost
     VideoRecordEvent.Finalize.ERROR_NO_VALID_DATA -> FinishCause.NoData
     else -> FinishCause.EncoderError
+}
+
+/** Turns the audio states of one recording into what is reported. */
+internal class SoundReports {
+    private var last: RecordedSound? = null
+    private var reported = RecordedSound.NoTrack
+
+    /**
+     * Right after sound is turned on again, CameraX says for a moment that the microphone is
+     * silenced. So a running recording only counts as failed the second time it says so.
+     */
+    fun next(audioState: Int): RecordedSound {
+        val current = recordedSoundFor(audioState)
+        val isUnconfirmed = current == RecordedSound.Failed && last != null && last != RecordedSound.Failed
+        last = current
+        if (!isUnconfirmed) reported = current
+        return reported
+    }
+}
+
+internal fun recordedSoundFor(audioState: Int): RecordedSound = when (audioState) {
+    AudioStats.AUDIO_STATE_ACTIVE -> RecordedSound.On
+    AudioStats.AUDIO_STATE_MUTED -> RecordedSound.Muted
+    AudioStats.AUDIO_STATE_DISABLED -> RecordedSound.NoTrack
+    else -> RecordedSound.Failed
 }

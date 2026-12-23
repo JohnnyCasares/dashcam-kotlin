@@ -14,6 +14,7 @@ import dev.dashcam.poc.domain.LateCommit
 import dev.dashcam.poc.domain.PermissionGateway
 import dev.dashcam.poc.domain.PermissionState
 import dev.dashcam.poc.domain.PermissionStatus
+import dev.dashcam.poc.domain.RecordedSound
 import dev.dashcam.poc.domain.RecorderEvent
 import dev.dashcam.poc.domain.Recording
 import dev.dashcam.poc.domain.RecordingDraft
@@ -68,7 +69,13 @@ class FakeVideoRecorder : VideoRecorder {
     override fun start(draft: RecordingDraft, withAudio: Boolean, clipLength: Duration?) {
         draftId = draft.id
         recordingWithAudio = withAudio
-        channel.trySend(RecorderEvent.Started(draft.id, withAudio))
+        channel.trySend(RecorderEvent.Started(draft.id, if (withAudio) RecordedSound.On else RecordedSound.NoTrack))
+    }
+
+    override fun setMuted(muted: Boolean) {
+        if (recordingWithAudio != true) return
+        val sound = if (muted) RecordedSound.Muted else RecordedSound.On
+        channel.trySend(RecorderEvent.Progress(draftId, durationMs = 0, sound))
     }
 
     override fun stop() = finish(FinishCause.Requested)
@@ -180,6 +187,10 @@ class FakeSettingsRepository : SettingsRepository {
 
     override suspend fun setWhenFull(whenFull: WhenFull) {
         settings.value = settings.value.copy(whenFull = whenFull)
+    }
+
+    override suspend fun setRecordSound(recordSound: Boolean) {
+        settings.value = settings.value.copy(recordSound = recordSound)
     }
 
     override suspend fun setZoom(zoom: Zoom) {

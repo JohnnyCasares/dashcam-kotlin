@@ -54,6 +54,7 @@ data class AppSettings(
     /** Null: old videos are never deleted. */
     val deleteAfter: RetentionPeriod? = null,
     val whenFull: WhenFull = WhenFull.DeleteOldest,
+    val recordSound: Boolean = true,
 )
 
 interface SettingsRepository {
@@ -73,6 +74,8 @@ interface SettingsRepository {
     suspend fun setDeleteAfter(period: RetentionPeriod?)
 
     suspend fun setWhenFull(whenFull: WhenFull)
+
+    suspend fun setRecordSound(recordSound: Boolean)
 }
 
 interface CameraCapabilities {

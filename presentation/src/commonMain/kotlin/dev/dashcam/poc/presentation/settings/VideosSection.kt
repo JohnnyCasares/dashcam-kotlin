@@ -95,8 +95,8 @@ private fun RetentionCard(state: RetentionUiState, onChoose: (RetentionChoice) -
                 Button(onSave, Modifier.heightIn(min = 48.dp)) { Text(Strings.SAVE) }
             }
         }
-        if (state.storageUnavailable) Problem(Strings.STORAGE_UNAVAILABLE)
-        if (state.failedDeletions > 0) Problem(Strings.deletionsFailed(state.failedDeletions))
+        if (state.storageUnavailable) Warning(Strings.STORAGE_UNAVAILABLE)
+        if (state.failedDeletions > 0) Warning(Strings.deletionsFailed(state.failedDeletions))
     }
 }
 
@@ -109,11 +109,6 @@ private fun WhenFullCard(selected: WhenFull, onSelect: (WhenFull) -> Unit) {
             }
         }
     }
-}
-
-@Composable
-private fun Problem(text: String) {
-    Text(text, color = DashCamColors.Warning, style = MaterialTheme.typography.bodyMedium)
 }
 
 @Composable
