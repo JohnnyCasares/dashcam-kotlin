@@ -1,0 +1,292 @@
+# Plan v5: shorter files and clean-up
+
+Extends the earlier plans; what is not mentioned stays. Words: a **trip** is everything from pressing record to stopping; a **clip** is one file of it.
+
+## 0. Separate test app (first commit)
+
+- Debug build type: `applicationIdSuffix = ".debug"`, `versionNameSuffix = "-dev"`. `androidApp/src/debug/res/values/strings.xml` sets `app_name` to `DashCam Dev`. The `namespace` and the shared signing block stay.
+- No content provider authorities exist and the service intents are explicit, so the code needs no change.
+- **Launching changes:** the short name `.MainActivity` expands with the application id and no longer works. Use `dev.dashcam.poc.debug/dev.dashcam.poc.MainActivity`.
+- Docs: in PLAN.md section 9 set `P=dev.dashcam.poc.debug` and use the full activity name in `launch`; the `.MainActivity` calls in PLAN-V2 and PLAN-V3 follow. README: the debug build installs beside the release and keeps its own videos; the video path stays the release one.
+- Log tags and the wake lock name are the same in both apps. On the phone, filter logs with `--pid`, wake locks by uid, services and camera clients by the full package name.
+
+**Two apps still share one camera.** Opening the test app can take the camera from a recording in the release app and end it. Before every phone run, read-only:
+
+```bash
+$A shell dumpsys activity services dev.dashcam.poc | grep -q 'isForeground=true' && echo "RELEASE IS RECORDING: STOP"
+$A shell dumpsys window | grep mCurrentFocus | grep -q 'dev.dashcam.poc/' && echo "RELEASE IS IN FRONT: STOP"
+```
+
+## 1. Splitting a recording
+
+### Decision
+
+**One CameraX recording for the whole trip, with our own muxer that starts a new file at a keyframe.** Expected gap: none.
+
+CameraX 1.7.0 writes files through a `Muxer` interface, and `Recorder.Builder.setMuxerFactory` accepts another implementation. Ours wraps CameraX's `Media3MuxerImpl`, one instance per file. Camera, encoder and microphone never notice the change of file.
+
+| Option | Gap | Judgement |
+|---|---|---|
+| **Splitting muxer** | None | Chosen. About 150 lines in one class. Timer, stall and start timeouts, wake lock, notification, sound, zoom and both cameras stay as they are, since nothing restarts |
+| `stop()` then `start()` on the same recorder | 0.34-0.39 s measured on the emulator; unknown on phones | Public API and officially queued by CameraX, but every clip restarts encoder and microphone in the background, and a failed start ends the trip |
+| Two alternating recorders | None if they overlap | Two encoders, two uses of the microphone, more than CameraX guarantees beside a preview |
+| Own `MediaCodec` pipeline | None | Rebuilds what CameraX does already: weeks, with device quirks |
+| Cut one long file afterwards | None | Does not free space or protect earlier footage during the trip |
+
+**Evidence** (emulator, Android 13, 720p with sound, 10 s clips):
+
+- At all switches the step between the last frame of one clip and the first of the next was 33 ms, one normal frame.
+- Opening the next file took about 0.5 ms, closing the old one 1-3 ms. All files decode completely.
+- With a forced failure at one switch, the recording continued in the same file and split later.
+- Force-stopping the app left all earlier clips intact and the unfinished one playable.
+
+**The price:** `setMuxerFactory`, `Muxer` and `Media3MuxerImpl` are marked as internal to CameraX (`RestrictTo`). They are callable, but an update may change them. Therefore:
+
+- Only `SplittingMuxer.kt` and the one builder call use them, with `@SuppressLint("RestrictedApi")` and the reason.
+- A comment at the CameraX version in `libs.versions.toml`: tests 60 and 61 must pass before changing it.
+- If an update breaks it, `stop()`/`start()` is the replacement behind the same events of section 3.
+
+### Setting
+
+**Clip length:** 1, 3, 5, 10 minutes, or "Do not split". **Default 3 minutes** (about 230, 115 or 50 MB). Applies from the next recording. Stored as `clip_length` with the keys `1m 3m 5m 10m off`.
+
+### SplittingMuxer rules
+
+Every call arrives on CameraX's single recorder thread. Times are relative to the first frame of the trip.
+
+1. The first file comes from `setOutput`. Remember rotation and track formats for later files.
+2. A clip is **due** once a sample's time reaches clip start + clip length.
+3. **Video:** due and a keyframe (CameraX asks for one per second): switch, then write it to the new file as time 0. Not a keyframe: keep writing to the old file.
+4. **Sound often arrives before the picture it belongs to.** Once due, copy sound samples into a queue. At the switch, samples before the cut go to the old file, the rest to the new one.
+5. **Sound also arrives late.** Keep the old file open after the switch. Samples before the cut still go there; the first one at or after the cut closes it. If none comes, for example because the microphone failed, close it when video is 2 s past the cut.
+6. Subtract the clip's start from every time, in a copy of `BufferInfo`. Never change the one passed in.
+7. If no keyframe comes within 5 s of being due, write the queue to the current file and continue there until one does.
+8. **Switching:** create, configure and start the new file completely before touching the old one. If anything fails, delete the attempt, write the queue to the old file, continue there and try again 10 s later. Log it; the user loses nothing and sees nothing.
+9. **Closing the old file fails:** log it and still report the clip as finished. The repository judges the file.
+10. Write errors in the current file are thrown on unchanged, so that CameraX ends the recording as today, including its "storage full" detection.
+11. `stop()` writes the queue, closes the old file if still open, then the current one. `release()` does the same without failing, also when `stop()` was never called.
+12. "Do not split": the factory returns a plain `Media3MuxerImpl`, which is CameraX's default.
+
+The logic (rules 2-11) takes a small `ClipWriter` interface instead of `Muxer`, so it can be tested without Android media classes.
+
+### Situations
+
+| Situation | Result |
+|---|---|
+| Background, screen off, zoom, both cameras | Nothing special: one recording |
+| Sound lost or silenced during the trip | Track stays; rule 5 keeps closing files |
+| Notification and on-screen timer | Show the whole trip, as now |
+| Stop or camera lost during a switch | Rule 11 closes both files; both are saved |
+| Storage runs out during a switch | Rule 8, then section 6; at worst CameraX ends the recording and everything so far is saved |
+| App killed | Earlier clips are already in the gallery; the last is recovered at the next launch with its trip |
+| Stop just after a switch | A very short last clip is kept if it is readable |
+
+## 2. Files, trips and the keep lock
+
+**Names:** `DashCam_<local time>_<clip start>_t<trip start>.mp4`, both in epoch ms. The clip start is the trip start plus the cut time, not the clock, so changing the clock during a trip cannot mix up the order. Files without `_t...` are trips of one clip. Files with any other name are listed as before, with `isDateKnown = false`.
+
+`createDraft` raises its time by 1 ms while a file with the same clip or trip start exists in any folder.
+
+**Keep = folder `recordings-kept/`.** Locking renames the file from `recordings/` to `recordings-kept/`, unlocking renames it back.
+
+- A rename within one volume either happens or does not, so a crash cannot leave half a state. No database or list can get lost.
+- The file name, and with it the id, does not change.
+- **Automatic deletion only ever opens files in `recordings/`,** so it cannot reach a kept clip even with a fault elsewhere.
+- `finished(id)` looks in kept, then recordings, then kept again, in case of a rename in between. If a name is in both folders, the kept one is shown, and locking or unlocking is refused.
+
+**Drafts of the running trip.** `refresh()` recovers every pending file it does not know, and would move a clip that is still being written. `RecordingFiles` therefore gets a thread-safe set `openDrafts`, replacing `draftsOfThisProcess`. The muxer adds a name **before** creating its file; commit and discard remove it. Recovery lists the folder first and reads the set afterwards.
+
+**Loading many clips.** Reading a duration opens the video, and splitting multiplies the number of files. Store durations (name, size, ms) in a file in `cacheDir`, written after each refresh and rebuilt if missing. Test 68 sets the target.
+
+```kotlin
+data class Recording(id, tripId: Long, createdAtEpochMs, isDateKnown, durationMs, sizeBytes, isKept)
+
+// RecordingRepository, added
+suspend fun setKept(id: String, kept: Boolean): Boolean
+/** For automatic deletion: false, without touching it, if the clip is kept or gone. */
+suspend fun deleteUnlessKept(id: String): Boolean
+```
+
+## 3. Session
+
+```kotlin
+// VideoRecorder
+fun start(draft: RecordingDraft, withAudio: Boolean, clipLength: Duration?)   // null: do not split
+// RecorderEvent; draftId is always the draft the recording was started with
+data class ClipStarted(draftId: String, clip: RecordingDraft)
+data class ClipFinished(draftId: String, clip: RecordingDraft)
+```
+
+- `Attempt` keeps `openClips`, starting with the first draft. `ClipStarted` adds one. `ClipFinished` removes it and commits it in the background while recording continues, followed by a clean-up run (section 5).
+- An intermediate commit that fails stays pending. The existing late-commit handling retries it at the next clip and the next refresh. It is no reason to stop.
+- At the end, `save` commits all remaining `openClips` in order. **Saved** if any clip of the trip was saved, **NotSaved** if none was. **SavedLater** now holds the set of waiting ids and is resolved when none waits any more.
+- `discard` applies only while nothing was recorded.
+- Events for clips not in `openClips` are ignored: after a forced ending they may arrive late.
+- The recorder sends clip events from CameraX's thread into the existing channel, which allows that. `Finished` always comes after them.
+- No change to phases, timeouts, zoom, or background permit.
+
+## 4. Gallery and player
+
+- **List:** one card per trip, newest first: picture of the first clip, date, total duration, "12 clips", size, and a lock if any clip is kept. A trip of one clip opens the player directly, as today. The number in the title counts trips.
+- **Trip screen** (new): its clips in order, each with time, duration, size, lock and bin. "Delete trip" at the top. The running trip shows its finished clips and "Recording now".
+- **Player:** receives the trip's clips from the chosen one on and plays them as an ExoPlayer playlist, with previous and next buttons. Title and lock follow the current clip. Files are resolved by id each time they are opened (`ResolvingDataSource`), because locking moves the file during playback.
+- **Lock button** on clip cards and in the player: "Keep" / "Kept", 48 dp, filled when on.
+- **Deleting by hand:** a clip asks as today; a kept one says "This clip is kept. Delete it anyway?". "Delete trip" removes only unlocked clips and says so: "8 clips will be deleted. 2 kept clips stay."
+- If some clips cannot be deleted: "Couldn't delete 2 clips."
+
+## 5. Deleting old videos
+
+**Setting:** "Delete old videos": **Never** (default), or a number from 1 to 99 and days, weeks, months or years. Stored as `delete_after`, for example `2w`; anything unreadable means Never.
+
+**Age:** a clip is old if it began before *now minus the period*, by calendar and in the phone's current time zone. One month before 31 March is 28 or 29 February. Needs kotlinx-datetime in `:domain`; it is multiplatform and has no Android part.
+
+**Never deleted automatically:** kept clips, clips in the player's playlist, unfinished files, clips whose date is unknown or in the future, and damaged files under 1 day old.
+
+**Turning on, shortening or changing the unit:** first count what qualifies.
+
+- None: the setting is saved.
+- Some: "Delete 12 videos now? They are older than 2 weeks (3.4 GB). Kept videos stay." with **Delete** and **Cancel**. Cancel leaves the old setting. Nothing is deleted or saved before the answer. Leaving the page is Cancel.
+
+Choosing a number does nothing until "Save" is pressed, so passing through "1" on the way to "14" asks nothing.
+
+**Unlocking a clip that is already old:** "This clip is older than 2 weeks and will be deleted soon. Stop keeping it?"
+
+**When it runs:** after recovery at launch, after each finished clip, when the app becomes visible again after more than an hour, and after confirming the setting. **No WorkManager:** nothing new is recorded while the app is closed, so waiting costs no space, and a background job would be one more thing that deletes unseen. The Settings text says so.
+
+**Wrong clock.** A clock that jumps ahead would make every video old. The time of the last run is stored:
+
+| Now compared with the last run | Action |
+|---|---|
+| Earlier | Delete nothing, store the new time |
+| Up to 7 days later, or first run | Run |
+| More than 7 days later and something qualifies | **Ask** in the gallery and on the record screen: "12 videos are older than 2 weeks. Delete them?" with Delete and Not now. Until answered, nothing goes by age and the stored time stays |
+| More than 7 days later, nothing qualifies | Run, store the time |
+
+After a long break the user sees one question; that is intended. "Not now" asks again at the next launch. A wrong clock by less than 7 days can delete up to 7 days early; this remains.
+
+**Failures:** a clip that cannot be deleted is skipped and tried at the next run. Storage unavailable: nothing happens. A failed clean-up never affects a recording.
+
+## 6. When storage runs low
+
+**Setting:** "When storage is full": **Delete the oldest videos** (default) or **Stop recording**. Stored as `when_full`.
+
+| Free space | Delete the oldest | Stop recording |
+|---|---|---|
+| At start below 600 MB | Delete until 600 MB should be free, then check again | - |
+| At start below 500 MB | Not started, message | Not started, message |
+| While recording below 400 MB | Delete until 600 MB should be free | - |
+| While recording below 200 MB | Stop and save | Stop and save |
+
+- **Choose first, then delete:** take the oldest clips until their sizes cover the missing space, delete them, and look at the free space again only at the next check, 5 s later. Reading it in a loop could delete far too much on storage that reports freed space late.
+- **Order:** oldest first across all other trips; clips of the running trip only after those.
+- Not deleted: the same as in section 5, except damaged files, which may go at any age. A clip that cannot be deleted is skipped and the next one is taken.
+- Deleting happens only when starting or recording, never because the phone is full for another reason while DashCam is idle.
+- At most one clean-up at a time, by age or by space.
+
+**Telling the user**
+
+- At the end of a trip: "Video saved. 3 of the oldest videos were deleted to make room."
+- Nothing left to delete: "Storage is full, and only kept videos are left. Recording stopped and saved." If starting: "Storage is full, and only kept videos are left. Delete some to record." If there are no videos at all, today's texts.
+- **Once, at the first launch with this version, if there are videos already:** "New: when storage runs low, the oldest videos are deleted. Keep the ones you need, or change this in Settings." With "OK" and "Settings". **Until it is answered, nothing is deleted for space**, and recording stops when full, as before. New users with no videos do not see it.
+
+**Settings texts** (section "Videos")
+
+| Title | Text |
+|---|---|
+| Clip length | "Long recordings are saved as several files, without gaps." |
+| Delete old videos | "Checked when you open the app and while recording. Kept videos are never deleted." |
+| When storage is full | Delete the oldest videos: "Recording goes on. Kept videos are never deleted." / Stop recording: "Nothing is deleted. Recording stops and is saved." |
+
+"Room for about 4 h" on the quality cards stays and still means free space only.
+
+## 7. Domain and changed files
+
+Pure functions, without clock or storage:
+
+```kotlin
+data class RetentionPeriod(val count: Int, val unit: RetentionUnit)          // Days, Weeks, Months, Years
+fun RetentionPeriod.cutoff(now: Instant, zone: TimeZone): Instant
+fun expiredClips(clips, cutoff, now, inUse: Set<String>): List<Recording>
+fun clipsToFree(clips, bytes: Long, currentTripId: Long?, inUse: Set<String>): List<Recording>
+fun ageCheck(now, lastRun: Instant?, hasExpired: Boolean): AgeCheck          // Run, Ask, Skip
+fun tripsOf(clips): List<Trip>
+```
+
+`VideoCleanup` (domain, one instance, main thread, own mutex) applies them: `runByAge()`, `countExpired(period)`, `makeRoom(bytes, currentTripId): RoomResult`, `confirmAge()`, `state` (the pending question), `setInUse(ids)`. It uses `RecordingRepository`, `SettingsRepository`, and a clock and time zone passed in. `RecordingSession` receives it for sections 3 and 6.
+
+| Module | Files |
+|---|---|
+| `:domain` | new `VideoCleanup.kt`, `Retention.kt`, `Trip.kt`; `Recording`, `RecordingRepository`, `VideoRecorder`, `SessionState`, `Settings`, `RecordingSession`, `RecordingLimits` (two thresholds more) |
+| `:data` | new `SplittingMuxer.kt`, `DurationCache.kt`; `RecordingFiles`, `FileRecordingRepository`, `CameraXVideoRecorder`, `PreferencesSettingsRepository` |
+| `:presentation` | new `gallery/TripScreen.kt`, `settings/VideosSection.kt`; `GalleryScreen`, `GalleryViewModel`, `PlayerScreen`, `RecordScreen`, `RecordViewModel`, `SettingsScreen`, `SettingsViewModel`, `DashCamApp`, `PlatformViews`, `Strings`, `Format`, `AppDependencies` |
+| `:androidApp` | build file, debug strings, `AppContainer`, `AndroidPlatformViews`, `MainActivity` |
+
+**Extra launch parameters, debug only:** `clip_seconds` (int), `clock_offset_ms` (long, added to the clean-up clock only), `clean_below`, `clean_until` (long), `fail_switch` (int, the switch that fails).
+
+## 8. Unit tests
+
+- **SplittingMuxer:** no switch before a keyframe; exact times in both files; early and late sound go to the right file; no sound track; sound ends; no keyframe for 5 s; failure to open, to close, to write; stop and release in every state; sample count in equals sample count out in every test; name registered before the file is created.
+- **Session:** clip committed while recording; failed intermediate commit continues; final result with 0, 1, many saved and waiting; stop between the two clip events; forced ending with two open clips; late events; draft id and timers unchanged across clips; low storage in both modes; only kept clips left; notice question unanswered means no deletion.
+- **Retention:** all units; 31 March; leap year; summer time; unknown and future dates; kept, in use; shortened period; clock back, 7 days, more than 7 days; two answers in a row.
+- **Space:** order, running trip last, exact sum, skip after a failure, nothing left.
+- **Files:** old and new names, foreign names, collisions, lock and unlock, name in both folders, refresh while a clip is being written, recovery of several clips of one trip, broken duration cache.
+- **View models:** grouping, trip deletion with kept clips, confirmation shown and cancelled, unlock warning.
+
+## 9. Device tests
+
+Emulator as in PLAN-V3 section B8, 2 GB, Android 33, `P=dev.dashcam.poc.debug`. **Phone: only the rows marked "phone", only the .debug app, and only after both checks of section 0.** Never write to `dev.dashcam.poc`. Clean up with the app's own files only.
+
+New helper, for neighbouring clips `$1` and `$2`. The end of the first clip must meet the start of the second:
+
+```bash
+# video: clip start difference from the file names, minus the duration of the first clip, in ms
+seam(){ a=$(basename $1); b=$(basename $2); a=$(echo $a | cut -d_ -f4); b=$(echo $b | cut -d_ -f4)
+  d=$(ffprobe -v error -select_streams v -show_entries stream=duration -of csv=p=0 $1); awk -v a=$a -v b=$b -v d=$d 'BEGIN{printf "seam %.0f ms\n", b-a-d*1000}'; }
+```
+
+| # | Test | Pass |
+|---|---|---|
+| 59 | Install debug beside a release build (emulator) | Two apps, "DashCam" and "DashCam Dev"; deleting in one leaves the other's files unchanged |
+| 60 | `clip_seconds 20`, record 110 s with sound | 6 clips; every seam within +-50 ms; each clip starts with a keyframe and passes `check`; sum of durations equals the timer within 0.2 s; **sum of sound durations within 0.1 s of the sum of video** |
+| 61 phone | As 60 at each quality; also film a running stopwatch with tenths | As 60; stopwatch readings of last and first frame differ by at most 0.1 s. Highest keyframe distance noted |
+| 62 phone | Default 3 min, 20 min, Home and screen off for most of it | Continuous across clips; one camera opening in the event log; timer and notification run through; wake lock held |
+| 63 | Both cameras, and zoom during a switch | As 60 |
+| 64 | Stop within 1 s before and after a switch, 10 times | No lost clip, no pending file, "Video saved" |
+| 65 | `fail_switch 2` | Recording continues; clip 2 is longer; no gap; no message |
+| 66 | Force-stop in the middle of clip 3; launch | 3 clips in one trip, the last playable |
+| 67 | Gallery opened repeatedly while recording with 10 s clips | No clip damaged or missing; list grows |
+| 68 | 300 clips (copies with valid names) | Second launch shows the gallery within 2 s; scrolling smooth |
+| 69 | Lock, force-stop at once, launch; lock during playback and seek | Still kept; playback goes on |
+| 70 | Trip with kept clips: delete trip, delete one clip | Texts and result as in section 4 |
+| 71 | Old files via names with old dates; choose 2 weeks | Correct count; Cancel changes nothing; Delete removes exactly those |
+| 72 | `clock_offset_ms` +3 days, +60 days, -60 days | Runs; asks; does nothing |
+| 73 | `clean_below` set above the free space while recording 20 s clips | Oldest go first, kept stay, recording continuous, message at the end |
+| 74 | As 73, only kept clips left; also "Stop recording" | Stops with the right text; nothing deleted |
+| 75 | Update from 4.1 with videos | Old videos listed and playable; the "New" message appears; nothing deleted before the answer |
+| 76 | Play the oldest clip while space is made | It survives and plays to its end |
+| 77 P+L | Gallery, trip, player, Settings in both orientations | Nothing cut off or overlapping; recording bar visible |
+
+**Accepted when** all unit tests and lint pass, 59-77 pass, tests 25, 26, 41 and 45 still pass, and the release build installs over 4.1 on the emulator with all videos intact.
+
+## 10. Steps
+
+Each step ends with unit tests, the listed device tests and a commit. The app works after each one.
+
+1. Test app (59).
+2. Names, trips, kept folder, open drafts, duration cache, repository tests. No visible change (66, 68, 75 without its message).
+3. SplittingMuxer, clip events, session, clip length setting (60, 63-67). **Then 61 on the phone before anything is built on it.**
+4. Trips in the gallery, trip screen, playlist (70, 77).
+5. Keep lock (69).
+6. Retention rules, setting, question (71, 72).
+7. Making room, texts, the one-time message (73-76).
+8. Test 62 on the phone. README: features, new folder, clean-up; remove "There is no loop recording". Version 5.0, versionCode 6.
+
+If test 61 shows seams over 50 ms or broken files on the phone, stop and use `stop()`/`start()` with the same events. The Settings text then says "with short gaps".
+
+## 11. Known limits
+
+- Clips can be up to a keyframe interval longer than chosen (about 1 s).
+- Updating CameraX needs tests 60 and 61 again.
+- The microphone and encoder of real phones were not part of the evidence above.
+- Clips are deleted when the app runs, not at the exact moment they become old.
+- Installing 4.1 over 5.0 is not supported: it would not show kept clips.
