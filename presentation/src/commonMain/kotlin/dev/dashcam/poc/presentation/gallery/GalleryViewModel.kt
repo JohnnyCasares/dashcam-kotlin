@@ -35,6 +35,7 @@ data class GalleryUiState(
     val storageUnavailable: Boolean = false,
     val deleteRequest: DeleteRequest? = null,
     val failedDeletions: Int = 0,
+    val keepFailed: Boolean = false,
     /** The last recording could not be added to the list yet; a refresh tries again. */
     val lastVideoMissing: Boolean = false,
 ) {
@@ -91,6 +92,17 @@ class GalleryViewModel(
     }
 
     suspend fun thumbnail(recordingId: String): ByteArray? = repository.thumbnail(recordingId)
+
+    fun setKept(clip: Recording, kept: Boolean) {
+        viewModelScope.launch {
+            val changed = repository.setKept(clip.id, kept)
+            screenState.update { it.copy(keepFailed = !changed) }
+        }
+    }
+
+    fun dismissKeepError() {
+        screenState.update { it.copy(keepFailed = false) }
+    }
 
     fun askToDelete(clip: Recording) = ask(DeleteRequest.Clip(clip))
 

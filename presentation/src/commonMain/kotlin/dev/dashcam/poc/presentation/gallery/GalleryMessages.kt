@@ -23,6 +23,7 @@ internal fun BoxScope.GalleryMessages(state: GalleryUiState, viewModel: GalleryV
     val (text, onClick) = when {
         state.failedDeletions > 0 ->
             Strings.deletionsFailed(state.failedDeletions) to viewModel::dismissDeleteError
+        state.keepFailed -> Strings.KEEP_FAILED to viewModel::dismissKeepError
         state.lastVideoMissing -> Strings.VIDEO_MISSING to viewModel::refresh
         else -> null to {}
     }

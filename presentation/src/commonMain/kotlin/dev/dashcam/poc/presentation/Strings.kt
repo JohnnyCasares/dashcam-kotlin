@@ -49,6 +49,9 @@ object Strings {
     const val DELETE_KEPT_TITLE = "This clip is kept. Delete it anyway?"
     const val DELETE_TRIP = "Delete trip"
     const val DELETE_TRIP_TITLE = "Delete this trip?"
+    const val KEEP = "Keep"
+    const val KEPT = "Kept"
+    const val KEEP_FAILED = "Couldn't change this. Try again."
     const val RECORDING_NOW = "Recording now"
 
     const val SETTINGS = "Settings"

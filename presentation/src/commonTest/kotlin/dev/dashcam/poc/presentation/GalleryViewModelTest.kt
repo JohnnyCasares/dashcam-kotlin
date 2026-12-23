@@ -111,6 +111,22 @@ class GalleryViewModelTest {
     }
 
     @Test
+    fun clipCanBeKeptAndReleased() = galleryTest { viewModel ->
+        viewModel.refresh()
+        viewModel.setKept(first, true)
+        assertEquals(true, viewModel.uiState.value.clip("first")?.isKept)
+        viewModel.setKept(first, false)
+        assertEquals(false, viewModel.uiState.value.clip("first")?.isKept)
+        assertFalse(viewModel.uiState.value.keepFailed)
+
+        repository.setKeptSucceeds = false
+        viewModel.setKept(first, true)
+        assertTrue(viewModel.uiState.value.keepFailed)
+        viewModel.dismissKeepError()
+        assertFalse(viewModel.uiState.value.keepFailed)
+    }
+
+    @Test
     fun tripDeletionTexts() {
         assertEquals("8 clips will be deleted. 2 kept clips stay.", Strings.deleteTripDetails(8, 2))
         assertEquals("1 clip will be deleted. 1 kept clip stays.", Strings.deleteTripDetails(1, 1))

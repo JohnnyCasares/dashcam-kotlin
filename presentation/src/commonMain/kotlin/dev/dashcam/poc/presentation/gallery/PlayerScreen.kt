@@ -1,6 +1,7 @@
 package dev.dashcam.poc.presentation.gallery
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,22 +41,27 @@ fun PlayerScreen(
     }
     platformViews.BackHandler(enabled = true, onBack)
 
-    Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
-        val current = state.clip(currentId)
-        TopBar(title = current?.let { formatDate(it.createdAtEpochMs) }.orEmpty(), onBack = onBack)
-        val clipIds = playlist
-        when {
-            failed || clipIds?.isEmpty() == true ->
-                CenteredMessage(title = Strings.PLAYBACK_FAILED, text = null) {
-                    PrimaryButton(Strings.BACK, onBack)
-                }
-            clipIds == null -> CenteredMessage(title = null, text = Strings.LOADING)
-            else -> platformViews.VideoPlayer(
-                clipIds = clipIds,
-                onClipChanged = { currentId = it },
-                onError = { failed = true },
-                modifier = Modifier.fillMaxWidth().weight(1f),
-            )
+    Box(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
+        Column(Modifier.fillMaxSize()) {
+            val current = state.clip(currentId)
+            TopBar(title = current?.let { formatDate(it.createdAtEpochMs) }.orEmpty(), onBack = onBack) {
+                if (current != null) KeepButton(current.isKept, onChange = { viewModel.setKept(current, it) })
+            }
+            val clipIds = playlist
+            when {
+                failed || clipIds?.isEmpty() == true ->
+                    CenteredMessage(title = Strings.PLAYBACK_FAILED, text = null) {
+                        PrimaryButton(Strings.BACK, onBack)
+                    }
+                clipIds == null -> CenteredMessage(title = null, text = Strings.LOADING)
+                else -> platformViews.VideoPlayer(
+                    clipIds = clipIds,
+                    onClipChanged = { currentId = it },
+                    onError = { failed = true },
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                )
+            }
         }
+        GalleryMessages(state, viewModel)
     }
 }

@@ -17,6 +17,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dashcam.poc.domain.Recording
@@ -117,6 +119,11 @@ private fun TripCard(trip: Trip, isRunning: Boolean, viewModel: GalleryViewModel
             if (isRunning) RecordingNow()
         },
     ) {
+        if (trip.clips.any { it.isKept }) {
+            Box(Modifier.semantics { contentDescription = Strings.KEPT }) {
+                LockIcon(isClosed = true, DashCamColors.Accent)
+            }
+        }
         when {
             single != null -> BinButton(Strings.deleteVideo(date)) { viewModel.askToDelete(single) }
             trip.clips.any { !it.isKept } -> BinButton(Strings.deleteTrip(date)) { viewModel.askToDelete(trip) }

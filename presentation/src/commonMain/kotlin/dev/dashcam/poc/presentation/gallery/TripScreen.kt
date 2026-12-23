@@ -78,6 +78,7 @@ private fun ClipCard(clip: Recording, viewModel: GalleryViewModel, onOpen: () ->
         onOpen = onOpen,
         pictureWidth = 104.dp,
     ) {
+        KeepButton(clip.isKept, onChange = { viewModel.setKept(clip, it) }, description = time)
         BinButton(Strings.deleteVideo(time)) { viewModel.askToDelete(clip) }
     }
 }

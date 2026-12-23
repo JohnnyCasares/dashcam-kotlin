@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -25,11 +27,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.decodeToImageBitmap
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -80,6 +85,51 @@ internal fun VideoCard(
             details()
         }
         buttons()
+    }
+}
+
+/** Filled while the clip is protected from automatic deletion. */
+@Composable
+internal fun KeepButton(isKept: Boolean, onChange: (Boolean) -> Unit, description: String = "") {
+    val label = if (isKept) Strings.KEPT else Strings.KEEP
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .toggleable(value = isKept, role = Role.Switch, onValueChange = onChange)
+            .semantics { contentDescription = "$label $description".trim() },
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(40.dp)
+                .background(if (isKept) DashCamColors.Accent else Color.Transparent, CircleShape),
+        ) {
+            LockIcon(isKept, if (isKept) DashCamColors.OnAccent else DashCamColors.SecondaryText)
+        }
+    }
+}
+
+/** Open unless [isClosed]. */
+@Composable
+internal fun LockIcon(isClosed: Boolean, color: Color, size: Dp = 24.dp) {
+    Canvas(Modifier.size(size)) {
+        val line = this.size.width / 12
+        fun at(x: Float, y: Float) = Offset(this.size.width * x, this.size.height * y)
+        val body = Size(this.size.width * 0.64f, this.size.height * 0.44f)
+        drawRect(color, at(0.18f, 0.46f), body, style = if (isClosed) Fill else Stroke(line))
+        drawArc(
+            color,
+            startAngle = 180f,
+            sweepAngle = 180f,
+            useCenter = false,
+            topLeft = at(0.31f, 0.1f),
+            size = Size(this.size.width * 0.38f, this.size.height * 0.38f),
+            style = Stroke(line),
+        )
+        drawLine(color, at(0.31f, 0.29f), at(0.31f, 0.46f), line)
+        if (isClosed) drawLine(color, at(0.69f, 0.29f), at(0.69f, 0.46f), line)
     }
 }
 
