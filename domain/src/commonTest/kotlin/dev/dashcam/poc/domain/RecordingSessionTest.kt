@@ -979,7 +979,7 @@ class RecordingSessionTest {
         assertEquals(listOf("older", "old"), repository.deleted)
         stop()
         emit(Finished(DRAFT, FinishCause.Requested))
-        assertEquals(Notice.Saved(StopReason.User, SpaceReport(deletedVideos = 2)), notice)
+        assertEquals(Notice.Saved(StopReason.User, SpaceReport(deletedClips = 2)), notice)
     }
 
     @Test
@@ -1016,7 +1016,7 @@ class RecordingSessionTest {
         repository.deletingFreesSpace = false
         toReady()
         start()
-        assertEquals(Notice.StorageLowCannotStart(SpaceReport(deletedVideos = 2)), notice)
+        assertEquals(Notice.StorageLowCannotStart(SpaceReport(deletedClips = 2)), notice)
         assertEquals(0, recorder.started.size)
     }
 
@@ -1069,7 +1069,7 @@ class RecordingSessionTest {
         repository.deleteGate?.complete(Unit)
         settle()
         assertEquals(listOf("older"), repository.deleted)
-        assertEquals(Notice.StartCancelled(SpaceReport(deletedVideos = 1)), notice)
+        assertEquals(Notice.StartCancelled(SpaceReport(deletedClips = 1)), notice)
         assertEquals(Phase.Ready, phase)
         assertEquals(0, recorder.started.size)
     }
@@ -1101,7 +1101,21 @@ class RecordingSessionTest {
         repository.deleteGate?.complete(Unit)
         settle()
         assertEquals(listOf("older"), repository.deleted)
-        assertEquals(Notice.Saved(StopReason.User, SpaceReport(deletedVideos = 1)), notice)
+        assertEquals(Notice.Saved(StopReason.User, SpaceReport(deletedClips = 1)), notice)
+    }
+
+    @Test
+    fun aRecordingThatEndsByItselfCountsTheLastVideo() = sessionTest {
+        repository.recordings.value = listOf(clip("old", 2), clip("older", 3))
+        toRecording()
+        repository.free = 399
+        repository.deleteGate = CompletableDeferred()
+        progress(5_000)
+        emit(Finished(DRAFT, FinishCause.EncoderError))
+        repository.deleteGate?.complete(Unit)
+        settle()
+        assertEquals(listOf("older"), repository.deleted)
+        assertEquals(Notice.Saved(StopReason.Error, SpaceReport(deletedClips = 1)), notice)
     }
 
     @Test
@@ -1121,7 +1135,7 @@ class RecordingSessionTest {
         progress(15_000)
         assertEquals(Phase.Stopping(StopReason.LowStorage, 15_000), phase)
         emit(Finished(DRAFT, FinishCause.Requested))
-        assertEquals(Notice.Saved(StopReason.LowStorage, SpaceReport(3, SpaceObstacle.OnlyKeptLeft)), notice)
+        assertEquals(Notice.Saved(StopReason.LowStorage, SpaceReport(3, obstacle = SpaceObstacle.OnlyKeptLeft)), notice)
     }
 
     @Test
@@ -1131,6 +1145,10 @@ class RecordingSessionTest {
         repository.free = 399
         progress(5_000)
         assertEquals(listOf("other", "first"), repository.deleted)
+        stop()
+        emit(Finished(DRAFT, FinishCause.Requested))
+        val space = SpaceReport(deletedClips = 2, includesThisTrip = true)
+        assertEquals(Notice.Saved(StopReason.User, space), notice)
     }
 
     @Test

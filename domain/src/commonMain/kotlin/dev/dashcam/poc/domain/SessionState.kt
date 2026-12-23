@@ -39,8 +39,10 @@ enum class SpaceObstacle { OnlyKeptLeft, TooLittleToGain }
 
 /** What low storage did to the videos. */
 data class SpaceReport(
-    /** Older videos that were deleted to make room for this trip. */
-    val deletedVideos: Int = 0,
+    /** Clips that were deleted to make room for this trip. */
+    val deletedClips: Int = 0,
+    /** They include clips of this trip itself. */
+    val includesThisTrip: Boolean = false,
     val obstacle: SpaceObstacle? = null,
 )
 

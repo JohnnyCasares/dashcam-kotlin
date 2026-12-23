@@ -56,7 +56,7 @@ class RecordingAlertsTest {
             Notice.NotSaved(StopReason.User),
             Notice.StorageLowCannotStart(),
             Notice.StorageUnavailable(),
-            Notice.StartCancelled(SpaceReport(deletedVideos = 1)),
+            Notice.StartCancelled(SpaceReport(deletedClips = 1)),
         )
         (alerting + silent).forEach { end(it) }
         assertEquals(alerting.map(Strings::notice), display.shown)

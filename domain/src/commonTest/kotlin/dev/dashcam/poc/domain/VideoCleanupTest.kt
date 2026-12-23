@@ -116,8 +116,9 @@ class VideoCleanupTest {
         assertEquals(emptyList(), repository.deleted)
         assertEquals(now - 8.days, store.lastAgeCheck)
 
-        cleanup.confirmAge()
-        cleanup.confirmAge()
+        val shown = cleanup.state.value.ageQuestion!!
+        cleanup.confirmAge(shown)
+        cleanup.confirmAge(shown)
         assertNull(cleanup.state.value.ageQuestion)
         runCurrent()
         assertEquals(listOf("older", "old"), repository.deleted)
@@ -152,7 +153,6 @@ class VideoCleanupTest {
         val cleanup = cleanup()
         cleanup.runByAge()
         cleanup.postponeAge()
-        cleanup.confirmAge()
         cleanup.runByAge()
         runCurrent()
         assertNull(cleanup.state.value.ageQuestion)
@@ -169,8 +169,9 @@ class VideoCleanupTest {
         setUp(lastRun = 8.days)
         val cleanup = cleanup()
         cleanup.runByAge()
+        val shown = cleanup.state.value.ageQuestion!!
         videos(clip("new", 1.days), clip("old", 8.days).copy(isKept = true), clip("older", 20.days), clip("other", 30.days))
-        cleanup.confirmAge()
+        cleanup.confirmAge(shown)
         runCurrent()
         assertEquals(listOf("older"), repository.deleted)
     }
@@ -180,25 +181,79 @@ class VideoCleanupTest {
         setUp(lastRun = 8.days)
         val cleanup = cleanup()
         cleanup.runByAge()
+        val shown = cleanup.state.value.ageQuestion!!
         cleanup.changePeriod(null)
         assertNull(cleanup.state.value.ageQuestion)
-        cleanup.confirmAge()
+        cleanup.confirmAge(shown)
         runCurrent()
         assertEquals(emptyList(), repository.deleted)
     }
 
     @Test
-    fun turningItOffStopsARunningCleanUp() = runTest {
+    fun turningItOffStopsARunningCleanUp() = changeDuringCleanUp(to = null)
+
+    @Test
+    fun aLongerPeriodStopsARunningCleanUp() = changeDuringCleanUp(to = RetentionPeriod(2, RetentionUnit.Months))
+
+    private fun changeDuringCleanUp(to: RetentionPeriod?) = runTest {
         setUp()
         val gate = CompletableDeferred<Unit>()
         repository.deleteGate = gate
         val cleanup = cleanup()
         backgroundScope.launch { cleanup.runByAge() }
         runCurrent()
-        settings.settings.value = AppSettings()
+        backgroundScope.launch { cleanup.changePeriod(to) }
+        runCurrent()
         gate.complete(Unit)
         runCurrent()
         assertEquals(listOf("older"), repository.deleted)
+        assertEquals(to, settings.settings.value.deleteAfter)
+    }
+
+    @Test
+    fun confirmingAfterTheClockWasCorrectedDeletesNothing() = runTest {
+        setUp()
+        videos(clip("yesterday", 1.days), clip("today", 1.hours))
+        val cleanup = cleanup()
+        now += 60.days
+        cleanup.runByAge()
+        val shown = cleanup.state.value.ageQuestion!!
+        assertEquals(2, shown.ids.size)
+        now -= 60.days
+        cleanup.confirmAge(shown)
+        runCurrent()
+        assertEquals(emptyList(), repository.deleted)
+        assertNull(cleanup.state.value.ageQuestion)
+    }
+
+    @Test
+    fun agreeingAfterTheClockWasCorrectedDeletesNothing() = runTest {
+        setUp(period = null)
+        videos(clip("yesterday", 1.days))
+        val cleanup = cleanup()
+        now += 60.days
+        val agreed = cleanup.findExpired(week)
+        assertEquals(listOf("yesterday"), agreed.ids)
+        now -= 60.days
+        assertEquals(0, cleanup.changePeriod(week, agreed))
+        assertEquals(emptyList(), repository.deleted)
+        assertEquals(week, settings.settings.value.deleteAfter)
+    }
+
+    @Test
+    fun anOpenPlayerDoesNotUseUpTheCheckOfTheClock() = runTest {
+        setUp(lastRun = 8.days)
+        videos(clip("old", 9.days))
+        val cleanup = cleanup()
+        cleanup.setInUse(VideoHolder.Player, setOf("old"))
+        cleanup.runByAge()
+        assertNull(cleanup.state.value.ageQuestion)
+        assertEquals(now - 8.days, store.lastAgeCheck)
+
+        cleanup.setInUse(VideoHolder.Player, emptySet())
+        cleanup.runByAge()
+        assertEquals(listOf("old"), cleanup.state.value.ageQuestion?.ids)
+        assertEquals(emptyList(), repository.deleted)
     }
 
     @Test
@@ -245,6 +300,16 @@ class VideoCleanupTest {
         assertEquals(week, settings.settings.value.deleteAfter)
         assertEquals(now, store.lastAgeCheck)
         assertEquals(listOf("older"), repository.deleted)
+    }
+
+    @Test
+    fun aVideoSomebodyKeptOrDeletedFirstIsNoFailure() = runTest {
+        setUp(period = null)
+        val cleanup = cleanup()
+        val expired = cleanup.findExpired(week)
+        videos(clip("new", 1.days), clip("old", 8.days).copy(isKept = true))
+        assertEquals(0, cleanup.changePeriod(week, expired))
+        assertEquals(emptyList(), repository.deleted)
     }
 
     @Test

@@ -58,7 +58,7 @@ class RecordingSession(
         var background = Background.NotRequested
         var nextStorageCheckMs = STORAGE_CHECK_INTERVAL_MS
         var isCheckingStorage = false
-        var deletedVideos = 0
+        var space = SpaceReport()
         var roomJob: Job? = null
 
         /** Set when the camera cannot be used again without reopening it. */
@@ -213,7 +213,7 @@ class RecordingSession(
                 val obstacle = cleanup.spaceObstacle()
                 cancelPreparation(current) { space ->
                     // What was deleted did help, just not enough.
-                    val isTrue = obstacle != SpaceObstacle.TooLittleToGain || space.deletedVideos == 0
+                    val isTrue = obstacle != SpaceObstacle.TooLittleToGain || space.deletedClips == 0
                     Notice.StorageLowCannotStart(space.copy(obstacle = obstacle.takeIf { isTrue }))
                 }
                 return
@@ -256,7 +256,7 @@ class RecordingSession(
 
     private fun cancelPreparation(
         current: Attempt,
-        notice: (SpaceReport) -> Notice? = { space -> Notice.StartCancelled(space).takeIf { space.deletedVideos > 0 } },
+        notice: (SpaceReport) -> Notice? = { space -> Notice.StartCancelled(space).takeIf { space.deletedClips > 0 } },
     ) {
         finish(current) {
             current.draft?.let { discard(it) }
@@ -505,7 +505,10 @@ class RecordingSession(
     private suspend fun makeRoom(current: Attempt, below: Long, isWorthIt: (Long, Long) -> Boolean) = supervisorScope {
         val job = async {
             cleanup.makeRoom(below, limits.cleanUntil, _state.value.currentTripId, isWorthIt) {
-                current.deletedVideos++
+                current.space = SpaceReport(
+                    deletedClips = current.space.deletedClips + 1,
+                    includesThisTrip = current.space.includesThisTrip || it.tripId == current.draft?.tripId,
+                )
             }
         }
         current.roomJob = job
@@ -515,7 +518,7 @@ class RecordingSession(
     /** Waits at most for the video that is just being deleted, so that the count is right. */
     private suspend fun endMakingRoom(current: Attempt): SpaceReport {
         current.roomJob?.cancelAndJoin()
-        return SpaceReport(current.deletedVideos)
+        return current.space
     }
 
     private fun restartStallTimeout() {

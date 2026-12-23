@@ -145,18 +145,16 @@ object Strings {
         return if (period.count == 1) "1 ${unit.dropLast(1)}" else "${period.count} $unit"
     }
 
-    private fun videoCount(count: Int) = if (count == 1) "1 video" else "$count videos"
-
-    fun deleteNow(count: Int) = "Delete ${videoCount(count)} now?"
+    fun deleteNow(count: Int) = "Delete ${clipCount(count)} now?"
 
     fun deleteNowDetails(count: Int, period: RetentionPeriod, size: String): String {
         val subject = if (count == 1) "It is" else "They are"
-        return "$subject older than ${period(period)} ($size). Kept videos stay."
+        return "$subject older than ${period(period)} ($size). Kept clips stay."
     }
 
     fun askAboutAge(count: Int, period: RetentionPeriod) =
-        if (count == 1) "1 video is older than ${period(period)}. Delete it?"
-        else "$count videos are older than ${period(period)}. Delete them?"
+        if (count == 1) "1 clip is older than ${period(period)}. Delete it?"
+        else "$count clips are older than ${period(period)}. Delete them?"
 
     fun releaseDetails(period: RetentionPeriod) =
         "This clip is older than ${period(period)} and will be deleted soon."
@@ -214,15 +212,20 @@ object Strings {
         is Notice.StartCancelled -> madeRoom(notice.space).trim()
     }
 
-    private fun madeRoom(space: SpaceReport) = when (space.deletedVideos) {
-        0 -> ""
-        1 -> " The oldest video was deleted to make room."
-        else -> " ${space.deletedVideos} of the oldest videos were deleted to make room."
+    private fun madeRoom(space: SpaceReport): String {
+        val thisTrip = if (space.includesThisTrip) ", including the beginning of this trip" else ""
+        return when (space.deletedClips) {
+            0 -> ""
+            1 ->
+                if (space.includesThisTrip) " The beginning of this trip was deleted to make room."
+                else " The oldest clip was deleted to make room."
+            else -> " ${space.deletedClips} of the oldest clips were deleted to make room$thisTrip."
+        }
     }
 
     private fun outcome(notice: Notice) = when (notice) {
         is Notice.Saved -> when (notice.reason) {
-            StopReason.User -> if (notice.space.deletedVideos == 0) "Video saved" else "Video saved."
+            StopReason.User -> if (notice.space.deletedClips == 0) "Video saved" else "Video saved."
             StopReason.Background -> "Recording stopped when you left the app. Video saved."
             StopReason.LowStorage ->
                 if (notice.space.obstacle == SpaceObstacle.OnlyKeptLeft) "$ONLY_KEPT_LEFT Recording stopped and saved."

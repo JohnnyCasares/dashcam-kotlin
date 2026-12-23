@@ -106,15 +106,17 @@ class VideoCleanup(
             val period = settings.settings.value.deleteAfter ?: return
             val now = clock.now()
             val expired = find(period, now) ?: return
-            val check = ageCheck(now, store.lastAgeCheck(), hasExpired = expired.ids.isNotEmpty())
+            // A video in use counts here: once it is free, the check must still be due.
+            val hasExpired = find(period, now, inUse = emptySet())?.ids.orEmpty().isNotEmpty()
+            val check = ageCheck(now, store.lastAgeCheck(), hasExpired)
             // An earlier question may come from a clock that has been corrected since.
-            ask(expired.takeIf { check == AgeCheck.Ask && !isAgePostponed })
+            ask(expired.takeIf { check == AgeCheck.Ask && !isAgePostponed && it.ids.isNotEmpty() })
             when (check) {
                 AgeCheck.Ask -> Unit
                 AgeCheck.Skip -> store.setLastAgeCheck(now)
                 AgeCheck.Run -> {
                     store.setLastAgeCheck(now)
-                    delete(expired)
+                    delete(period, expired.ids)
                 }
             }
         }
@@ -130,26 +132,31 @@ class VideoCleanup(
      * Saves [period], null for never, and deletes the videos the user has agreed to. Returns how
      * many of them could not be deleted.
      */
-    suspend fun changePeriod(period: RetentionPeriod?, agreed: ExpiredVideos? = null): Int = mutex.withLock {
+    suspend fun changePeriod(period: RetentionPeriod?, agreed: ExpiredVideos? = null): Int {
         require(agreed == null || agreed.period == period)
-        ask(null)
-        if (period != null) store.setLastAgeCheck(clock.now())
+        // Before waiting for a running clean-up, which this must stop.
         settings.setDeleteAfter(period)
-        if (agreed == null) 0 else delete(agreed)
+        return mutex.withLock {
+            ask(null)
+            if (period != null) store.setLastAgeCheck(clock.now())
+            if (agreed == null) 0 else deleteAgreed(agreed)
+        }
     }
 
-    fun confirmAge() {
-        val question = takeQuestion() ?: return
+    /** [shown] is what the user has seen when agreeing. */
+    fun confirmAge(shown: ExpiredVideos) {
+        ask(null)
         scope.launch {
             mutex.withLock {
                 store.setLastAgeCheck(clock.now())
-                delete(question)
+                deleteAgreed(shown)
             }
         }
     }
 
     fun postponeAge() {
-        if (takeQuestion() != null) isAgePostponed = true
+        ask(null)
+        isAgePostponed = true
     }
 
     /** The period after which [clip] will be deleted soon once it is no longer kept; null if it is not old. */
@@ -173,7 +180,7 @@ class VideoCleanup(
         until: Long,
         runningTripId: Long?,
         isWorthIt: (freeBytes: Long, deletableBytes: Long) -> Boolean,
-        onDeleted: () -> Unit,
+        onDeleted: (Recording) -> Unit,
     ) {
         mutex.withLock {
             if (!mayMakeRoom()) return
@@ -188,7 +195,7 @@ class VideoCleanup(
                 withContext(NonCancellable) {
                     if (repository.deleteUnlessKept(clip.id)) {
                         missing -= clip.sizeBytes
-                        onDeleted()
+                        onDeleted(clip)
                     }
                 }
             }
@@ -234,21 +241,29 @@ class VideoCleanup(
         _state.value = _state.value.copy(ageQuestion = question)
     }
 
-    private fun takeQuestion(): ExpiredVideos? = _state.value.ageQuestion.also { ask(null) }
-
     /** Null while the videos are not loaded. */
-    private fun find(period: RetentionPeriod, now: Instant): ExpiredVideos? {
+    private fun find(period: RetentionPeriod, now: Instant, inUse: Set<String> = inUse()): ExpiredVideos? {
         val clips = repository.recordings.value ?: return null
-        val expired = expiredClips(clips, period.cutoff(now, timeZone()), now, inUse())
+        val expired = expiredClips(clips, period.cutoff(now, timeZone()), now, inUse)
         return ExpiredVideos(period, expired.map { it.id }, expired.sumOf { it.sizeBytes })
     }
 
-    /** Looks again before each one, because the user can change the setting or open a video meanwhile. */
-    private suspend fun delete(videos: ExpiredVideos): Int = videos.ids.count { id ->
-        settings.settings.value.deleteAfter == videos.period &&
-            id !in inUse() &&
-            !repository.deleteUnlessKept(id)
+    /** The clock may have been corrected since the question, so only what is still old goes. */
+    private suspend fun deleteAgreed(agreed: ExpiredVideos): Int {
+        val old = find(agreed.period, clock.now())?.ids.orEmpty().toSet()
+        return delete(agreed.period, agreed.ids.filter { it in old })
     }
+
+    /** Looks again before each one, because the user can change the setting or open a video meanwhile. */
+    private suspend fun delete(period: RetentionPeriod, ids: List<String>): Int = ids.count { id ->
+        settings.settings.value.deleteAfter == period &&
+            id !in inUse() &&
+            !repository.deleteUnlessKept(id) &&
+            isStillUnkept(id)
+    }
+
+    /** Otherwise it was no failure: somebody kept or deleted it first. */
+    private fun isStillUnkept(id: String) = repository.recordings.value.orEmpty().any { it.id == id && !it.isKept }
 
     private fun inUse(): Set<String> = heldIds.values.flatten().toSet()
 

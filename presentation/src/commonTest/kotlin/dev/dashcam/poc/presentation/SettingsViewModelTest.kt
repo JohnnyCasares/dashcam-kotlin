@@ -227,13 +227,19 @@ class SettingsViewModelTest {
     @Test
     fun spaceTexts() {
         fun saved(reason: StopReason, deleted: Int, onlyKept: Boolean = false) =
-            Strings.notice(Notice.Saved(reason, SpaceReport(deleted, SpaceObstacle.OnlyKeptLeft.takeIf { onlyKept })))
+            Strings.notice(Notice.Saved(reason, SpaceReport(deleted, obstacle = SpaceObstacle.OnlyKeptLeft.takeIf { onlyKept })))
         val full = "Storage is full, and only kept videos are left."
         assertEquals("Video saved", saved(StopReason.User, 0))
-        assertEquals("Video saved. The oldest video was deleted to make room.", saved(StopReason.User, 1))
-        assertEquals("Video saved. 3 of the oldest videos were deleted to make room.", saved(StopReason.User, 3))
+        assertEquals("Video saved. The oldest clip was deleted to make room.", saved(StopReason.User, 1))
+        assertEquals("Video saved. 3 of the oldest clips were deleted to make room.", saved(StopReason.User, 3))
         assertEquals("$full Recording stopped and saved.", saved(StopReason.LowStorage, 0, onlyKept = true))
         assertEquals("Storage is almost full. Recording stopped and saved.", saved(StopReason.LowStorage, 0))
+        fun ownTrip(deleted: Int) = Strings.notice(Notice.StartCancelled(SpaceReport(deleted, includesThisTrip = true)))
+        assertEquals("The beginning of this trip was deleted to make room.", ownTrip(1))
+        assertEquals(
+            "5 of the oldest clips were deleted to make room, including the beginning of this trip.",
+            ownTrip(5),
+        )
         val cannotStart = Notice.StorageLowCannotStart(SpaceReport(obstacle = SpaceObstacle.OnlyKeptLeft))
         assertEquals("$full Delete some to record.", Strings.notice(cannotStart))
         assertEquals(
@@ -241,8 +247,8 @@ class SettingsViewModelTest {
             Strings.notice(Notice.StorageLowCannotStart(SpaceReport(obstacle = SpaceObstacle.TooLittleToGain))),
         )
         assertEquals(
-            "2 of the oldest videos were deleted to make room.",
-            Strings.notice(Notice.StartCancelled(SpaceReport(deletedVideos = 2))),
+            "2 of the oldest clips were deleted to make room.",
+            Strings.notice(Notice.StartCancelled(SpaceReport(deletedClips = 2))),
         )
         assertEquals(
             "Not enough free space. Delete some videos to record.",
@@ -254,11 +260,11 @@ class SettingsViewModelTest {
     fun retentionTexts() {
         val twoWeeks = RetentionPeriod(2, RetentionUnit.Weeks)
         val month = RetentionPeriod(1, RetentionUnit.Months)
-        assertEquals("Delete 12 videos now?", Strings.deleteNow(12))
-        assertEquals("They are older than 2 weeks (3.4 GB). Kept videos stay.", Strings.deleteNowDetails(12, twoWeeks, "3.4 GB"))
-        assertEquals("It is older than 1 month (5 MB). Kept videos stay.", Strings.deleteNowDetails(1, month, "5 MB"))
-        assertEquals("12 videos are older than 2 weeks. Delete them?", Strings.askAboutAge(12, twoWeeks))
-        assertEquals("1 video is older than 1 month. Delete it?", Strings.askAboutAge(1, month))
+        assertEquals("Delete 12 clips now?", Strings.deleteNow(12))
+        assertEquals("They are older than 2 weeks (3.4 GB). Kept clips stay.", Strings.deleteNowDetails(12, twoWeeks, "3.4 GB"))
+        assertEquals("It is older than 1 month (5 MB). Kept clips stay.", Strings.deleteNowDetails(1, month, "5 MB"))
+        assertEquals("12 clips are older than 2 weeks. Delete them?", Strings.askAboutAge(12, twoWeeks))
+        assertEquals("1 clip is older than 1 month. Delete it?", Strings.askAboutAge(1, month))
     }
 
     @Test

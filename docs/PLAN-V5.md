@@ -145,7 +145,7 @@ data class ClipFinished(draftId: String, clip: RecordingDraft)
 **Turning on, shortening or changing the unit:** first count what qualifies.
 
 - None: the setting is saved.
-- Some: "Delete 12 videos now? They are older than 2 weeks (3.4 GB). Kept videos stay." with **Delete** and **Cancel**. Cancel leaves the old setting. Nothing is deleted or saved before the answer. Leaving the page is Cancel.
+- Some: "Delete 12 clips now? They are older than 2 weeks (3.4 GB). Kept clips stay." with **Delete** and **Cancel**. Cancel leaves the old setting. Nothing is deleted or saved before the answer. Leaving the page is Cancel.
 
 Choosing a number does nothing until "Save" is pressed, so passing through "1" on the way to "14" asks nothing.
 
@@ -159,8 +159,10 @@ Choosing a number does nothing until "Save" is pressed, so passing through "1" o
 |---|---|
 | Earlier | Delete nothing, store the new time |
 | Up to 7 days later | Run |
-| More than 7 days later, or the last run is unknown, and something qualifies | **Ask** in the gallery and on the record screen: "12 videos are older than 2 weeks. Delete them?" with Delete and Not now. Until answered, nothing goes by age and the stored time stays |
+| More than 7 days later, or the last run is unknown, and something qualifies | **Ask** in the gallery and on the record screen: "12 clips are older than 2 weeks. Delete them?" with Delete and Not now. Until answered, nothing goes by age and the stored time stays |
 | More than 7 days later or unknown, nothing qualifies | Run, store the time |
+
+Delete removes only clips that were in the question **and** are still old by the clock at that moment, so a clock that was corrected meanwhile costs nothing. A video in the player is not deleted or counted, but it keeps the question due. Changing the period stops a running clean-up after the current file.
 
 After a long break the user sees one question; that is intended. "Not now" asks again at the next launch. A wrong clock by less than 7 days can delete up to 7 days early; this remains.
 
@@ -185,10 +187,10 @@ After a long break the user sees one question; that is intended. "Not now" asks 
 
 **Telling the user**
 
-- At the end of a trip: "Video saved. 3 of the oldest videos were deleted to make room."
+- At the end of a trip: "Video saved. 3 of the oldest clips were deleted to make room." If clips of the trip itself were among them: "..., including the beginning of this trip."
 - Nothing left to delete: "Storage is full, and only kept videos are left. Recording stopped and saved." If starting: "Storage is full, and only kept videos are left. Delete some to record." If there are no videos at all, today's texts.
 - Deleting would not help at the start: "Storage is full, and deleting old videos would not free enough space. Free up space to record."
-- A start that is cancelled or fails after something was deleted: "2 of the oldest videos were deleted to make room.", after the reason if there is one.
+- A start that is cancelled or fails after something was deleted: "2 of the oldest clips were deleted to make room.", after the reason if there is one.
 - **Once, at the first launch with this version, if there are videos already:** "New: when storage runs low, the oldest videos are deleted. Keep the ones you need, or change this in Settings." With "OK" and "Settings". **Until it is answered, nothing is deleted for space**, and recording stops when full, as before. "Settings" only opens the page; choosing an option there, or "OK", is the answer. New users with no videos do not see it.
 
 **Settings texts** (section "Videos")
@@ -269,8 +271,10 @@ seam(){ a=$(basename $1); b=$(basename $2); a=$(echo $a | cut -d_ -f4); b=$(echo
 | 77 P+L | Gallery, trip, player, Settings in both orientations | Nothing cut off or overlapping; recording bar visible |
 | 78 | Too little to delete: at the start with all videos together smaller than what is missing; while recording in high quality with less than 228 MB of deletable videos | Nothing deleted; the start says why; the recording stops at its limit and is saved |
 | 79 | Leave the app while a start is deleting many videos | No recording; no video goes after that; on return the message names exactly the number that is missing |
+| 80 emulator | Question open because the system clock is 60 days ahead; put the clock back; tap Delete | Nothing deleted, question gone |
+| 81 emulator | Kill the process with the trip or the player open, make the recordings folder unreadable, return | "Phone storage is not available." with "Try again", which works once the folder is back |
 
-**Accepted when** all unit tests and lint pass, 59-79 pass, tests 25, 26, 41 and 45 still pass, and the release build installs over 4.1 on the emulator with all videos intact.
+**Accepted when** all unit tests and lint pass, 59-81 pass, tests 25, 26, 41 and 45 still pass, and the release build installs over 4.1 on the emulator with all videos intact.
 
 ## 10. Steps
 
@@ -294,4 +298,5 @@ If test 61 shows seams over 50 ms or broken files on the phone, stop and use `st
 - The microphone and encoder of real phones were not part of the evidence above.
 - Clips are deleted when the app runs, not at the exact moment they become old.
 - If the app is killed within about a second after a new clip began, that clip cannot be read. It stays in its trip as "Can't be played" and is never used as the picture of the trip.
+- A video that is opened in the very milliseconds in which clean-up deletes it cannot be played.
 - Installing 4.1 over 5.0 is not supported: it would not show kept clips.

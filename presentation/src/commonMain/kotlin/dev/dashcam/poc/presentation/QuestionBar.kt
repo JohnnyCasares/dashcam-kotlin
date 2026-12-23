@@ -42,7 +42,7 @@ fun CleanupQuestion(cleanup: VideoCleanup, onOpenSettings: () -> Unit) {
         QuestionBar(
             text = Strings.askAboutAge(ageQuestion.ids.size, ageQuestion.period),
             confirm = Strings.DELETE,
-            onConfirm = cleanup::confirmAge,
+            onConfirm = { cleanup.confirmAge(ageQuestion) },
             dismiss = Strings.NOT_NOW,
             onDismiss = cleanup::postponeAge,
         )
