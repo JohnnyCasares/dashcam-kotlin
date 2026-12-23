@@ -34,11 +34,14 @@ enum class StopReason { User, Background, LowStorage, CameraLost, Error }
 
 enum class CameraProblem { InUse, Disabled, NoCamera, FrontCamera, Timeout, Unknown }
 
+/** Why deleting old videos cannot make enough room. */
+enum class SpaceObstacle { OnlyKeptLeft, TooLittleToGain }
+
 /** What low storage did to the videos. */
 data class SpaceReport(
     /** Older videos that were deleted to make room for this trip. */
     val deletedVideos: Int = 0,
-    val isOnlyKeptLeft: Boolean = false,
+    val obstacle: SpaceObstacle? = null,
 )
 
 sealed interface Notice {
@@ -57,5 +60,8 @@ sealed interface Notice {
     ) : Notice
 
     data class StorageLowCannotStart(val space: SpaceReport = SpaceReport()) : Notice
-    data object StorageUnavailable : Notice
+    data class StorageUnavailable(val space: SpaceReport = SpaceReport()) : Notice
+
+    /** Only worth telling because videos were already deleted for it. */
+    data class StartCancelled(val space: SpaceReport) : Notice
 }

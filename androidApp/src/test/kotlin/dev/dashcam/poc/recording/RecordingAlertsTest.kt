@@ -2,6 +2,7 @@ package dev.dashcam.poc.recording
 
 import dev.dashcam.poc.domain.Notice
 import dev.dashcam.poc.domain.SessionState
+import dev.dashcam.poc.domain.SpaceReport
 import dev.dashcam.poc.domain.StopReason
 import dev.dashcam.poc.presentation.Strings
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -54,7 +55,8 @@ class RecordingAlertsTest {
             Notice.Saved(StopReason.User),
             Notice.NotSaved(StopReason.User),
             Notice.StorageLowCannotStart(),
-            Notice.StorageUnavailable,
+            Notice.StorageUnavailable(),
+            Notice.StartCancelled(SpaceReport(deletedVideos = 1)),
         )
         (alerting + silent).forEach { end(it) }
         assertEquals(alerting.map(Strings::notice), display.shown)

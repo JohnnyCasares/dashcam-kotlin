@@ -2,6 +2,7 @@ package dev.dashcam.poc.domain
 
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 
 /** [key] is what gets stored; it must never change. */
@@ -14,6 +15,8 @@ enum class VideoQuality(val key: String, val videoBitsPerSecond: Int) {
     /** An estimate that includes sound. */
     val bytesPerHour: Long
         get() = (videoBitsPerSecond + AUDIO_BITS_PER_SECOND) * SECONDS_PER_HOUR / BITS_PER_BYTE
+
+    fun bytesFor(duration: Duration): Long = (duration / 1.hours * bytesPerHour).toLong()
 
     private companion object {
         const val AUDIO_BITS_PER_SECOND = 128_000L

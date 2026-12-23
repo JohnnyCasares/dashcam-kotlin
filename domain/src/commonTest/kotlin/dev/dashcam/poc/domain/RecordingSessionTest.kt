@@ -22,6 +22,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.microseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
@@ -33,7 +34,14 @@ class RecordingSessionTest {
     private val background = FakeBackgroundCapture(calls)
     private val settings = MutableStateFlow(AppSettings())
     private val zoomRange = ZoomCapabilities(min = 1f, max = 10f, hasWideLens = true)
-    private val limits = RecordingLimits(minFreeToStart = 500, minFreeToContinue = 200, cleanBelow = 400, cleanUntil = 600)
+    private val limits = RecordingLimits(
+        minFreeToStart = 500,
+        minFreeToContinue = 200,
+        cleanBelow = 400,
+        cleanUntil = 600,
+        // 126 bytes in high quality.
+        leastGain = 100.microseconds,
+    )
 
     private val cleanupStore = FakeCleanupStore()
     private val now = Instant.parse("2026-12-23T12:00:00Z")
@@ -286,13 +294,13 @@ class RecordingSessionTest {
         repository.draftError = IllegalStateException("no storage")
         start()
         assertEquals(Phase.Ready, phase)
-        assertEquals(Notice.StorageUnavailable, notice)
+        assertEquals(Notice.StorageUnavailable(), notice)
 
         repository.draftError = null
         repository.freeError = IllegalStateException("no storage")
         start()
         assertEquals(Phase.Ready, phase)
-        assertEquals(Notice.StorageUnavailable, notice)
+        assertEquals(Notice.StorageUnavailable(), notice)
         assertEquals(0, recorder.started.size)
     }
 
@@ -372,7 +380,7 @@ class RecordingSessionTest {
         start()
         pass(5_000)
         assertEquals(Phase.Ready, phase)
-        assertEquals(Notice.StorageUnavailable, notice)
+        assertEquals(Notice.StorageUnavailable(), notice)
         repository.freeGate?.complete(Unit)
         settle()
         assertEquals(0, recorder.started.size)
@@ -975,13 +983,67 @@ class RecordingSessionTest {
     }
 
     @Test
-    fun startNeedsTheLimitAfterMakingRoom() = sessionTest {
-        repository.recordings.value = listOf(clip("only", 1, sizeBytes = 49))
+    fun startWithEnoughSpaceDeletesNothing() = sessionTest {
+        repository.recordings.value = listOf(clip("old", 2))
+        repository.free = 500
+        toRecording()
+        assertEquals(emptyList(), repository.deleted)
+    }
+
+    @Test
+    fun startDeletesNothingIfItWouldNotHelp() = sessionTest {
+        repository.recordings.value = listOf(clip("one", 1, sizeBytes = 25), clip("two", 2, sizeBytes = 24))
         repository.free = 450
         toReady()
         start()
-        assertEquals(Notice.StorageLowCannotStart(SpaceReport(deletedVideos = 1)), notice)
+        assertEquals(Notice.StorageLowCannotStart(SpaceReport(obstacle = SpaceObstacle.TooLittleToGain)), notice)
+        assertEquals(emptyList(), repository.deleted)
         assertEquals(0, recorder.started.size)
+    }
+
+    @Test
+    fun startDeletesIfItJustHelps() = sessionTest {
+        repository.recordings.value = listOf(clip("one", 1, sizeBytes = 25), clip("two", 2, sizeBytes = 25))
+        repository.free = 450
+        toRecording()
+        assertEquals(listOf("two", "one"), repository.deleted)
+    }
+
+    @Test
+    fun startThatStillFailsSaysWhatWasDeleted() = sessionTest {
+        repository.recordings.value = listOf(clip("new", 1), clip("old", 2))
+        repository.free = 450
+        repository.deletingFreesSpace = false
+        toReady()
+        start()
+        assertEquals(Notice.StorageLowCannotStart(SpaceReport(deletedVideos = 2)), notice)
+        assertEquals(0, recorder.started.size)
+    }
+
+    @Test
+    fun littleGainWhileRecordingIsNotWorthTheVideos() = sessionTest {
+        repository.recordings.value = listOf(clip("one", 1, sizeBytes = 100), clip("two", 2, sizeBytes = 25))
+        toRecording()
+        repository.free = 399
+        progress(5_000)
+        assertEquals(emptyList(), repository.deleted)
+        assertEquals(recording(5_000), phase)
+
+        // The same videos are worth more recording time in a lower quality.
+        choose(VideoQuality.SpaceSaver)
+        progress(10_000)
+        assertEquals(listOf("two", "one"), repository.deleted)
+    }
+
+    @Test
+    fun recordingEndsWithoutDeletingWhatWouldNotHelp() = sessionTest {
+        repository.recordings.value = listOf(clip("one", 1))
+        toRecording()
+        repository.free = 199
+        progress(5_000)
+        emit(Finished(DRAFT, FinishCause.Requested))
+        assertEquals(Notice.Saved(StopReason.LowStorage), notice)
+        assertEquals(emptyList(), repository.deleted)
     }
 
     @Test
@@ -990,7 +1052,7 @@ class RecordingSessionTest {
         repository.free = 450
         toReady()
         start()
-        assertEquals(Notice.StorageLowCannotStart(SpaceReport(isOnlyKeptLeft = true)), notice)
+        assertEquals(Notice.StorageLowCannotStart(SpaceReport(obstacle = SpaceObstacle.OnlyKeptLeft)), notice)
         assertEquals(emptyList(), repository.deleted)
     }
 
@@ -1007,8 +1069,39 @@ class RecordingSessionTest {
         repository.deleteGate?.complete(Unit)
         settle()
         assertEquals(listOf("older"), repository.deleted)
+        assertEquals(Notice.StartCancelled(SpaceReport(deletedVideos = 1)), notice)
         assertEquals(Phase.Ready, phase)
         assertEquals(0, recorder.started.size)
+    }
+
+    @Test
+    fun cancellingAStartWithoutDeletionsSaysNothing() = sessionTest {
+        repository.recordings.value = listOf(clip("old", 2))
+        repository.free = 450
+        repository.freeGate = CompletableDeferred()
+        toReady()
+        start()
+        stop()
+        repository.freeGate?.complete(Unit)
+        settle()
+        assertNull(notice)
+        assertEquals(emptyList(), repository.deleted)
+        assertEquals(Phase.Ready, phase)
+    }
+
+    @Test
+    fun stoppingWhileRoomIsMadeCountsTheLastVideo() = sessionTest {
+        repository.recordings.value = listOf(clip("old", 2), clip("older", 3))
+        toRecording()
+        repository.free = 399
+        repository.deleteGate = CompletableDeferred()
+        progress(5_000)
+        stop()
+        emit(Finished(DRAFT, FinishCause.Requested))
+        repository.deleteGate?.complete(Unit)
+        settle()
+        assertEquals(listOf("older"), repository.deleted)
+        assertEquals(Notice.Saved(StopReason.User, SpaceReport(deletedVideos = 1)), notice)
     }
 
     @Test
@@ -1028,7 +1121,7 @@ class RecordingSessionTest {
         progress(15_000)
         assertEquals(Phase.Stopping(StopReason.LowStorage, 15_000), phase)
         emit(Finished(DRAFT, FinishCause.Requested))
-        assertEquals(Notice.Saved(StopReason.LowStorage, SpaceReport(3, isOnlyKeptLeft = true)), notice)
+        assertEquals(Notice.Saved(StopReason.LowStorage, SpaceReport(3, SpaceObstacle.OnlyKeptLeft)), notice)
     }
 
     @Test

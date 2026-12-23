@@ -172,12 +172,12 @@ After a long break the user sees one question; that is intended. "Not now" asks 
 
 | Free space | Delete the oldest | Stop recording |
 |---|---|---|
-| At start below 600 MB | Delete until 600 MB should be free, then check again | - |
-| At start below 500 MB | Not started, message | Not started, message |
-| While recording below 400 MB | Delete until 600 MB should be free | - |
+| At start below 500 MB | If the deletable videos can bring it to 500 MB: delete until 600 MB should be free, then check again. Otherwise delete nothing. Still below 500 MB: not started, message | Not started, message |
+| While recording below 400 MB | If the deletable videos are worth it: delete until 600 MB should be free | - |
 | While recording below 200 MB | Stop and save | Stop and save |
 
 - **Choose first, then delete:** take the oldest clips until their sizes cover the missing space, delete them, and look at the free space again only at the next check, 5 s later. Reading it in a loop could delete far too much on storage that reports freed space late.
+- **Worth it** while recording means: all deletable videos together make room for at least 3 more minutes in the chosen quality, which is one clip of the default length (228 MB, 115 MB or 48 MB). Otherwise nobody would gain anything from losing them; the recording stops at 200 MB and is saved.
 - **Order:** oldest first across all other trips; clips of the running trip only after those.
 - Not deleted: the same as in section 5, except damaged files, which may go at any age. A clip that cannot be deleted is skipped and the next one is taken.
 - Deleting happens only when starting or recording, never because the phone is full for another reason while DashCam is idle.
@@ -187,6 +187,8 @@ After a long break the user sees one question; that is intended. "Not now" asks 
 
 - At the end of a trip: "Video saved. 3 of the oldest videos were deleted to make room."
 - Nothing left to delete: "Storage is full, and only kept videos are left. Recording stopped and saved." If starting: "Storage is full, and only kept videos are left. Delete some to record." If there are no videos at all, today's texts.
+- Deleting would not help at the start: "Storage is full, and deleting old videos would not free enough space. Free up space to record."
+- A start that is cancelled or fails after something was deleted: "2 of the oldest videos were deleted to make room.", after the reason if there is one.
 - **Once, at the first launch with this version, if there are videos already:** "New: when storage runs low, the oldest videos are deleted. Keep the ones you need, or change this in Settings." With "OK" and "Settings". **Until it is answered, nothing is deleted for space**, and recording stops when full, as before. "Settings" only opens the page; choosing an option there, or "OK", is the answer. New users with no videos do not see it.
 
 **Settings texts** (section "Videos")
@@ -212,7 +214,7 @@ fun ageCheck(now, lastRun: Instant?, hasExpired: Boolean): AgeCheck          // 
 fun tripsOf(clips): List<Trip>
 ```
 
-`VideoCleanup` (domain, one instance, main thread, own mutex) applies them: `runByAge()`, `findExpired(period)`, `changePeriod(period, agreed)`, `makeRoom(wantedFreeBytes, runningTripId, isNeeded): Int`, `confirmAge()`, `confirmSpaceNews()`, `state` (the pending questions), `setInUse(holder, ids)`, `setAppVisible(visible)`. It uses `RecordingRepository`, `SettingsRepository`, and a clock and time zone passed in. `RecordingSession` receives it for sections 3 and 6.
+`VideoCleanup` (domain, one instance, main thread, own mutex) applies them: `runByAge()`, `findExpired(period)`, `changePeriod(period, agreed)`, `makeRoom(below, until, runningTripId, isWorthIt, onDeleted)`, `spaceObstacle()`, `confirmAge()`, `confirmSpaceNews()`, `state` (the pending questions), `setInUse(holder, ids)`, `setAppVisible(visible)`. It uses `RecordingRepository`, `SettingsRepository`, and a clock and time zone passed in. `RecordingSession` receives it for sections 3 and 6.
 
 | Module | Files |
 |---|---|
@@ -265,8 +267,10 @@ seam(){ a=$(basename $1); b=$(basename $2); a=$(echo $a | cut -d_ -f4); b=$(echo
 | 75 | Update from 4.1 with videos | Old videos listed and playable; the "New" message appears; nothing deleted before the answer |
 | 76 | Play the oldest clip while space is made | It survives and plays to its end |
 | 77 P+L | Gallery, trip, player, Settings in both orientations | Nothing cut off or overlapping; recording bar visible |
+| 78 | Too little to delete: at the start with all videos together smaller than what is missing; while recording in high quality with less than 228 MB of deletable videos | Nothing deleted; the start says why; the recording stops at its limit and is saved |
+| 79 | Leave the app while a start is deleting many videos | No recording; no video goes after that; on return the message names exactly the number that is missing |
 
-**Accepted when** all unit tests and lint pass, 59-77 pass, tests 25, 26, 41 and 45 still pass, and the release build installs over 4.1 on the emulator with all videos intact.
+**Accepted when** all unit tests and lint pass, 59-79 pass, tests 25, 26, 41 and 45 still pass, and the release build installs over 4.1 on the emulator with all videos intact.
 
 ## 10. Steps
 

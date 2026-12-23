@@ -2,6 +2,9 @@ package dev.dashcam.poc.domain
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -10,6 +13,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.TimeZoneContext
 import kotlin.time.Clock
@@ -157,31 +161,53 @@ class VideoCleanup(
     }
 
     /**
-     * Deletes the oldest videos until [wantedFreeBytes] should be free, if the user lets it, and
-     * returns how many. It relies on the file sizes: storage may report freed space late, and
-     * looking again after each video could delete far too many. Stops once [isNeeded] is false.
+     * If less than [below] is free, deletes the oldest videos until [until] should be free, if the
+     * user lets it and [isWorthIt] says so for what is free and what could be deleted at most.
+     *
+     * It relies on the file sizes: storage may report freed space late, and looking again after
+     * each video could delete far too many. After a cancellation, the video that is just being
+     * deleted still counts, and no other follows.
      */
-    suspend fun makeRoom(wantedFreeBytes: Long, runningTripId: Long?, isNeeded: () -> Boolean): Int = mutex.withLock {
-        if (!mayMakeRoom()) return 0
-        var missing = wantedFreeBytes - repository.freeBytes()
-        val candidates =
-            clipsForSpace(repository.recordings.value.orEmpty(), runningTripId, clock.now(), inUse())
-        var deleted = 0
-        for (clip in candidates) {
-            if (missing <= 0 || !isNeeded() || !mayMakeRoom()) break
-            if (clip.id !in inUse() && repository.deleteUnlessKept(clip.id)) {
-                missing -= clip.sizeBytes
-                deleted++
+    suspend fun makeRoom(
+        below: Long,
+        until: Long,
+        runningTripId: Long?,
+        isWorthIt: (freeBytes: Long, deletableBytes: Long) -> Boolean,
+        onDeleted: () -> Unit,
+    ) {
+        mutex.withLock {
+            if (!mayMakeRoom()) return
+            val freeBytes = repository.freeBytes()
+            val candidates = clipsForSpace(runningTripId)
+            if (freeBytes >= below || !isWorthIt(freeBytes, candidates.sumOf { it.sizeBytes })) return
+            var missing = until - freeBytes
+            for (clip in candidates) {
+                currentCoroutineContext().ensureActive()
+                if (missing <= 0 || !mayMakeRoom()) return
+                if (clip.id in inUse()) continue
+                withContext(NonCancellable) {
+                    if (repository.deleteUnlessKept(clip.id)) {
+                        missing -= clip.sizeBytes
+                        onDeleted()
+                    }
+                }
             }
         }
-        deleted
     }
 
-    /** Whether storage is full because the user keeps every video that is left. */
-    suspend fun isOnlyKeptLeft(): Boolean {
+    /** Why deleting did not help although the user allows it; null if there is nothing to say. */
+    suspend fun spaceObstacle(): SpaceObstacle? {
         val clips = repository.recordings.value.orEmpty()
-        return mayMakeRoom() && clips.isNotEmpty() && clips.all { it.isKept }
+        return when {
+            !mayMakeRoom() || clips.isEmpty() -> null
+            clips.all { it.isKept } -> SpaceObstacle.OnlyKeptLeft
+            clipsForSpace(runningTripId = null).isNotEmpty() -> SpaceObstacle.TooLittleToGain
+            else -> null
+        }
     }
+
+    private fun clipsForSpace(runningTripId: Long?) =
+        clipsForSpace(repository.recordings.value.orEmpty(), runningTripId, clock.now(), inUse())
 
     suspend fun setWhenFull(whenFull: WhenFull) {
         settings.setWhenFull(whenFull)

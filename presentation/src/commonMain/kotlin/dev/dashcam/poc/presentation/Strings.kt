@@ -7,6 +7,7 @@ import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.Notice
 import dev.dashcam.poc.domain.RetentionPeriod
 import dev.dashcam.poc.domain.RetentionUnit
+import dev.dashcam.poc.domain.SpaceObstacle
 import dev.dashcam.poc.domain.SpaceReport
 import dev.dashcam.poc.domain.StopReason
 import dev.dashcam.poc.domain.VideoQuality
@@ -209,7 +210,8 @@ object Strings {
         is Notice.NotSaved -> outcome(notice) + madeRoom(notice.space)
         is Notice.SavedLater -> outcome(notice) + madeRoom(notice.space)
         is Notice.StorageLowCannotStart -> outcome(notice) + madeRoom(notice.space)
-        Notice.StorageUnavailable -> outcome(notice)
+        is Notice.StorageUnavailable -> outcome(notice) + madeRoom(notice.space)
+        is Notice.StartCancelled -> madeRoom(notice.space).trim()
     }
 
     private fun madeRoom(space: SpaceReport) = when (space.deletedVideos) {
@@ -223,15 +225,19 @@ object Strings {
             StopReason.User -> if (notice.space.deletedVideos == 0) "Video saved" else "Video saved."
             StopReason.Background -> "Recording stopped when you left the app. Video saved."
             StopReason.LowStorage ->
-                if (notice.space.isOnlyKeptLeft) "$ONLY_KEPT_LEFT Recording stopped and saved."
+                if (notice.space.obstacle == SpaceObstacle.OnlyKeptLeft) "$ONLY_KEPT_LEFT Recording stopped and saved."
                 else "Storage is almost full. Recording stopped and saved."
             StopReason.CameraLost, StopReason.Error -> "Recording stopped unexpectedly. Video saved."
         }
         is Notice.NotSaved -> "Recording stopped before any video was captured."
         is Notice.SavedLater -> "The video is safe but not in the gallery yet. Open Gallery to try again."
-        is Notice.StorageLowCannotStart ->
-            if (notice.space.isOnlyKeptLeft) "$ONLY_KEPT_LEFT Delete some to record."
-            else "Not enough free space. Delete some videos to record."
-        Notice.StorageUnavailable -> STORAGE_UNAVAILABLE
+        is Notice.StorageLowCannotStart -> when (notice.space.obstacle) {
+            SpaceObstacle.OnlyKeptLeft -> "$ONLY_KEPT_LEFT Delete some to record."
+            SpaceObstacle.TooLittleToGain ->
+                "Storage is full, and deleting old videos would not free enough space. Free up space to record."
+            null -> "Not enough free space. Delete some videos to record."
+        }
+        is Notice.StorageUnavailable -> STORAGE_UNAVAILABLE
+        is Notice.StartCancelled -> ""
     }
 }

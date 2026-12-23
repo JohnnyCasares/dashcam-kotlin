@@ -3,13 +3,17 @@ package dev.dashcam.poc.domain
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 data class RecordingLimits(
@@ -17,8 +21,10 @@ data class RecordingLimits(
     val minFreeToContinue: Long = 200_000_000,
     /** Below this, the oldest videos are deleted while recording. */
     val cleanBelow: Long = 400_000_000,
-    /** How much should be free after that, and before a recording starts. */
+    /** How much should be free after deleting, also when too little was free to start. */
     val cleanUntil: Long = 600_000_000,
+    /** While recording, videos are only deleted if together they make room for this much more. */
+    val leastGain: Duration = 3.minutes,
 )
 
 /**
@@ -53,6 +59,7 @@ class RecordingSession(
         var nextStorageCheckMs = STORAGE_CHECK_INTERVAL_MS
         var isCheckingStorage = false
         var deletedVideos = 0
+        var roomJob: Job? = null
 
         /** Set when the camera cannot be used again without reopening it. */
         var cameraProblem: CameraProblem? = null
@@ -111,7 +118,7 @@ class RecordingSession(
         when {
             // Already ending, for a reason of its own.
             phase is Phase.Stopping -> Unit
-            !current.isRecorderStarted -> cancelPreparation(current, notice = null)
+            !current.isRecorderStarted -> cancelPreparation(current)
             current.background != Background.Held -> requestStop(StopReason.Background)
         }
     }
@@ -185,30 +192,37 @@ class RecordingSession(
     }
 
     private fun expectStorage(current: Attempt) =
-        startTimeout(START_TIMEOUT) { cancelPreparation(current, Notice.StorageUnavailable) }
+        startTimeout(START_TIMEOUT) { cancelPreparation(current, Notice::StorageUnavailable) }
 
     /** The attempt can be cancelled at every suspension, so each one is followed by a check. */
     private suspend fun prepare(current: Attempt, withAudio: Boolean, previous: Job?) {
         val draft = try {
             var freeBytes = repository.freeBytes()
-            if (freeBytes < limits.cleanUntil && !current.isFinishing) {
+            if (freeBytes < limits.minFreeToStart && !current.isFinishing) {
                 // Deleting may take long, which is no storage fault.
                 timeout?.cancel()
-                makeRoom(current)
+                makeRoom(current, below = limits.minFreeToStart) { free, deletable ->
+                    free + deletable >= limits.minFreeToStart
+                }
                 if (current.isFinishing) return
                 expectStorage(current)
                 freeBytes = repository.freeBytes()
             }
             if (current.isFinishing) return
             if (freeBytes < limits.minFreeToStart) {
-                cancelPreparation(current, Notice.StorageLowCannotStart(spaceReport(current, isStorageLow = true)))
+                val obstacle = cleanup.spaceObstacle()
+                cancelPreparation(current) { space ->
+                    // What was deleted did help, just not enough.
+                    val isTrue = obstacle != SpaceObstacle.TooLittleToGain || space.deletedVideos == 0
+                    Notice.StorageLowCannotStart(space.copy(obstacle = obstacle.takeIf { isTrue }))
+                }
                 return
             }
             repository.createDraft()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            cancelPreparation(current, Notice.StorageUnavailable)
+            cancelPreparation(current, Notice::StorageUnavailable)
             return
         }
         if (current.isFinishing) {
@@ -222,7 +236,7 @@ class RecordingSession(
             if (current.isRecorderStarted) {
                 requestStop(StopReason.Error)
             } else {
-                cancelPreparation(current, Notice.NotSaved(StopReason.Error))
+                cancelPreparation(current) { Notice.NotSaved(StopReason.Error, it) }
             }
         }
         // A cancelled attempt may still be waiting for its permit, and its release would take ours.
@@ -240,10 +254,13 @@ class RecordingSession(
         recorder.start(draft, withAudio, settings.value.clipLength.duration)
     }
 
-    private fun cancelPreparation(current: Attempt, notice: Notice?) {
+    private fun cancelPreparation(
+        current: Attempt,
+        notice: (SpaceReport) -> Notice? = { space -> Notice.StartCancelled(space).takeIf { space.deletedVideos > 0 } },
+    ) {
         finish(current) {
             current.draft?.let { discard(it) }
-            notice
+            notice(endMakingRoom(current))
         }
     }
 
@@ -260,7 +277,7 @@ class RecordingSession(
     private fun requestStop(reason: StopReason) {
         val current = activeAttempt() ?: return
         if (!current.isRecorderStarted) {
-            cancelPreparation(current, notice = null)
+            cancelPreparation(current)
             return
         }
         enterStopping(current, reason)
@@ -283,7 +300,8 @@ class RecordingSession(
     private fun save(current: Attempt, reason: StopReason) {
         finish(current) {
             // Before the last clip is saved, which nobody has had the chance to keep.
-            val space = spaceReport(current, isStorageLow = reason == StopReason.LowStorage)
+            val isOnlyKeptLeft = reason == StopReason.LowStorage && cleanup.spaceObstacle() == SpaceObstacle.OnlyKeptLeft
+            val space = endMakingRoom(current).copy(obstacle = SpaceObstacle.OnlyKeptLeft.takeIf { isOnlyKeptLeft })
             current.clipJobs.joinAll()
             current.openClips.forEach { commit(current, it) }
             when {
@@ -414,7 +432,7 @@ class RecordingSession(
                 when {
                     current.isFinishing || phase is Phase.Stopping -> Unit
                     current.isRecorderStarted -> requestStop(StopReason.CameraLost)
-                    else -> cancelPreparation(current, notice = null)
+                    else -> cancelPreparation(current)
                 }
             }
             Phase.CameraOff, is Phase.Failed -> Unit
@@ -466,7 +484,9 @@ class RecordingSession(
                 when {
                     !isRecording(current) -> Unit
                     freeBytes < limits.minFreeToContinue -> requestStop(StopReason.LowStorage)
-                    freeBytes < limits.cleanBelow -> makeRoom(current)
+                    freeBytes < limits.cleanBelow -> makeRoom(current, below = limits.cleanBelow) { _, deletable ->
+                        deletable >= settings.value.videoQuality.bytesFor(limits.leastGain)
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -481,14 +501,22 @@ class RecordingSession(
 
     private fun isRecording(current: Attempt) = activeAttempt() === current && phase is Phase.Recording
 
-    private suspend fun makeRoom(current: Attempt) {
-        current.deletedVideos += cleanup.makeRoom(limits.cleanUntil, _state.value.currentTripId) {
-            activeAttempt() === current && phase !is Phase.Stopping
+    /** Ends with the attempt; a failure must not end anything else. */
+    private suspend fun makeRoom(current: Attempt, below: Long, isWorthIt: (Long, Long) -> Boolean) = supervisorScope {
+        val job = async {
+            cleanup.makeRoom(below, limits.cleanUntil, _state.value.currentTripId, isWorthIt) {
+                current.deletedVideos++
+            }
         }
+        current.roomJob = job
+        job.await()
     }
 
-    private suspend fun spaceReport(current: Attempt, isStorageLow: Boolean) =
-        SpaceReport(current.deletedVideos, isOnlyKeptLeft = isStorageLow && cleanup.isOnlyKeptLeft())
+    /** Waits at most for the video that is just being deleted, so that the count is right. */
+    private suspend fun endMakingRoom(current: Attempt): SpaceReport {
+        current.roomJob?.cancelAndJoin()
+        return SpaceReport(current.deletedVideos)
+    }
 
     private fun restartStallTimeout() {
         startTimeout(STALL_TIMEOUT) { requestStop(StopReason.CameraLost) }

@@ -278,8 +278,16 @@ class VideoCleanupTest {
         repository.free = free
     }
 
-    private suspend fun VideoCleanup.makeRoom(wanted: Long, isNeeded: () -> Boolean = { true }) =
-        makeRoom(wanted, runningTripId = null, isNeeded)
+    /** Returns how many videos were deleted. */
+    private suspend fun VideoCleanup.makeRoom(
+        until: Long,
+        below: Long = until,
+        isWorthIt: (Long, Long) -> Boolean = { _, _ -> true },
+    ): Int {
+        var deleted = 0
+        makeRoom(below, until, runningTripId = null, isWorthIt) { deleted++ }
+        return deleted
+    }
 
     @Test
     fun deletesNoMoreThanIsMissing() = runTest {
@@ -312,21 +320,55 @@ class VideoCleanupTest {
         repository.recordings.value = repository.recordings.value?.map { it.copy(isKept = it.id == "a") }
         val cleanup = cleanup()
         cleanup.setInUse(VideoHolder.Player, setOf("b"))
-        assertFalse(cleanup.isOnlyKeptLeft())
+        assertEquals(SpaceObstacle.TooLittleToGain, cleanup.spaceObstacle())
         assertEquals(2, cleanup.makeRoom(1_000_000))
         assertEquals(listOf("c", "d"), repository.deleted)
-        assertFalse(cleanup.isOnlyKeptLeft())
+        assertNull(cleanup.spaceObstacle())
         cleanup.setInUse(VideoHolder.Player, emptySet())
         cleanup.makeRoom(1_000_000)
-        assertTrue(cleanup.isOnlyKeptLeft())
+        assertEquals(SpaceObstacle.OnlyKeptLeft, cleanup.spaceObstacle())
         assertEquals(0, cleanup.makeRoom(1_000_000))
     }
 
     @Test
-    fun makingRoomEndsWithItsReason() = runTest {
+    fun enoughSpaceCostsNothing() = runTest {
+        fourVideos(free = 1_000)
+        assertEquals(0, cleanup().makeRoom(until = 3_000, below = 1_000))
+        assertEquals(2, cleanup().makeRoom(until = 3_000, below = 1_001))
+    }
+
+    @Test
+    fun nothingIsDeletedIfItIsNotWorthIt() = runTest {
+        fourVideos(free = 700)
+        repository.recordings.value = repository.recordings.value?.map { it.copy(isKept = it.id == "a") }
+        val cleanup = cleanup()
+        cleanup.setInUse(VideoHolder.Player, setOf("b"))
+        val asked = mutableListOf<Pair<Long, Long>>()
+        val deleted = cleanup.makeRoom(1_000_000) { free, deletable ->
+            asked += free to deletable
+            false
+        }
+        assertEquals(0, deleted)
+        assertEquals(listOf(700L to 2_000L), asked)
+        assertEquals(SpaceObstacle.TooLittleToGain, cleanup.spaceObstacle())
+    }
+
+    @Test
+    fun cancellingStillCountsTheVideoThatIsBeingDeleted() = runTest {
         fourVideos(free = 0)
-        assertEquals(1, cleanup().makeRoom(1_000_000) { repository.deleted.isEmpty() })
+        val gate = CompletableDeferred<Unit>()
+        repository.deleteGate = gate
+        var deleted = 0
+        val job = backgroundScope.launch { cleanup().makeRoom(1_000_000, 1_000_000, null, { _, _ -> true }) { deleted++ } }
+        runCurrent()
+        job.cancel()
+        runCurrent()
+        assertFalse(job.isCompleted)
+        gate.complete(Unit)
+        runCurrent()
+        assertTrue(job.isCompleted)
         assertEquals(listOf("a"), repository.deleted)
+        assertEquals(1, deleted)
     }
 
     @Test
@@ -342,7 +384,7 @@ class VideoCleanupTest {
         runCurrent()
         assertEquals(listOf("a"), repository.deleted)
         assertEquals(0, cleanup.makeRoom(1_000_000))
-        assertFalse(cleanup.isOnlyKeptLeft())
+        assertNull(cleanup.spaceObstacle())
     }
 
     @Test

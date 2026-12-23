@@ -14,6 +14,7 @@ import dev.dashcam.poc.domain.Notice
 import dev.dashcam.poc.domain.RetentionPeriod
 import dev.dashcam.poc.domain.RetentionUnit
 import dev.dashcam.poc.domain.SpaceNews
+import dev.dashcam.poc.domain.SpaceObstacle
 import dev.dashcam.poc.domain.SpaceReport
 import dev.dashcam.poc.domain.StopReason
 import dev.dashcam.poc.domain.VideoQuality
@@ -226,15 +227,23 @@ class SettingsViewModelTest {
     @Test
     fun spaceTexts() {
         fun saved(reason: StopReason, deleted: Int, onlyKept: Boolean = false) =
-            Strings.notice(Notice.Saved(reason, SpaceReport(deleted, onlyKept)))
+            Strings.notice(Notice.Saved(reason, SpaceReport(deleted, SpaceObstacle.OnlyKeptLeft.takeIf { onlyKept })))
         val full = "Storage is full, and only kept videos are left."
         assertEquals("Video saved", saved(StopReason.User, 0))
         assertEquals("Video saved. The oldest video was deleted to make room.", saved(StopReason.User, 1))
         assertEquals("Video saved. 3 of the oldest videos were deleted to make room.", saved(StopReason.User, 3))
         assertEquals("$full Recording stopped and saved.", saved(StopReason.LowStorage, 0, onlyKept = true))
         assertEquals("Storage is almost full. Recording stopped and saved.", saved(StopReason.LowStorage, 0))
-        val cannotStart = Notice.StorageLowCannotStart(SpaceReport(isOnlyKeptLeft = true))
+        val cannotStart = Notice.StorageLowCannotStart(SpaceReport(obstacle = SpaceObstacle.OnlyKeptLeft))
         assertEquals("$full Delete some to record.", Strings.notice(cannotStart))
+        assertEquals(
+            "Storage is full, and deleting old videos would not free enough space. Free up space to record.",
+            Strings.notice(Notice.StorageLowCannotStart(SpaceReport(obstacle = SpaceObstacle.TooLittleToGain))),
+        )
+        assertEquals(
+            "2 of the oldest videos were deleted to make room.",
+            Strings.notice(Notice.StartCancelled(SpaceReport(deletedVideos = 2))),
+        )
         assertEquals(
             "Not enough free space. Delete some videos to record.",
             Strings.notice(Notice.StorageLowCannotStart()),
