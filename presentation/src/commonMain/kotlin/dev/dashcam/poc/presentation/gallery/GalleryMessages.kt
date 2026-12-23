@@ -6,12 +6,26 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import dev.dashcam.poc.presentation.CenteredMessage
 import dev.dashcam.poc.presentation.ConfirmDialog
 import dev.dashcam.poc.presentation.DashCamColors
 import dev.dashcam.poc.presentation.MessageBar
+import dev.dashcam.poc.presentation.PrimaryButton
 import dev.dashcam.poc.presentation.Strings
 import dev.dashcam.poc.presentation.formatDate
 import dev.dashcam.poc.presentation.formatDuration
+
+/** In place of the videos, on every screen that shows some. */
+@Composable
+internal fun NotLoaded(isStorageUnavailable: Boolean, viewModel: GalleryViewModel) {
+    if (isStorageUnavailable) {
+        CenteredMessage(title = null, text = Strings.STORAGE_UNAVAILABLE) {
+            PrimaryButton(Strings.TRY_AGAIN, viewModel::refresh)
+        }
+    } else {
+        CenteredMessage(title = null, text = Strings.LOADING)
+    }
+}
 
 /** What the gallery and the trip screen report and ask in the same way. */
 @Composable

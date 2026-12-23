@@ -37,6 +37,8 @@ fun TripScreen(
     val trip = state.trips?.find { it.id == tripId }
     val isGone = state.trips != null && trip == null
     LaunchedEffect(isGone) { if (isGone) onBack() }
+    // Restored without the gallery, which would have loaded the videos.
+    LaunchedEffect(viewModel) { if (state.trips == null) viewModel.refresh() }
     platformViews.BackHandler(enabled = true, onBack)
 
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -51,13 +53,17 @@ fun TripScreen(
                 }
             }
             recordingBar()
-            CardGrid {
-                items(trip?.clips.orEmpty(), key = { it.id }) { clip ->
-                    ClipCard(clip, viewModel, onOpen = { onOpenClip(clip) })
-                }
-                if (trip != null && trip.id == state.runningTripId) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Box(Modifier.padding(horizontal = 4.dp)) { RecordingNow() }
+            if (state.trips == null) {
+                NotLoaded(state.storageUnavailable, viewModel)
+            } else {
+                CardGrid {
+                    items(trip?.clips.orEmpty(), key = { it.id }) { clip ->
+                        ClipCard(clip, viewModel, onOpen = { onOpenClip(clip) })
+                    }
+                    if (trip != null && trip.id == state.runningTripId) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Box(Modifier.padding(horizontal = 4.dp)) { RecordingNow() }
+                        }
                     }
                 }
             }

@@ -95,7 +95,7 @@ class GalleryViewModelTest {
         repository.setKept("c", true)
         viewModel.confirmDelete()
         assertEquals(listOf("b", "c", "d"), viewModel.clips()?.map { it.id })
-        assertEquals(1, viewModel.uiState.value.failedDeletions)
+        assertEquals(0, viewModel.uiState.value.failedDeletions)
     }
 
     @Test
@@ -227,6 +227,17 @@ class GalleryViewModelTest {
         viewModel.confirmDelete()
         assertNull(viewModel.uiState.value.deleteRequest)
         assertEquals(emptyList(), repository.deleted)
+    }
+
+    @Test
+    fun aClipThatIsGoneAlreadyIsNoFailure() = galleryTest { viewModel ->
+        viewModel.refresh()
+        viewModel.askToDelete(first)
+        repository.deleteSucceeds = false
+        repository.stored = listOf(second)
+        viewModel.confirmDelete()
+        assertEquals(0, viewModel.uiState.value.failedDeletions)
+        assertEquals(listOf(second), viewModel.clips())
     }
 
     @Test

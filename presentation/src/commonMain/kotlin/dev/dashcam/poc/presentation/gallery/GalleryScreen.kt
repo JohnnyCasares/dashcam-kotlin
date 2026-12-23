@@ -62,11 +62,7 @@ fun GalleryScreen(
             Box(Modifier.padding(horizontal = 12.dp)) { question() }
             val trips = state.trips
             when {
-                state.storageUnavailable ->
-                    CenteredMessage(title = null, text = Strings.STORAGE_UNAVAILABLE) {
-                        PrimaryButton(Strings.TRY_AGAIN, viewModel::refresh)
-                    }
-                trips == null -> CenteredMessage(title = null, text = Strings.LOADING)
+                state.storageUnavailable || trips == null -> NotLoaded(state.storageUnavailable, viewModel)
                 trips.isEmpty() ->
                     CenteredMessage(Strings.EMPTY_TITLE, Strings.EMPTY_TEXT) {
                         PrimaryButton(Strings.RECORD, onBack)

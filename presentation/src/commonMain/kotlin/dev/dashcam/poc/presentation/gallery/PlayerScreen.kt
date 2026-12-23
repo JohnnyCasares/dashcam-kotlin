@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +44,8 @@ fun PlayerScreen(
         viewModel.setPlaylist(playlist.orEmpty())
         onDispose { viewModel.setPlaylist(emptyList()) }
     }
+    // Restored without the gallery, which would have loaded the videos.
+    LaunchedEffect(viewModel) { if (!isLoaded) viewModel.refresh() }
     platformViews.BackHandler(enabled = true, onBack)
 
     Box(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
@@ -52,11 +55,12 @@ fun PlayerScreen(
                 if (current != null) KeepButton(current.isKept, onChange = { viewModel.setKept(current, it) })
             }
             when {
-                failed || playlist?.isEmpty() == true ->
+                // Also with a restored playlist: without storage it could only fail.
+                !isLoaded || playlist == null -> NotLoaded(state.storageUnavailable, viewModel)
+                failed || playlist.isEmpty() ->
                     CenteredMessage(title = Strings.PLAYBACK_FAILED, text = null) {
                         PrimaryButton(Strings.BACK, onBack)
                     }
-                playlist == null -> CenteredMessage(title = null, text = Strings.LOADING)
                 else -> platformViews.VideoPlayer(
                     clipIds = playlist,
                     onClipChanged = { currentId = it },

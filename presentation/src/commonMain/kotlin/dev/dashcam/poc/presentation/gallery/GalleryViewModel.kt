@@ -86,17 +86,19 @@ class GalleryViewModel(
     }
 
     fun refresh() {
-        viewModelScope.launch {
-            val failed = try {
-                repository.refresh()
-                false
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                true
-            }
-            screenState.update { it.copy(storageUnavailable = failed) }
+        viewModelScope.launch { loadRecordings() }
+    }
+
+    private suspend fun loadRecordings() {
+        val failed = try {
+            repository.refresh()
+            false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            true
         }
+        screenState.update { it.copy(storageUnavailable = failed) }
     }
 
     suspend fun thumbnail(recordingId: String): ByteArray? = repository.thumbnail(recordingId)
@@ -154,9 +156,17 @@ class GalleryViewModel(
         val request = screenState.value.deleteRequest ?: return
         cancelDelete()
         viewModelScope.launch {
-            val failed = when (request) {
-                is DeleteRequest.Clip -> if (repository.delete(request.clip.id)) 0 else 1
-                is DeleteRequest.WholeTrip -> request.clips.count { !repository.deleteUnlessKept(it.id) }
+            val remaining = when (request) {
+                is DeleteRequest.Clip -> listOf(request.clip).filterNot { repository.delete(it.id) }
+                is DeleteRequest.WholeTrip -> request.clips.filterNot { repository.deleteUnlessKept(it.id) }
+            }
+            if (remaining.isEmpty()) return@launch
+            // Somebody else may have deleted or kept a clip first, which is no failure.
+            loadRecordings()
+            val current = repository.recordings.value.orEmpty().associateBy { it.id }
+            val failed = remaining.count {
+                val clip = current[it.id]
+                clip != null && (request is DeleteRequest.Clip || !clip.isKept)
             }
             screenState.update { it.copy(failedDeletions = failed) }
         }
