@@ -75,7 +75,7 @@ There are no pass-through use cases. Recording has real rules, so it gets one: `
 
 ### Files
 
-Base package and applicationId: `dev.dashcam.poc`. (Another dashcam app is installed on the phone. **Never touch it**.)
+Base package and applicationId: `dev.dashcam.poc`; debug builds add `.debug` (PLAN-V5 section 0). (Another dashcam app is installed on the phone. **Never touch it**.)
 
 ```
 settings.gradle.kts  build.gradle.kts  gradle.properties  gradle/libs.versions.toml  .gitignore
@@ -399,12 +399,12 @@ Repository (temporary directory, fake inspector): name round trip and foreign na
 
 ## 9. On-device tests
 
-Device `<serial>`: POCO X3 NFC, LineageOS 22.2, Android 15. **It is the user's personal phone.** Touch only `dev.dashcam.poc`; no global wipes, no changes to other apps; restore every setting. If the phone is locked, ask the user to unlock it. Delete pulled footage when finished: it shows the user's surroundings.
+Device `<serial>`: POCO X3 NFC, LineageOS 22.2, Android 15. **It is the user's personal phone.** Touch only the test app `dev.dashcam.poc.debug`, never `dev.dashcam.poc`, which the user records with (PLAN-V5 section 0); no global wipes, no changes to other apps; restore every setting. If the phone is locked, ask the user to unlock it. Delete pulled footage when finished: it shows the user's surroundings.
 
 ```bash
-A="adb -s <serial>"; P=dev.dashcam.poc; T=$(mktemp -d)
+A="adb -s <serial>"; P=dev.dashcam.poc.debug; T=$(mktemp -d)
 D=/sdcard/Android/data/$P/files/Movies/recordings
-launch(){ $A shell am force-stop $P; $A shell am start -W -n $P/.MainActivity "$@"; sleep 3; }
+launch(){ $A shell am force-stop $P; $A shell am start -W -n $P/dev.dashcam.poc.MainActivity "$@"; sleep 3; }
 shot(){ $A exec-out screencap -p > $T/$1.png; }
 # tap the centre of the node whose text/description contains $1 (idle screens only)
 tap(){ $A shell uiautomator dump /sdcard/dc.xml >/dev/null; $A exec-out cat /sdcard/dc.xml > $T/ui.xml; $A shell rm /sdcard/dc.xml

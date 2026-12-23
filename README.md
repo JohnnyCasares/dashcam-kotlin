@@ -50,11 +50,14 @@ adb install -r androidApp/build/outputs/apk/debug/androidApp-debug.apk
 ./gradlew :domain:compileKotlinIosArm64 :presentation:compileKotlinIosArm64
 ```
 
+The debug build is a separate app, **DashCam Dev** (`dev.dashcam.poc.debug`). It installs beside the release and keeps
+its own videos. Both share the camera: opening one can end a recording in the other.
+
 Tests on a real phone are described in section 9 of the first two plans and section A7 of the third.
 Section B8 there sets up an emulator with two cameras.
 
-Videos are in `Android/data/dev.dashcam.poc/files/Movies/recordings` on the phone, reachable over
-USB or `adb pull`.
+The release keeps its videos in `Android/data/dev.dashcam.poc/files/Movies/recordings`
+on the phone, reachable over USB or `adb pull`.
 
 ## Known limits
 

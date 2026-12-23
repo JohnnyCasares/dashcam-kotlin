@@ -23,6 +23,14 @@ android {
         versionName = "4.1"
     }
 
+    buildTypes {
+        debug {
+            // Installs beside the release, so testing never touches the videos of the app in daily use.
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-dev"
+        }
+    }
+
     if (signing != null) {
         val releaseKey = signingConfigs.create("release") {
             storeFile = file(signing.getProperty("storeFile"))
@@ -30,7 +38,7 @@ android {
             keyAlias = signing.getProperty("keyAlias")
             keyPassword = signing.getProperty("keyPassword")
         }
-        // The same key for both, so a debug build and a release can replace each other without losing videos.
+        // The same key for every computer and build, so that updates always install over older versions.
         buildTypes.configureEach { signingConfig = releaseKey }
     }
 
