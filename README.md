@@ -19,6 +19,12 @@ The design and the reasons behind it are in [docs/PLAN.md](docs/PLAN.md) and, fo
 recording and settings, [docs/PLAN-V2.md](docs/PLAN-V2.md), which wins where they differ. Zoom and
 recording with both cameras are in [docs/PLAN-V3.md](docs/PLAN-V3.md).
 
+## Download
+
+Get the APK from the [latest release](https://github.com/JohnnyCasares/dashcam-kotlin/releases/latest) and open it on
+a phone with Android 9 or newer. Android asks once to allow installing apps from your browser. Newer releases install
+over older ones and keep your videos.
+
 ## Modules
 
 | Module | Contents | May depend on |

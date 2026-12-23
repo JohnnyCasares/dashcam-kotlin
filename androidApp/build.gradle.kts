@@ -1,7 +1,15 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
 }
+
+fun propertiesFrom(file: File) = Properties().apply { if (file.isFile) file.inputStream().use(::load) }
+
+// The release key stays outside the project; local.properties says where. Without it, builds use the debug key.
+val signing = propertiesFrom(rootProject.file("local.properties")).getProperty("dashcam.signing")
+    ?.let { propertiesFrom(File(it)) }
 
 android {
     namespace = "dev.dashcam.poc"
@@ -11,8 +19,19 @@ android {
         applicationId = "dev.dashcam.poc"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 5
+        versionName = "4.1"
+    }
+
+    if (signing != null) {
+        val releaseKey = signingConfigs.create("release") {
+            storeFile = file(signing.getProperty("storeFile"))
+            storePassword = signing.getProperty("storePassword")
+            keyAlias = signing.getProperty("keyAlias")
+            keyPassword = signing.getProperty("keyPassword")
+        }
+        // The same key for both, so a debug build and a release can replace each other without losing videos.
+        buildTypes.configureEach { signingConfig = releaseKey }
     }
 
     compileOptions {
