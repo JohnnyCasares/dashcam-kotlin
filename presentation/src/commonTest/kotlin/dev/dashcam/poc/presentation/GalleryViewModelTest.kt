@@ -60,7 +60,7 @@ class GalleryViewModelTest {
         viewModel.refresh()
         val late = recording("late", createdAtEpochMs = 3, durationMs = 10, sizeBytes = 100)
         repository.stored = listOf(late, second, first)
-        session.value = SessionState(notice = Notice.SavedLater("late", StopReason.User))
+        session.value = SessionState(notice = Notice.SavedLater(setOf("late"), StopReason.User))
         assertEquals(listOf(late, second, first), viewModel.uiState.value.recordings)
     }
 
@@ -68,7 +68,7 @@ class GalleryViewModelTest {
     fun missingVideoIsShownUntilItIsSaved() = galleryTest { viewModel ->
         viewModel.refresh()
         assertFalse(viewModel.uiState.value.lastVideoMissing)
-        session.value = SessionState(notice = Notice.SavedLater("late", StopReason.User))
+        session.value = SessionState(notice = Notice.SavedLater(setOf("late"), StopReason.User))
         assertTrue(viewModel.uiState.value.lastVideoMissing)
         session.value = SessionState(notice = Notice.Saved(StopReason.User))
         assertFalse(viewModel.uiState.value.lastVideoMissing)

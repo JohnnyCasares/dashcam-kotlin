@@ -49,7 +49,7 @@ class RecordingAlertsTest {
         val unexpected = StopReason.entries - StopReason.User
         val alerting = unexpected.map { Notice.Saved(it) } +
             unexpected.map { Notice.NotSaved(it) } +
-            Notice.SavedLater("video", StopReason.Error)
+            Notice.SavedLater(setOf("video"), StopReason.Error)
         val silent = listOf(
             Notice.Saved(StopReason.User),
             Notice.NotSaved(StopReason.User),
@@ -63,7 +63,7 @@ class RecordingAlertsTest {
     @Test
     fun alertAboutALateVideoIsReplacedOrRemovedOnceItIsSaved() = runTest {
         alerts(visible = false)
-        val savedLater = Notice.SavedLater("video", StopReason.LowStorage)
+        val savedLater = Notice.SavedLater(setOf("video"), StopReason.LowStorage)
         val saved = Notice.Saved(StopReason.LowStorage)
         end(savedLater)
         session.value = SessionState(notice = saved)
@@ -71,7 +71,7 @@ class RecordingAlertsTest {
         assertEquals(listOf(savedLater, saved).map(Strings::notice), display.shown)
         assertEquals(0, display.cancelCount)
 
-        end(Notice.SavedLater("video", StopReason.User))
+        end(Notice.SavedLater(setOf("video"), StopReason.User))
         session.value = SessionState(notice = Notice.Saved(StopReason.User))
         runCurrent()
         assertEquals(1, display.cancelCount)

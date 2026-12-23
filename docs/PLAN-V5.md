@@ -119,7 +119,7 @@ data class ClipFinished(draftId: String, clip: RecordingDraft)
 
 - `Attempt` keeps `openClips`, starting with the first draft. `ClipStarted` adds one. `ClipFinished` removes it and commits it in the background while recording continues, followed by a clean-up run (section 5).
 - An intermediate commit that fails stays pending. The existing late-commit handling retries it at the next clip and the next refresh. It is no reason to stop.
-- At the end, `save` commits all remaining `openClips` in order. **Saved** if any clip of the trip was saved, **NotSaved** if none was. **SavedLater** now holds the set of waiting ids and is resolved when none waits any more.
+- At the end, `save` commits all remaining `openClips` in order. **Saved** if any clip of the trip was saved, **NotSaved** if none was. **SavedLater** now holds the set of waiting ids, and whether other clips were saved, and is resolved when none waits any more.
 - `discard` applies only while nothing was recorded.
 - Events for clips not in `openClips` are ignored: after a forced ending they may arrive late.
 - The recorder sends clip events from CameraX's thread into the existing channel, which allows that. `Finished` always comes after them.
@@ -217,7 +217,7 @@ fun tripsOf(clips): List<Trip>
 | Module | Files |
 |---|---|
 | `:domain` | new `VideoCleanup.kt`, `Retention.kt`, `Trip.kt`; `Recording`, `RecordingRepository`, `VideoRecorder`, `SessionState`, `Settings`, `RecordingSession`, `RecordingLimits` (two thresholds more) |
-| `:data` | new `SplittingMuxer.kt`, `DurationCache.kt`; `RecordingFiles`, `FileRecordingRepository`, `CameraXVideoRecorder`, `PreferencesSettingsRepository` |
+| `:data` | new `SplittingMuxer.kt` (CameraX side), `ClipSplitter.kt` (rules 2-11), `TripClips.kt` (names and events), `ClipName.kt`, `DurationCache.kt`; `RecordingFiles`, `FileRecordingRepository`, `CameraXVideoRecorder`, `PreferencesSettingsRepository` |
 | `:presentation` | new `gallery/TripScreen.kt`, `settings/VideosSection.kt`; `GalleryScreen`, `GalleryViewModel`, `PlayerScreen`, `RecordScreen`, `RecordViewModel`, `SettingsScreen`, `SettingsViewModel`, `DashCamApp`, `PlatformViews`, `Strings`, `Format`, `AppDependencies` |
 | `:androidApp` | build file, debug strings, `AppContainer`, `AndroidPlatformViews`, `MainActivity` |
 

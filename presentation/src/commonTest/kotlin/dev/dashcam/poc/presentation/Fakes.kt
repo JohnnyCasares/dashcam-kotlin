@@ -6,6 +6,7 @@ import dev.dashcam.poc.domain.BackgroundCapture
 import dev.dashcam.poc.domain.CameraCapabilities
 import dev.dashcam.poc.domain.CameraConfig
 import dev.dashcam.poc.domain.CameraMode
+import dev.dashcam.poc.domain.ClipLength
 import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.FinishCause
 import dev.dashcam.poc.domain.LateCommit
@@ -25,6 +26,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlin.time.Duration
 
 /** A camera that works at once. */
 class FakeVideoRecorder : VideoRecorder {
@@ -54,7 +56,7 @@ class FakeVideoRecorder : VideoRecorder {
         isOpen = false
     }
 
-    override fun start(draft: RecordingDraft, withAudio: Boolean) {
+    override fun start(draft: RecordingDraft, withAudio: Boolean, clipLength: Duration?) {
         draftId = draft.id
         recordingWithAudio = withAudio
         channel.trySend(RecorderEvent.Started(draft.id, withAudio))
@@ -144,6 +146,10 @@ class FakeSettingsRepository : SettingsRepository {
 
     override suspend fun setDualLayout(layout: DualLayout) {
         settings.value = settings.value.copy(dualLayout = layout)
+    }
+
+    override suspend fun setClipLength(length: ClipLength) {
+        settings.value = settings.value.copy(clipLength = length)
     }
 
     override suspend fun setZoom(zoom: Zoom) {

@@ -3,6 +3,7 @@ package dev.dashcam.poc.data
 import android.content.SharedPreferences
 import dev.dashcam.poc.domain.AppSettings
 import dev.dashcam.poc.domain.CameraMode
+import dev.dashcam.poc.domain.ClipLength
 import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.VideoQuality
 import dev.dashcam.poc.domain.Zoom
@@ -73,6 +74,18 @@ class PreferencesSettingsRepositoryTest {
             val restarted = PreferencesSettingsRepository(preferences).settings.value
             assertEquals(AppSettings(cameraMode = mode, dualLayout = layout), restarted)
         }
+    }
+
+    @Test
+    fun clipLengthSurvivesARestart() = runTest {
+        assertEquals(ClipLength.ThreeMinutes, PreferencesSettingsRepository(preferences).settings.value.clipLength)
+        ClipLength.entries.forEach { length ->
+            PreferencesSettingsRepository(preferences).setClipLength(length)
+            assertEquals(AppSettings(clipLength = length), PreferencesSettingsRepository(preferences).settings.value)
+        }
+        assertEquals(listOf("1m", "3m", "5m", "10m", "off"), ClipLength.entries.map { it.key })
+        preferences.edit().putString("clip_length", "2m").apply()
+        assertEquals(AppSettings(), PreferencesSettingsRepository(preferences).settings.value)
     }
 
     @Test

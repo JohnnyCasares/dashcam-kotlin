@@ -5,6 +5,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlin.time.Duration
 
 class FakeVideoRecorder(private val calls: MutableList<String> = mutableListOf()) : VideoRecorder {
     private val channel = Channel<RecorderEvent>(Channel.UNLIMITED)
@@ -16,6 +17,7 @@ class FakeVideoRecorder(private val calls: MutableList<String> = mutableListOf()
     var closeCount = 0
     var stopCount = 0
     val started = mutableListOf<Pair<String, Boolean>>()
+    val clipLengths = mutableListOf<Duration?>()
 
     fun emit(event: RecorderEvent) {
         channel.trySend(event).getOrThrow()
@@ -34,7 +36,8 @@ class FakeVideoRecorder(private val calls: MutableList<String> = mutableListOf()
         calls += "closeCamera"
     }
 
-    override fun start(draft: RecordingDraft, withAudio: Boolean) {
+    override fun start(draft: RecordingDraft, withAudio: Boolean, clipLength: Duration?) {
+        clipLengths += clipLength
         started += draft.id to withAudio
         calls += "recorder.start"
     }
@@ -53,6 +56,12 @@ class FakeRecordingRepository(private val calls: MutableList<String> = mutableLi
     var draftError: Exception? = null
     var commitError: Exception? = null
     var commitKeepsFile = true
+
+    /** Clips that fail or are empty while others are not. */
+    val failingClips = mutableSetOf<String>()
+    val emptyClips = mutableSetOf<String>()
+    var recoveryCount = 0
+    var onRecover: () -> Unit = {}
 
     /** When set, the call suspends until the test completes it. */
     var freeGate: CompletableDeferred<Unit>? = null
@@ -82,8 +91,9 @@ class FakeRecordingRepository(private val calls: MutableList<String> = mutableLi
         committed += draft.id
         commitGate?.await()
         commitError?.let { throw it }
+        check(draft.id !in failingClips) { "rename failed" }
         calls += "commit"
-        return if (commitKeepsFile) recording(draft.id) else null
+        return if (commitKeepsFile && draft.id !in emptyClips) recording(draft.id) else null
     }
 
     override suspend fun discard(draft: RecordingDraft) {
@@ -92,7 +102,11 @@ class FakeRecordingRepository(private val calls: MutableList<String> = mutableLi
     }
 
     override suspend fun refresh() = Unit
-    override suspend fun recoverInterrupted() = 0
+    override suspend fun recoverInterrupted(): Int {
+        recoveryCount++
+        onRecover()
+        return 0
+    }
     override suspend fun delete(id: String) = true
     override suspend fun deleteUnlessKept(id: String) = true
     override suspend fun setKept(id: String, kept: Boolean) = true

@@ -2,6 +2,7 @@ package dev.dashcam.poc.presentation
 
 import dev.dashcam.poc.domain.CameraMode
 import dev.dashcam.poc.domain.CameraProblem
+import dev.dashcam.poc.domain.ClipLength
 import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.Notice
 import dev.dashcam.poc.domain.StopReason
@@ -57,6 +58,8 @@ object Strings {
     const val DUAL_COST = "Experimental. Uses more battery and makes the phone warmer."
     const val DUAL_LAYOUT = "Layout"
     const val USE_REAR_ONLY = "Use rear camera only"
+    const val CLIP_LENGTH = "Clip length"
+    const val CLIP_LENGTH_TEXT = "Long recordings are saved as several files, without gaps."
     const val NOTIFICATION_SECTION = "Recording notification"
     const val NOTIFICATION_TEXT = "Turn on to see and stop a recording from other apps"
     const val TURN_ON = "Turn on"
@@ -92,6 +95,9 @@ object Strings {
         VideoQuality.Standard -> "720p"
         VideoQuality.SpaceSaver -> "480p"
     }
+
+    fun clipLengthName(length: ClipLength) =
+        length.duration?.let { "${it.inWholeMinutes} min" } ?: "Do not split"
 
     fun cameraModeName(mode: CameraMode) = when (mode) {
         CameraMode.RearOnly -> "Rear only"

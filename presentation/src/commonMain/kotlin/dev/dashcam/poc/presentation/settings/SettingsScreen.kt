@@ -79,6 +79,7 @@ fun SettingsScreen(
                 QualityCard(option, onSelect = { viewModel.selectQuality(option.quality) })
             }
             camerasSection(state, viewModel)
+            videosSection(state, viewModel)
             if (state.notificationsOff) {
                 item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle(Strings.NOTIFICATION_SECTION) }
                 item(span = { GridItemSpan(maxLineSpan) }) {
@@ -90,7 +91,7 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SectionTitle(text: String, note: String? = null) {
+internal fun SectionTitle(text: String, note: String? = null) {
     Column(Modifier.padding(horizontal = 4.dp)) {
         Text(text, color = DashCamColors.Text, style = MaterialTheme.typography.titleMedium)
         if (note != null) {
@@ -236,6 +237,6 @@ private fun NotificationCard(onTurnOn: () -> Unit) {
 }
 
 @Composable
-private fun Detail(text: String) {
+internal fun Detail(text: String) {
     Text(text, color = DashCamColors.SecondaryText, style = MaterialTheme.typography.bodyMedium)
 }

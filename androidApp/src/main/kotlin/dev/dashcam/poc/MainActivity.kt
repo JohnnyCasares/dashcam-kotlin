@@ -7,8 +7,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import dev.dashcam.poc.data.SplitOverrides
 import dev.dashcam.poc.domain.RecordingLimits
 import dev.dashcam.poc.presentation.DashCamApp
+import kotlin.time.Duration.Companion.seconds
 
 class MainActivity : ComponentActivity() {
     private lateinit var container: AppContainer
@@ -21,7 +23,7 @@ class MainActivity : ComponentActivity() {
         if (BuildConfig.DEBUG && intent.getBooleanExtra(EXTRA_SYSTEM_ROTATION, false)) {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
-        container = (application as DashCamApplication).container(recordingLimits())
+        container = (application as DashCamApplication).container(recordingLimits(), splitOverrides())
         container.permissions.attach(this)
         setContent { DashCamApp(container.dependencies, container.platformViews) }
     }
@@ -51,9 +53,19 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    private fun splitOverrides(): SplitOverrides {
+        if (!BuildConfig.DEBUG) return SplitOverrides()
+        return SplitOverrides(
+            clipLength = intent.getIntExtra(EXTRA_CLIP_SECONDS, 0).takeIf { it > 0 }?.seconds,
+            failingSwitch = intent.getIntExtra(EXTRA_FAIL_SWITCH, 0).takeIf { it > 0 },
+        )
+    }
+
     private companion object {
         const val EXTRA_MIN_FREE_START = "min_free_start"
         const val EXTRA_MIN_FREE_CONTINUE = "min_free_continue"
+        const val EXTRA_CLIP_SECONDS = "clip_seconds"
+        const val EXTRA_FAIL_SWITCH = "fail_switch"
 
         /** Lets adb rotate the screen; fullSensor follows only the physical sensor. */
         const val EXTRA_SYSTEM_ROTATION = "system_rotation"

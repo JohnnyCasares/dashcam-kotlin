@@ -7,6 +7,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -30,9 +31,18 @@ class RecordingSession(
     private val scope: CoroutineScope,
     private val limits: RecordingLimits = RecordingLimits(),
 ) {
-    /** One press of the record button, until its file is saved or discarded. */
+    /** One press of the record button, until its files are saved or discarded. */
     private class Attempt {
+        /** The first clip; the recorder names the whole recording after it. */
         var draft: RecordingDraft? = null
+
+        /** Clips the recorder may still be writing, oldest first. */
+        val openClips = mutableListOf<RecordingDraft>()
+
+        /** Finished clips that are being saved while the recording goes on. */
+        val clipJobs = mutableListOf<Job>()
+        val waitingClips = mutableSetOf<String>()
+        var isAnySaved = false
         var isRecorderStarted = false
         var background = Background.NotRequested
         var nextStorageCheckMs = STORAGE_CHECK_INTERVAL_MS
@@ -41,7 +51,7 @@ class RecordingSession(
         var cameraProblem: CameraProblem? = null
             private set
 
-        /** The file is being saved or discarded; nothing can change the outcome any more. */
+        /** The files are being saved or discarded; nothing can change the outcome any more. */
         var isFinishing = false
 
         /** One failure can be reported several times; the first specific cause is the useful one. */
@@ -188,6 +198,7 @@ class RecordingSession(
             return
         }
         current.draft = draft
+        current.openClips += draft
         // A slow background start must not be mistaken for a storage fault.
         startTimeout(START_TIMEOUT) {
             if (current.isRecorderStarted) {
@@ -207,7 +218,7 @@ class RecordingSession(
         }
         current.background = if (isHeld) Background.Held else Background.Unavailable
         current.isRecorderStarted = true
-        recorder.start(draft, withAudio)
+        recorder.start(draft, withAudio, settings.value.clipLength.duration)
     }
 
     private fun cancelPreparation(current: Attempt, notice: Notice?) {
@@ -249,30 +260,65 @@ class RecordingSession(
         }
     }
 
-    /** Always commits, whatever happened: the repository judges the file, not the event. */
+    /** Always commits, whatever happened: the repository judges the files, not the event. */
     private fun save(current: Attempt, reason: StopReason) {
-        val draft = current.draft ?: return
         finish(current) {
-            try {
-                if (repository.commit(draft) != null) Notice.Saved(reason) else Notice.NotSaved(reason)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                Notice.SavedLater(draft.id, reason)
+            current.clipJobs.joinAll()
+            current.openClips.forEach { commit(current, it) }
+            when {
+                current.waitingClips.isNotEmpty() ->
+                    Notice.SavedLater(current.waitingClips.toSet(), reason, current.isAnySaved)
+                current.isAnySaved -> Notice.Saved(reason)
+                else -> Notice.NotSaved(reason)
             }
         }
     }
 
+    private suspend fun commit(current: Attempt, clip: RecordingDraft) {
+        try {
+            if (repository.commit(clip) != null) current.isAnySaved = true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            current.waitingClips += clip.id
+        }
+    }
+
+    private fun onClipStarted(clip: RecordingDraft) {
+        val current = activeAttempt() ?: return
+        current.openClips += clip
+    }
+
+    /** A clip that cannot be saved yet is no reason to stop: it is tried again with the next one. */
+    private fun onClipFinished(clip: RecordingDraft) {
+        val current = activeAttempt() ?: return
+        if (!current.openClips.remove(clip)) return
+        current.clipJobs += scope.launch {
+            if (current.waitingClips.isNotEmpty()) retryWaitingClips()
+            commit(current, clip)
+        }
+    }
+
+    private suspend fun retryWaitingClips() {
+        try {
+            repository.recoverInterrupted()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Still waiting; the gallery tries again as well.
+        }
+    }
+
     /**
-     * Ends an attempt: first the file, then the notice, then the camera, and the background
+     * Ends an attempt: first the files, then the notice, then the camera, and the background
      * permit last, because the process may not live long without it.
      */
-    private fun finish(current: Attempt, settleFile: suspend () -> Notice?) {
+    private fun finish(current: Attempt, settleFiles: suspend () -> Notice?) {
         if (current.isFinishing) return
         current.isFinishing = true
         timeout?.cancel()
         scope.launch {
-            val notice = settleFile()
+            val notice = settleFiles()
             attempt = null
             _state.value = _state.value.copy(notice = notice)
             resolveSavedLater()
@@ -286,12 +332,11 @@ class RecordingSession(
 
     private fun resolveSavedLater() {
         val notice = _state.value.notice as? Notice.SavedLater ?: return
-        val outcome = when (repository.lateCommits.value[notice.recordingId]) {
-            LateCommit.Saved -> Notice.Saved(notice.reason)
-            LateCommit.Dropped -> Notice.NotSaved(notice.reason)
-            LateCommit.Waiting, null -> return
-        }
-        _state.value = _state.value.copy(notice = outcome)
+        val results = notice.recordingIds.map { repository.lateCommits.value[it] ?: LateCommit.Waiting }
+        if (LateCommit.Waiting in results) return
+        val isAnySaved = notice.isPartlySaved || LateCommit.Saved in results
+        _state.value =
+            _state.value.copy(notice = if (isAnySaved) Notice.Saved(notice.reason) else Notice.NotSaved(notice.reason))
     }
 
     private fun settle(cameraProblem: CameraProblem?) {
@@ -314,6 +359,8 @@ class RecordingSession(
             is RecorderEvent.CameraFailed -> onCameraFailed(event.problem)
             is RecorderEvent.Started -> if (isCurrent(event.draftId)) onStarted(event.hasAudio)
             is RecorderEvent.Progress -> if (isCurrent(event.draftId)) onProgress(event.durationMs, event.hasAudio)
+            is RecorderEvent.ClipStarted -> if (isCurrent(event.draftId)) onClipStarted(event.clip)
+            is RecorderEvent.ClipFinished -> if (isCurrent(event.draftId)) onClipFinished(event.clip)
             is RecorderEvent.Finished -> if (isCurrent(event.draftId)) onFinished(event.cause)
         }
     }

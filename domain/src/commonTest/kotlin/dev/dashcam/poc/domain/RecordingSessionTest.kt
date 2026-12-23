@@ -2,6 +2,8 @@ package dev.dashcam.poc.domain
 
 import dev.dashcam.poc.domain.RecorderEvent.CameraFailed
 import dev.dashcam.poc.domain.RecorderEvent.CameraReady
+import dev.dashcam.poc.domain.RecorderEvent.ClipFinished
+import dev.dashcam.poc.domain.RecorderEvent.ClipStarted
 import dev.dashcam.poc.domain.RecorderEvent.Finished
 import dev.dashcam.poc.domain.RecorderEvent.Progress
 import dev.dashcam.poc.domain.RecorderEvent.Started
@@ -16,6 +18,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.time.Duration.Companion.minutes
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class RecordingSessionTest {
@@ -1198,7 +1201,7 @@ class RecordingSessionTest {
         repository.commitError = IllegalStateException("rename failed")
         toStopping()
         emit(Finished(DRAFT, FinishCause.Requested))
-        assertEquals(Notice.SavedLater(DRAFT, StopReason.User), notice)
+        assertEquals(Notice.SavedLater(setOf(DRAFT), StopReason.User), notice)
         assertEquals(Phase.Ready, phase)
         assertEquals(emptyList(), repository.discarded)
         assertEquals(1, background.releaseCount)
@@ -1211,7 +1214,7 @@ class RecordingSessionTest {
         emit(Finished(DRAFT, FinishCause.Requested))
         repository.lateCommits.value = mapOf(DRAFT to LateCommit.Waiting, "another" to LateCommit.Saved)
         settle()
-        assertEquals(Notice.SavedLater(DRAFT, StopReason.User), notice)
+        assertEquals(Notice.SavedLater(setOf(DRAFT), StopReason.User), notice)
 
         repository.lateCommits.value = mapOf(DRAFT to LateCommit.Saved)
         settle()
@@ -1246,6 +1249,189 @@ class RecordingSessionTest {
         repository.lateCommits.value = mapOf(DRAFT to LateCommit.Saved)
         settle()
         assertNull(notice)
+    }
+
+    // Several clips
+
+    private val second = RecordingDraft("clip2")
+    private val third = RecordingDraft("clip3")
+
+    private fun Harness.switchTo(next: RecordingDraft, from: RecordingDraft) {
+        emit(ClipStarted(DRAFT, next))
+        emit(ClipFinished(DRAFT, from))
+    }
+
+    @Test
+    fun clipLengthOfTheSettingIsUsedFromTheNextRecording() = sessionTest {
+        toRecording()
+        settings.value = settings.value.copy(clipLength = ClipLength.DoNotSplit)
+        stop()
+        emit(Finished(DRAFT, FinishCause.Requested))
+        start()
+        assertEquals(listOf(3.minutes, null), recorder.clipLengths)
+    }
+
+    @Test
+    fun finishedClipIsSavedWhileRecordingGoesOn() = sessionTest {
+        toRecording()
+        progress(20_000)
+        emit(ClipStarted(DRAFT, second))
+        assertEquals(emptyList(), repository.committed)
+        emit(ClipFinished(DRAFT, RecordingDraft(DRAFT)))
+        assertEquals(listOf(DRAFT), repository.committed)
+        assertEquals(recording(20_000), phase)
+        assertEquals(0, recorder.stopCount)
+        assertEquals(0, background.releaseCount)
+
+        progress(20_200)
+        assertEquals(recording(20_200), phase)
+        switchTo(third, from = second)
+        stop()
+        emit(Finished(DRAFT, FinishCause.Requested))
+        assertEquals(listOf(DRAFT, second.id, third.id), repository.committed)
+        assertEquals(Notice.Saved(StopReason.User), notice)
+        assertEquals(Phase.Ready, phase)
+        assertEquals(emptyList(), repository.discarded)
+    }
+
+    @Test
+    fun switchingClipsDoesNotFeedTheStallTimeout() = sessionTest {
+        toRecording()
+        progress(1_000)
+        pass(4_000)
+        switchTo(second, from = RecordingDraft(DRAFT))
+        pass(1_000)
+        assertEquals(Phase.Stopping(StopReason.CameraLost, 1_000), phase)
+    }
+
+    @Test
+    fun stopBetweenTheTwoClipEventsSavesBoth() = sessionTest {
+        toRecording()
+        emit(ClipStarted(DRAFT, second))
+        stop()
+        emit(ClipFinished(DRAFT, RecordingDraft(DRAFT)))
+        emit(Finished(DRAFT, FinishCause.Requested))
+        assertEquals(listOf(DRAFT, second.id), repository.committed)
+        assertEquals(Notice.Saved(StopReason.User), notice)
+    }
+
+    @Test
+    fun clipStartedWhileStoppingIsSaved() = sessionTest {
+        toStopping()
+        switchTo(second, from = RecordingDraft(DRAFT))
+        emit(Finished(DRAFT, FinishCause.Requested))
+        assertEquals(listOf(DRAFT, second.id), repository.committed)
+    }
+
+    @Test
+    fun forcedEndingSavesBothOpenClipsInOrderAndIgnoresLateEvents() = sessionTest {
+        toRecording()
+        emit(ClipStarted(DRAFT, second))
+        stop()
+        pass(10_000)
+        assertEquals(listOf(DRAFT, second.id), repository.committed)
+        assertEquals(Notice.Saved(StopReason.User), notice)
+
+        emit(ClipFinished(DRAFT, RecordingDraft(DRAFT)))
+        emit(ClipStarted(DRAFT, third))
+        emit(Finished(DRAFT, FinishCause.Requested))
+        assertEquals(listOf(DRAFT, second.id), repository.committed)
+    }
+
+    @Test
+    fun eventsForUnknownClipsAreIgnored() = sessionTest {
+        toRecording()
+        emit(ClipFinished(DRAFT, third))
+        emit(ClipStarted("old", second))
+        emit(ClipFinished("old", RecordingDraft(DRAFT)))
+        assertEquals(emptyList(), repository.committed)
+        switchTo(second, from = RecordingDraft(DRAFT))
+        emit(ClipFinished(DRAFT, RecordingDraft(DRAFT)))
+        assertEquals(listOf(DRAFT), repository.committed)
+    }
+
+    @Test
+    fun endWaitsForAClipThatIsStillBeingSaved() = sessionTest {
+        toRecording()
+        val gate = CompletableDeferred<Unit>()
+        repository.commitGate = gate
+        switchTo(second, from = RecordingDraft(DRAFT))
+        stop()
+        emit(Finished(DRAFT, FinishCause.Requested))
+        assertEquals(listOf(DRAFT), repository.committed)
+        assertEquals(0, background.releaseCount)
+        gate.complete(Unit)
+        settle()
+        assertEquals(listOf(DRAFT, second.id), repository.committed)
+        assertEquals(Notice.Saved(StopReason.User), notice)
+        assertEquals(1, background.releaseCount)
+    }
+
+    @Test
+    fun emptyLastClipDoesNotHideTheSavedOnes() = sessionTest {
+        repository.emptyClips += second.id
+        toRecording()
+        switchTo(second, from = RecordingDraft(DRAFT))
+        stop()
+        emit(Finished(DRAFT, FinishCause.Requested))
+        assertEquals(Notice.Saved(StopReason.User), notice)
+    }
+
+    @Test
+    fun nothingIsSavedIfEveryClipIsEmpty() = sessionTest {
+        repository.commitKeepsFile = false
+        toRecording()
+        switchTo(second, from = RecordingDraft(DRAFT))
+        stop()
+        emit(Finished(DRAFT, FinishCause.Requested))
+        assertEquals(Notice.NotSaved(StopReason.User), notice)
+    }
+
+    @Test
+    fun clipThatCannotBeSavedIsTriedAgainWithTheNext() = sessionTest {
+        repository.failingClips += DRAFT
+        toRecording()
+        switchTo(second, from = RecordingDraft(DRAFT))
+        assertEquals(recording(0), phase)
+        assertEquals(0, repository.recoveryCount)
+
+        repository.onRecover = { repository.lateCommits.value = mapOf(DRAFT to LateCommit.Saved) }
+        switchTo(third, from = second)
+        assertEquals(1, repository.recoveryCount)
+        stop()
+        emit(Finished(DRAFT, FinishCause.Requested))
+        assertEquals(Notice.Saved(StopReason.User), notice)
+    }
+
+    @Test
+    fun savedLaterEndsOnceNoClipWaits() = sessionTest {
+        repository.failingClips += setOf(DRAFT, second.id)
+        toRecording()
+        switchTo(second, from = RecordingDraft(DRAFT))
+        stop()
+        emit(Finished(DRAFT, FinishCause.Requested))
+        val waiting = Notice.SavedLater(setOf(DRAFT, second.id), StopReason.User)
+        assertEquals(waiting, notice)
+
+        repository.lateCommits.value = mapOf(DRAFT to LateCommit.Dropped, second.id to LateCommit.Waiting)
+        settle()
+        assertEquals(waiting, notice)
+        repository.lateCommits.value = mapOf(DRAFT to LateCommit.Dropped, second.id to LateCommit.Saved)
+        settle()
+        assertEquals(Notice.Saved(StopReason.User), notice)
+    }
+
+    @Test
+    fun droppedClipDoesNotHideTheSavedOnes() = sessionTest {
+        repository.failingClips += second.id
+        toRecording()
+        switchTo(second, from = RecordingDraft(DRAFT))
+        stop()
+        emit(Finished(DRAFT, FinishCause.Requested))
+        assertEquals(Notice.SavedLater(setOf(second.id), StopReason.User, isPartlySaved = true), notice)
+        repository.lateCommits.value = mapOf(second.id to LateCommit.Dropped)
+        settle()
+        assertEquals(Notice.Saved(StopReason.User), notice)
     }
 
     // Everything else is ignored

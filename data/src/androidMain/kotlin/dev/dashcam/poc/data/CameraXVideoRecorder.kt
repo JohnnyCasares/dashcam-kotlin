@@ -1,6 +1,7 @@
 package dev.dashcam.poc.data
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.SurfaceTexture
@@ -31,6 +32,7 @@ import androidx.camera.video.Recorder
 import androidx.camera.video.Recording
 import androidx.camera.video.VideoCapture
 import androidx.camera.video.VideoRecordEvent
+import androidx.camera.video.internal.muxer.Media3MuxerImpl
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -61,6 +63,7 @@ import kotlinx.coroutines.launch
 import java.io.IOException
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 /** [scope] must run on the main thread and live as long as the process. */
@@ -68,6 +71,7 @@ class CameraXVideoRecorder(
     private val context: Context,
     private val files: RecordingFiles,
     private val scope: CoroutineScope,
+    private val overrides: SplitOverrides = SplitOverrides(),
 ) : VideoRecorder, CameraCapabilities {
 
     /** Belongs to this class instead of an Activity: the domain decides when the camera runs. */
@@ -121,6 +125,10 @@ class CameraXVideoRecorder(
     private var generation = 0
 
     private var activeRecording: ActiveRecording? = null
+
+    /** Of the recording in progress; null does not split it. Read on the thread of CameraX's recorder. */
+    @Volatile
+    private var clipLength: Duration? = null
 
     private val lenses = CameraLenses(context)
 
@@ -189,12 +197,13 @@ class CameraXVideoRecorder(
         _previewStream.value = null
     }
 
-    override fun start(draft: RecordingDraft, withAudio: Boolean) {
+    override fun start(draft: RecordingDraft, withAudio: Boolean, clipLength: Duration?) {
         val open = camera
         if (open == null) {
             emit(RecorderEvent.Finished(draft.id, FinishCause.SourceLost))
             return
         }
+        this.clipLength = overrides.clipLength ?: clipLength
         try {
             val recording = startRecording(open.videoCapture.output, draft, withAudio)
             activeRecording = ActiveRecording(draft.id, recording)
@@ -349,6 +358,7 @@ class CameraXVideoRecorder(
                 .build(),
         )
 
+    @SuppressLint("RestrictedApi") // See SplittingMuxer.
     private fun createVideoCapture(
         quality: VideoQuality,
         recordedAs: VideoQuality = quality,
@@ -361,6 +371,10 @@ class CameraXVideoRecorder(
                 ),
             )
             .setTargetVideoEncodingBitRate(quality.videoBitsPerSecond)
+            .setMuxerFactory {
+                clipLength?.let { length -> SplittingMuxer(length, files, overrides.failingSwitch, ::emit) }
+                    ?: Media3MuxerImpl()
+            }
             .build()
         return VideoCapture.Builder(recorder).setTargetRotation(_displayRotation.value).build()
     }

@@ -1,6 +1,8 @@
 package dev.dashcam.poc.domain
 
 import kotlinx.coroutines.flow.StateFlow
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 
 /** [key] is what gets stored; it must never change. */
 enum class VideoQuality(val key: String, val videoBitsPerSecond: Int) {
@@ -27,12 +29,22 @@ fun VideoQuality.closestIn(supported: Set<VideoQuality>): VideoQuality? {
         ?: fromHighest.take(ordinal).lastOrNull { it in supported }
 }
 
+/** How long a recording runs before it goes on in another file. [key] is what gets stored; it must never change. */
+enum class ClipLength(val key: String, /** Null: never. */ val duration: Duration?) {
+    OneMinute("1m", 1.minutes),
+    ThreeMinutes("3m", 3.minutes),
+    FiveMinutes("5m", 5.minutes),
+    TenMinutes("10m", 10.minutes),
+    DoNotSplit("off", null),
+}
+
 data class AppSettings(
     val videoQuality: VideoQuality = VideoQuality.High,
     val zoom: Zoom = Zoom.Ratio(1f),
     val cameraMode: CameraMode = CameraMode.RearOnly,
     /** Kept while only the rear camera is used. */
     val dualLayout: DualLayout = DualLayout.Inset,
+    val clipLength: ClipLength = ClipLength.ThreeMinutes,
 )
 
 interface SettingsRepository {
@@ -46,6 +58,8 @@ interface SettingsRepository {
     suspend fun setCameraMode(mode: CameraMode)
 
     suspend fun setDualLayout(layout: DualLayout)
+
+    suspend fun setClipLength(length: ClipLength)
 }
 
 interface CameraCapabilities {

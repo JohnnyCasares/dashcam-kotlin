@@ -38,7 +38,12 @@ sealed interface Notice {
     data class NotSaved(val reason: StopReason) : Notice
 
     /** The footage is safe but not among the videos yet. Becomes [Saved] or [NotSaved] once that is known. */
-    data class SavedLater(val recordingId: String, val reason: StopReason) : Notice
+    data class SavedLater(
+        val recordingIds: Set<String>,
+        val reason: StopReason,
+        /** Other clips of the trip are among the videos already. */
+        val isPartlySaved: Boolean = false,
+    ) : Notice
     data object StorageLowCannotStart : Notice
     data object StorageUnavailable : Notice
 }

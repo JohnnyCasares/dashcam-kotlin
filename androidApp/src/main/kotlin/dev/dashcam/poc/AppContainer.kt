@@ -10,6 +10,7 @@ import dev.dashcam.poc.data.DurationCache
 import dev.dashcam.poc.data.FileRecordingRepository
 import dev.dashcam.poc.data.PreferencesSettingsRepository
 import dev.dashcam.poc.data.RecordingFiles
+import dev.dashcam.poc.data.SplitOverrides
 import dev.dashcam.poc.domain.Phase
 import dev.dashcam.poc.domain.RecordingLimits
 import dev.dashcam.poc.domain.RecordingSession
@@ -27,7 +28,7 @@ import java.io.File
 import java.io.IOException
 
 /** The composition root: the only place where implementations are created and connected. */
-class AppContainer(context: Context, limits: RecordingLimits) {
+class AppContainer(context: Context, limits: RecordingLimits, splitOverrides: SplitOverrides) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val files = RecordingFiles { context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) }
     private val repository = FileRecordingRepository(
@@ -35,7 +36,7 @@ class AppContainer(context: Context, limits: RecordingLimits) {
         AndroidVideoInspector(),
         DurationCache(File(context.cacheDir, "durations")),
     )
-    private val recorder = CameraXVideoRecorder(context, files, scope)
+    private val recorder = CameraXVideoRecorder(context, files, scope, splitOverrides)
     private val settings = PreferencesSettingsRepository(
         context.getSharedPreferences("settings", Context.MODE_PRIVATE),
     )

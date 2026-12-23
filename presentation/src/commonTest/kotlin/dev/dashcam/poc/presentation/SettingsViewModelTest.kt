@@ -2,6 +2,7 @@ package dev.dashcam.poc.presentation
 
 import dev.dashcam.poc.domain.AppPermission
 import dev.dashcam.poc.domain.CameraMode
+import dev.dashcam.poc.domain.ClipLength
 import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.PermissionStatus.Denied
 import dev.dashcam.poc.domain.PermissionStatus.Granted
@@ -106,6 +107,18 @@ class SettingsViewModelTest {
         capabilities.supportsBoth = false
         viewModel.refresh()
         assertEquals(CamerasUiState(CameraMode.RearOnly, DualLayout.Split, supportsBoth = false), state.cameras)
+    }
+
+    @Test
+    fun clipLengthIsShownAndSaved() = settingsTest {
+        assertEquals(ClipLength.ThreeMinutes, state.clipLength)
+        viewModel.selectClipLength(ClipLength.DoNotSplit)
+        assertEquals(ClipLength.DoNotSplit, state.clipLength)
+        assertEquals(ClipLength.DoNotSplit, settings.settings.value.clipLength)
+        assertEquals(
+            listOf("1 min", "3 min", "5 min", "10 min", "Do not split"),
+            ClipLength.entries.map(Strings::clipLengthName),
+        )
     }
 
     @Test

@@ -1,6 +1,7 @@
 package dev.dashcam.poc.domain
 
 import kotlinx.coroutines.flow.Flow
+import kotlin.time.Duration
 
 data class CameraConfig(
     val quality: VideoQuality,
@@ -26,19 +27,29 @@ interface VideoRecorder {
     /** Idempotent. Forces finalisation if a recording is running. */
     fun closeCamera()
 
-    /** Failures are reported as [RecorderEvent.Finished], never thrown. */
-    fun start(draft: RecordingDraft, withAudio: Boolean)
+    /**
+     * Goes on in another file after each [clipLength]; null keeps everything in one. Failures are
+     * reported as [RecorderEvent.Finished], never thrown.
+     */
+    fun start(draft: RecordingDraft, withAudio: Boolean, clipLength: Duration?)
 
     /** Idempotent. [RecorderEvent.Finished] follows once the file is complete. */
     fun stop()
 }
 
+/** Every `draftId` is that of the draft the recording was started with, whichever clip is being written. */
 sealed interface RecorderEvent {
     /** [ZoomCapabilities.hasWideLens] is also false when the wide lens turned out not to work. */
     data class CameraReady(val zoom: ZoomCapabilities) : RecorderEvent
     data class CameraFailed(val problem: CameraProblem) : RecorderEvent
     data class Started(val draftId: String, val hasAudio: Boolean) : RecorderEvent
     data class Progress(val draftId: String, val durationMs: Long, val hasAudio: Boolean) : RecorderEvent
+
+    /** The next clip has begun; the one before it can still change until its [ClipFinished]. */
+    data class ClipStarted(val draftId: String, val clip: RecordingDraft) : RecorderEvent
+
+    /** Sent for every clip but the last, whose file is complete with [Finished]. */
+    data class ClipFinished(val draftId: String, val clip: RecordingDraft) : RecorderEvent
     data class Finished(val draftId: String, val cause: FinishCause) : RecorderEvent
 }
 

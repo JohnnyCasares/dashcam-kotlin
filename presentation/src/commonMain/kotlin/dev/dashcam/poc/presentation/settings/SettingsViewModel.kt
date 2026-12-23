@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import dev.dashcam.poc.domain.AppPermission
 import dev.dashcam.poc.domain.AppSettings
 import dev.dashcam.poc.domain.CameraMode
+import dev.dashcam.poc.domain.ClipLength
 import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.PermissionState
 import dev.dashcam.poc.domain.PermissionStatus
@@ -44,6 +45,7 @@ data class CamerasUiState(
 data class SettingsUiState(
     val cameras: CamerasUiState,
     val qualities: List<QualityOption>,
+    val clipLength: ClipLength,
     val appliesToNextRecording: Boolean,
     val notificationsOff: Boolean,
 )
@@ -104,6 +106,10 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
         viewModelScope.launch { dependencies.settings.setDualLayout(layout) }
     }
 
+    fun selectClipLength(length: ClipLength) {
+        viewModelScope.launch { dependencies.settings.setClipLength(length) }
+    }
+
     fun turnOnNotifications() {
         if (phone.value.permissions.notifications == PermissionStatus.PermanentlyDenied) {
             permissions.openAppSettings()
@@ -133,6 +139,7 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
                     roomMs = phone.freeBytes?.let { roomMs(it, quality) },
                 )
             },
+            clipLength = settings.clipLength,
             appliesToNextRecording = session.phase.isBusy,
             notificationsOff = phone.permissions.notifications != PermissionStatus.Granted,
         )

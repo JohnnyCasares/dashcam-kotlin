@@ -3,6 +3,7 @@ package dev.dashcam.poc.data
 import android.content.SharedPreferences
 import dev.dashcam.poc.domain.AppSettings
 import dev.dashcam.poc.domain.CameraMode
+import dev.dashcam.poc.domain.ClipLength
 import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.SettingsRepository
 import dev.dashcam.poc.domain.VideoQuality
@@ -41,16 +42,23 @@ class PreferencesSettingsRepository(private val preferences: SharedPreferences) 
         _settings.value = _settings.value.copy(dualLayout = layout)
     }
 
+    override suspend fun setClipLength(length: ClipLength) {
+        preferences.edit().putString(CLIP_LENGTH, length.key).apply()
+        _settings.value = _settings.value.copy(clipLength = length)
+    }
+
     private fun read(): AppSettings {
         val defaults = AppSettings()
         val storedKey = preferences.getString(VIDEO_QUALITY, null)
         val storedMode = preferences.getString(CAMERA_MODE, null)
         val storedLayout = preferences.getString(DUAL_LAYOUT, null)
+        val storedClipLength = preferences.getString(CLIP_LENGTH, null)
         return defaults.copy(
             videoQuality = VideoQuality.entries.find { it.key == storedKey } ?: defaults.videoQuality,
             zoom = preferences.getString(ZOOM, null)?.let(::parseZoom) ?: defaults.zoom,
             cameraMode = CameraMode.entries.find { it.key == storedMode } ?: defaults.cameraMode,
             dualLayout = DualLayout.entries.find { it.key == storedLayout } ?: defaults.dualLayout,
+            clipLength = ClipLength.entries.find { it.key == storedClipLength } ?: defaults.clipLength,
         )
     }
 
@@ -66,6 +74,7 @@ class PreferencesSettingsRepository(private val preferences: SharedPreferences) 
         const val ZOOM = "zoom"
         const val CAMERA_MODE = "camera_mode"
         const val DUAL_LAYOUT = "dual_layout"
+        const val CLIP_LENGTH = "clip_length"
         const val WIDE_LENS = "wide"
     }
 }
