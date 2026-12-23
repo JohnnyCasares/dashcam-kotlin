@@ -36,7 +36,14 @@ interface RecordingRepository {
      */
     suspend fun recoverInterrupted(): Int
 
+    /** Also deletes a kept video. */
     suspend fun delete(id: String): Boolean
+
+    /** For automatic deletion: false, without touching it, if the video is kept or gone. */
+    suspend fun deleteUnlessKept(id: String): Boolean
+
+    /** Protects a video from automatic deletion, or stops doing so. */
+    suspend fun setKept(id: String, kept: Boolean): Boolean
 
     /** A JPEG image, or null if none can be produced. */
     suspend fun thumbnail(id: String): ByteArray?

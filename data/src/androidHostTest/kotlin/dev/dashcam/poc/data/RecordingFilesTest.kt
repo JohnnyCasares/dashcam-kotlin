@@ -1,6 +1,5 @@
 package dev.dashcam.poc.data
 
-import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.time.ZoneId
@@ -8,6 +7,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class RecordingFilesTest {
@@ -20,20 +20,37 @@ class RecordingFilesTest {
     }
 
     @Test
-    fun nameHasLocalTimeAndRoundTripsTheEpoch() {
-        val name = RecordingFiles.nameFor(1_798_000_000_123, ZoneId.of("Europe/Madrid"))
-        assertEquals("DashCam_20261223_052640_1798000000123.mp4", name)
-        assertEquals(1_798_000_000_123, RecordingFiles.createdAtEpochMs(File(name)))
+    fun nameHasLocalTimeAndRoundTrips() {
+        val clip = ClipName(1_798_000_180_123, tripStartEpochMs = 1_798_000_000_123)
+        val name = clip.toFileName(ZoneId.of("Europe/Madrid"))
+        assertEquals("DashCam_20261223_052940_1798000180123_t1798000000123.mp4", name)
+        assertEquals(clip, ClipName.parse(name))
     }
 
     @Test
-    fun foreignNamesFallBackToLastModified() {
-        listOf("holiday.mp4", "DashCam_20261223_052640.mp4", "DashCam_x_1.mp4").forEach { name ->
-            val file = files.finished(name)
-            file.writeText("video")
-            file.setLastModified(1_700_000_000_000)
-            assertEquals(1_700_000_000_000, RecordingFiles.createdAtEpochMs(file), name)
-        }
+    fun namesWithoutATripAreTripsOfOneClip() {
+        assertEquals(ClipName(1_798_000_000_123, 1_798_000_000_123), ClipName.parse("DashCam_20261223_052640_1798000000123.mp4"))
+    }
+
+    @Test
+    fun foreignNamesAreNotParsed() {
+        listOf(
+            "holiday.mp4",
+            "DashCam_20261223_052640.mp4",
+            "DashCam_x_1.mp4",
+            "DashCam_20261223_052640_1_t.mp4",
+            "DashCam_20261223_052640_1_t2 (1).mp4",
+        ).forEach { assertNull(ClipName.parse(it), it) }
+    }
+
+    @Test
+    fun finishedVideoIsFoundWhereverItIs() {
+        assertEquals(files.unkept("a.mp4"), files.finished("a.mp4"))
+        files.unkept("a.mp4").writeText("a")
+        assertEquals(files.unkept("a.mp4"), files.finished("a.mp4"))
+        files.kept("a.mp4").writeText("a")
+        assertEquals(files.kept("a.mp4"), files.finished("a.mp4"))
+        assertEquals(listOf(files.kept("a.mp4")), files.listFinished())
     }
 
     @Test

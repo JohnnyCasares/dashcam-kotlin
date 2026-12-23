@@ -1,7 +1,6 @@
 package dev.dashcam.poc.presentation
 
 import dev.dashcam.poc.domain.Notice
-import dev.dashcam.poc.domain.Recording
 import dev.dashcam.poc.domain.SessionState
 import dev.dashcam.poc.domain.StopReason
 import dev.dashcam.poc.presentation.gallery.GalleryViewModel
@@ -23,8 +22,8 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class GalleryViewModelTest {
-    private val first = Recording("first", createdAtEpochMs = 1, durationMs = 10, sizeBytes = 100)
-    private val second = Recording("second", createdAtEpochMs = 2, durationMs = null, sizeBytes = 200)
+    private val first = recording("first", createdAtEpochMs = 1, durationMs = 10, sizeBytes = 100)
+    private val second = recording("second", createdAtEpochMs = 2, durationMs = null, sizeBytes = 200)
     private val session = MutableStateFlow(SessionState())
     private val repository = FakeRecordingRepository().apply { stored = listOf(second, first) }
 
@@ -59,7 +58,7 @@ class GalleryViewModelTest {
     @Test
     fun openGalleryRetriesAVideoThatCouldNotBeSaved() = galleryTest { viewModel ->
         viewModel.refresh()
-        val late = Recording("late", createdAtEpochMs = 3, durationMs = 10, sizeBytes = 100)
+        val late = recording("late", createdAtEpochMs = 3, durationMs = 10, sizeBytes = 100)
         repository.stored = listOf(late, second, first)
         session.value = SessionState(notice = Notice.SavedLater("late", StopReason.User))
         assertEquals(listOf(late, second, first), viewModel.uiState.value.recordings)

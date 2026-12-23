@@ -7,7 +7,6 @@ import dev.dashcam.poc.domain.RecordingRepository
 import java.io.File
 import java.io.IOException
 import java.util.Collections
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -25,11 +24,10 @@ import kotlin.time.Duration.Companion.milliseconds
 class FileRecordingRepository(
     private val files: RecordingFiles,
     private val inspector: VideoInspector,
+    private val durations: DurationCache,
     private val now: () -> Long = System::currentTimeMillis,
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : RecordingRepository {
-
-    private data class FileKey(val id: String, val sizeBytes: Long)
 
     private val _recordings = MutableStateFlow<List<Recording>?>(null)
     override val recordings: StateFlow<List<Recording>?> = _recordings.asStateFlow()
@@ -37,30 +35,31 @@ class FileRecordingRepository(
     private val _lateCommits = MutableStateFlow(emptyMap<String, LateCommit>())
     override val lateCommits: StateFlow<Map<String, LateCommit>> = _lateCommits.asStateFlow()
 
-    private val durations = ConcurrentHashMap<FileKey, Long>()
+    private var isDurationCacheLoaded = false
     private val thumbnails: MutableMap<String, ByteArray> =
         Collections.synchronizedMap(LruMap(THUMBNAIL_CACHE_SIZE))
     private val thumbnailPermits = Semaphore(MAX_PARALLEL_THUMBNAILS)
 
-    /** Guards file mutations, [draftsOfThisProcess] and publishing. */
+    /** Guards file mutations and publishing. */
     private val mutex = Mutex()
-    private val draftsOfThisProcess = mutableSetOf<String>()
 
     override suspend fun refresh() = withContext(io) {
         // Reading many videos is slow, so it happens before taking the lock: a recording can
         // start meanwhile, and publishing then finds the durations in the cache.
+        if (!isDurationCacheLoaded) durations.load()
+        isDurationCacheLoaded = true
         files.listFinished().forEach(::durationOf)
         mutex.withLock {
             recoverDrafts()
             publish()
+            durations.save(files.listFinished().mapTo(mutableSetOf()) { it.name })
         }
     }
 
     override suspend fun createDraft(): RecordingDraft = withContext(io) {
         mutex.withLock {
-            val id = RecordingFiles.nameFor(now())
-            files.pending(id)
-            draftsOfThisProcess += id
+            val id = ClipName(unusedStart()).toFileName()
+            files.openDrafts += id
             RecordingDraft(id)
         }
     }
@@ -74,7 +73,7 @@ class FileRecordingRepository(
                 throw e
             } finally {
                 // After a failure too: from now on the draft is one to recover.
-                draftsOfThisProcess -= draft.id
+                files.openDrafts -= draft.id
             }
             publishIfLoaded()
             recording
@@ -86,7 +85,7 @@ class FileRecordingRepository(
             try {
                 files.pending(draft.id).delete()
             } finally {
-                draftsOfThisProcess -= draft.id
+                files.openDrafts -= draft.id
             }
         }
     }
@@ -113,6 +112,37 @@ class FileRecordingRepository(
         }
     }
 
+    override suspend fun deleteUnlessKept(id: String): Boolean = withContext(io) {
+        mutex.withLock {
+            val deleted = try {
+                val file = files.unkept(id)
+                !files.kept(id).exists() && file.isFile && file.delete()
+            } catch (_: IOException) {
+                false
+            }
+            if (deleted) {
+                thumbnails -= id
+                publishIfLoaded()
+            }
+            deleted
+        }
+    }
+
+    override suspend fun setKept(id: String, kept: Boolean): Boolean = withContext(io) {
+        mutex.withLock {
+            val moved = try {
+                val target = if (kept) files.kept(id) else files.unkept(id)
+                val source = if (kept) files.unkept(id) else files.kept(id)
+                // A rename would silently replace a file that is already there.
+                if (target.exists()) !source.exists() else source.renameTo(target)
+            } catch (_: IOException) {
+                false
+            }
+            publishIfLoaded()
+            moved
+        }
+    }
+
     override suspend fun thumbnail(id: String): ByteArray? = withContext(io) {
         thumbnailPermits.withPermit {
             thumbnails[id] ?: try {
@@ -127,7 +157,8 @@ class FileRecordingRepository(
 
     private suspend fun recoverDrafts(): Int {
         val recovered = files.listPending()
-            .filter { it.name !in draftsOfThisProcess }
+            // Read after listing, because new names are added while this runs.
+            .filter { it.name !in files.openDrafts }
             .count { file ->
                 try {
                     commitFile(file) != null
@@ -154,7 +185,7 @@ class FileRecordingRepository(
             file.delete()
             return null
         }
-        val target = files.finished(file.name)
+        val target = files.unkept(file.name)
         if (!file.renameTo(target)) throw IOException("Cannot move $file to $target")
         return recordingOf(target)
     }
@@ -180,29 +211,38 @@ class FileRecordingRepository(
     }
 
     private fun publish() {
+        val keptNames = files.listKept().mapTo(mutableSetOf()) { it.name }
         _recordings.value = files.listFinished()
-            .map(::recordingOf)
+            .map { recordingOf(it, isKept = it.name in keptNames) }
             .sortedByDescending { it.createdAtEpochMs }
     }
 
-    private fun recordingOf(file: File) = Recording(
-        id = file.name,
-        createdAtEpochMs = RecordingFiles.createdAtEpochMs(file),
-        durationMs = durationOf(file),
-        sizeBytes = file.length(),
-    )
+    private fun recordingOf(file: File, isKept: Boolean = false): Recording {
+        val name = ClipName.parse(file.name)
+        return Recording(
+            id = file.name,
+            // Negative, so that a foreign file can never join a trip.
+            tripId = name?.tripStartEpochMs ?: (-1L - file.name.hashCode().toUInt().toLong()),
+            createdAtEpochMs = name?.startEpochMs ?: file.lastModified(),
+            isDateKnown = name != null,
+            durationMs = durationOf(file),
+            sizeBytes = file.length(),
+            isKept = isKept,
+        )
+    }
+
+    /** Now, or as soon after as no other clip or trip claims; the clock may have been set back. */
+    private fun unusedStart(): Long {
+        val names = files.openDrafts + (files.listPending() + files.listFinished()).map { it.name }
+        val used = names.mapNotNull(ClipName::parse).flatMapTo(mutableSetOf()) { listOf(it.startEpochMs, it.tripStartEpochMs) }
+        return generateSequence(now()) { it + 1 }.first { it !in used }
+    }
 
     /**
      * A readable file without any duration has no playable footage, so it counts as unreadable.
-     * Only successes are cached, because a failure can be temporary.
      */
-    private fun durationOf(file: File): Long? {
-        val size = file.length()
-        if (size == 0L) return null
-        val key = FileKey(file.name, size)
-        return durations[key]
-            ?: inspector.durationMs(file)?.takeIf { it > 0 }?.also { durations[key] = it }
-    }
+    private fun durationOf(file: File): Long? =
+        if (file.length() == 0L) null else durations.durationMs(file) { video -> inspector.durationMs(video)?.takeIf { it > 0 } }
 
     private class LruMap(private val maxEntries: Int) :
         LinkedHashMap<String, ByteArray>(maxEntries, 0.75f, true) {

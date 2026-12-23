@@ -50,13 +50,20 @@ class FileRecordingRepositoryTest {
     private val inspector = FakeInspector()
     private var clock = 1_000_000L
 
+    private val cacheFile = File(root, "durations")
     private val finishedDirectory = File(root, "recordings")
     private val pendingDirectory = File(root, "recordings-pending")
+    private val keptDirectory = File(root, "recordings-kept")
 
-    private fun TestScope.repository() =
-        FileRecordingRepository(files, inspector, { clock++ }, UnconfinedTestDispatcher(testScheduler))
+    private fun TestScope.repository() = FileRecordingRepository(
+        files,
+        inspector,
+        DurationCache(cacheFile),
+        { clock++ },
+        UnconfinedTestDispatcher(testScheduler),
+    )
 
-    private fun name(epochMs: Long) = RecordingFiles.nameFor(epochMs)
+    private fun name(epochMs: Long) = ClipName(epochMs).toFileName()
 
     private suspend fun FileRecordingRepository.record(durationMs: Long): String {
         val draft = createDraft()
@@ -336,6 +343,144 @@ class FileRecordingRepositoryTest {
         assertFailsWith<IOException> { repository.freeBytes() }
         assertNull(repository.thumbnail("any.mp4"))
         assertNull(repository.recordings.value)
+    }
+
+    // Trips
+
+    private fun clipName(startMs: Long, tripMs: Long) = ClipName(startMs, tripMs).toFileName()
+
+    @Test
+    fun clipsOfOneTripAreRecoveredTogether() = runTest {
+        pendingDirectory.mkdirs()
+        File(pendingDirectory, clipName(1_000, 1_000)).writeText("10")
+        File(pendingDirectory, clipName(2_000, 1_000)).writeText("20")
+        files.finished("holiday.mp4").writeText("5")
+        files.finished("DashCam_20261223_052640_900.mp4").writeText("5")
+        val repository = repository()
+        assertEquals(2, repository.recoverInterrupted())
+        repository.refresh()
+
+        val list = assertNotNull(repository.recordings.value).associateBy { it.createdAtEpochMs }
+        assertEquals(listOf(1_000L, 1_000L, 900L), listOf(1_000L, 2_000L, 900L).map { list[it]?.tripId })
+        val foreign = list.values.single { !it.isDateKnown }
+        assertEquals("holiday.mp4", foreign.id)
+        assertTrue(foreign.tripId < 0)
+    }
+
+    @Test
+    fun newDraftsAvoidTheTimesOfOtherClipsAndTrips() = runTest {
+        val repository = repository()
+        clock = 1_000
+        files.unkept(clipName(1_000, 1_000)).writeText("10")
+        files.kept(clipName(1_001, 500)).writeText("10")
+        files.pending(clipName(5_000, 1_002)).writeText("10")
+        files.openDrafts += clipName(1_003, 1_003)
+        assertEquals(ClipName(1_004), ClipName.parse(repository.createDraft().id))
+    }
+
+    @Test
+    fun clipBeingWrittenSurvivesEveryRefresh() = runTest {
+        val repository = repository()
+        val clip = clipName(2_000, 1_000)
+        files.openDrafts += clip
+        files.pending(clip).writeText("10")
+        repository.refresh()
+        repository.recoverInterrupted()
+        assertEquals(listOf(clip), files.listPending().map { it.name })
+        assertEquals(emptyList(), repository.recordings.value)
+
+        assertNotNull(repository.commit(RecordingDraft(clip)))
+        assertEquals(1_000L, repository.recordings.value?.single()?.tripId)
+        assertTrue(files.openDrafts.isEmpty())
+    }
+
+    // Keeping
+
+    @Test
+    fun keptVideoMovesAndIsOnlyDeletedByHand() = runTest {
+        val repository = repository()
+        repository.refresh()
+        val id = repository.record(10)
+        assertTrue(repository.setKept(id, true))
+        assertTrue(repository.setKept(id, true))
+        assertEquals(listOf(id), keptDirectory.list()?.toList())
+        assertEquals(true, repository.recordings.value?.single()?.isKept)
+        assertFalse(repository.deleteUnlessKept(id))
+        assertNotNull(repository.thumbnail(id))
+
+        assertTrue(repository.setKept(id, false))
+        assertEquals(false, repository.recordings.value?.single()?.isKept)
+        assertTrue(repository.setKept(id, true))
+        assertTrue(repository.delete(id))
+        assertEquals(emptyList(), repository.recordings.value)
+    }
+
+    @Test
+    fun automaticDeletionReportsWhatItDeleted() = runTest {
+        val repository = repository()
+        repository.refresh()
+        val id = repository.record(10)
+        assertTrue(repository.deleteUnlessKept(id))
+        assertFalse(repository.deleteUnlessKept(id))
+        assertEquals(emptyList(), repository.recordings.value)
+        assertFalse(repository.setKept(id, true))
+        storage = null
+        assertFalse(repository.deleteUnlessKept(id))
+        assertFalse(repository.setKept(id, true))
+    }
+
+    @Test
+    fun nameInBothFoldersIsShownAsKeptAndNeverMoved() = runTest {
+        val id = clipName(1_000, 1_000)
+        files.kept(id).writeText("10")
+        files.unkept(id).writeText("2000")
+        val repository = repository()
+        repository.refresh()
+        val shown = assertNotNull(repository.recordings.value).single()
+        assertTrue(shown.isKept)
+        assertEquals(10L, shown.durationMs)
+        assertFalse(repository.setKept(id, false))
+        assertFalse(repository.setKept(id, true))
+        assertFalse(repository.deleteUnlessKept(id))
+        assertEquals("10", files.kept(id).readText())
+        assertEquals("2000", files.unkept(id).readText())
+    }
+
+    // Durations across launches
+
+    @Test
+    fun durationsAreRememberedAcrossLaunches() = runTest {
+        repeat(3) { files.finished(name(1_000L + it)).writeText("10") }
+        repository().refresh()
+        assertEquals(3, inspector.durationCalls)
+        files.finished(name(1_000)).writeText("999")
+        val restarted = repository()
+        restarted.refresh()
+        assertEquals(4, inspector.durationCalls)
+        assertEquals(listOf(10L, 10L, 999L), restarted.recordings.value?.map { it.durationMs })
+    }
+
+    @Test
+    fun damagedDurationCacheIsRebuilt() = runTest {
+        val id = name(1_000)
+        files.finished(id).writeText("10")
+        for (content in listOf("", "\u0000\u0001", "10\t2", "x\t2\t$id\n-5\t2\t$id\n0\t2\t$id\n")) {
+            cacheFile.writeText(content)
+            val repository = repository()
+            repository.refresh()
+            assertEquals(10L, repository.recordings.value?.single()?.durationMs)
+            assertEquals("10\t2\t$id\n", cacheFile.readText())
+        }
+        assertEquals(4, inspector.durationCalls)
+    }
+
+    @Test
+    fun durationsOfDeletedVideosAreForgotten() = runTest {
+        val repository = repository()
+        repository.refresh()
+        repository.delete(repository.record(10))
+        repository.refresh()
+        assertFalse(cacheFile.exists() && cacheFile.readText().isNotEmpty())
     }
 
     private companion object {

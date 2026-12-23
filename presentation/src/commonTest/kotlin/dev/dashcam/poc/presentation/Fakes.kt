@@ -90,8 +90,10 @@ class FakeRecordingRepository : RecordingRepository {
         return deleteSucceeds
     }
 
+    override suspend fun deleteUnlessKept(id: String) = delete(id)
+    override suspend fun setKept(id: String, kept: Boolean) = true
     override suspend fun createDraft() = RecordingDraft("draft")
-    override suspend fun commit(draft: RecordingDraft) = Recording(draft.id, 0, 1_000, 1_000)
+    override suspend fun commit(draft: RecordingDraft) = recording(draft.id)
     override suspend fun discard(draft: RecordingDraft) = Unit
     override suspend fun recoverInterrupted() = 0
     override suspend fun thumbnail(id: String) = id.encodeToByteArray()
@@ -158,3 +160,13 @@ class FakeCameraCapabilities : CameraCapabilities {
         if (mode == CameraMode.FrontAndRear) supportedByBoth else supported
     override suspend fun supportsFrontAndRear() = supportsBoth
 }
+
+fun recording(id: String, createdAtEpochMs: Long = 0, durationMs: Long? = 1_000, sizeBytes: Long = 1_000) = Recording(
+    id = id,
+    tripId = createdAtEpochMs,
+    createdAtEpochMs = createdAtEpochMs,
+    isDateKnown = true,
+    durationMs = durationMs,
+    sizeBytes = sizeBytes,
+    isKept = false,
+)

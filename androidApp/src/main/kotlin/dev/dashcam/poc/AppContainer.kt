@@ -6,6 +6,7 @@ import android.util.Log
 import dev.dashcam.poc.data.AndroidPermissionGateway
 import dev.dashcam.poc.data.AndroidVideoInspector
 import dev.dashcam.poc.data.CameraXVideoRecorder
+import dev.dashcam.poc.data.DurationCache
 import dev.dashcam.poc.data.FileRecordingRepository
 import dev.dashcam.poc.data.PreferencesSettingsRepository
 import dev.dashcam.poc.data.RecordingFiles
@@ -22,13 +23,18 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.io.File
 import java.io.IOException
 
 /** The composition root: the only place where implementations are created and connected. */
 class AppContainer(context: Context, limits: RecordingLimits) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val files = RecordingFiles { context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) }
-    private val repository = FileRecordingRepository(files, AndroidVideoInspector())
+    private val repository = FileRecordingRepository(
+        files,
+        AndroidVideoInspector(),
+        DurationCache(File(context.cacheDir, "durations")),
+    )
     private val recorder = CameraXVideoRecorder(context, files, scope)
     private val settings = PreferencesSettingsRepository(
         context.getSharedPreferences("settings", Context.MODE_PRIVATE),

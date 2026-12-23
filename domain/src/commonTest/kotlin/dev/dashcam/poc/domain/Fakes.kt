@@ -83,7 +83,7 @@ class FakeRecordingRepository(private val calls: MutableList<String> = mutableLi
         commitGate?.await()
         commitError?.let { throw it }
         calls += "commit"
-        return if (commitKeepsFile) Recording(draft.id, 0, 1_000, 1_000) else null
+        return if (commitKeepsFile) recording(draft.id) else null
     }
 
     override suspend fun discard(draft: RecordingDraft) {
@@ -94,6 +94,8 @@ class FakeRecordingRepository(private val calls: MutableList<String> = mutableLi
     override suspend fun refresh() = Unit
     override suspend fun recoverInterrupted() = 0
     override suspend fun delete(id: String) = true
+    override suspend fun deleteUnlessKept(id: String) = true
+    override suspend fun setKept(id: String, kept: Boolean) = true
     override suspend fun thumbnail(id: String): ByteArray? = null
 }
 
@@ -117,3 +119,13 @@ class FakeBackgroundCapture(private val calls: MutableList<String> = mutableList
         calls += "release"
     }
 }
+
+fun recording(id: String, createdAtEpochMs: Long = 0, durationMs: Long? = 1_000, sizeBytes: Long = 1_000) = Recording(
+    id = id,
+    tripId = createdAtEpochMs,
+    createdAtEpochMs = createdAtEpochMs,
+    isDateKnown = true,
+    durationMs = durationMs,
+    sizeBytes = sizeBytes,
+    isKept = false,
+)
