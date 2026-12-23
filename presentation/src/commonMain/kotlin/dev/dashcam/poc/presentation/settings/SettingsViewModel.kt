@@ -136,6 +136,7 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
 
     /** Call whenever the page appears: space and permissions change outside the app. */
     fun refresh() {
+        canAsk = true
         phone.update { it.copy(permissions = permissions.current()) }
         viewModelScope.launch { soundSwitch.onReturn() }
         viewModelScope.launch {

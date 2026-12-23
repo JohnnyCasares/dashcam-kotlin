@@ -212,6 +212,20 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun returningInTimeStillBringsTheQuestion() = settingsTest {
+        repository.stored = listOf(oldClip)
+        repository.refreshGate = CompletableDeferred()
+        choose(RetentionUnit.Days, "2")
+        viewModel.saveRetention()
+        viewModel.leaveRetention()
+        viewModel.refresh()
+        repository.refreshGate?.complete(Unit)
+        assertEquals(listOf("old"), state.retention.question?.ids)
+        assertNull(settings.settings.value.deleteAfter)
+        assertEquals(emptyList(), repository.deleted)
+    }
+
+    @Test
     fun leavingDropsAnOpenQuestionAndAnUnsavedChoice() = settingsTest {
         repository.stored = listOf(oldClip)
         choose(RetentionUnit.Days, "2")
