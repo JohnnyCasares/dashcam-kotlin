@@ -55,4 +55,10 @@ class FormatTest {
         assertEquals("22 Dec 2026, 23:26", formatDate(epochMs, UtcOffset(hours = -5).asTimeZone()))
         assertEquals("1 Jan 1970, 00:00", formatDate(0, TimeZone.UTC))
     }
+
+    @Test
+    fun zoom() {
+        val expected = mapOf(1f to "1", 0.6f to "0.6", 2.3f to "2.3", 2.4f to "2.4", 2.99f to "2.9", 10f to "10")
+        assertEquals(expected.values.toList(), expected.keys.map(::formatZoom))
+    }
 }

@@ -3,6 +3,8 @@ package dev.dashcam.poc.domain
 data class SessionState(
     val phase: Phase = Phase.CameraOff,
     val notice: Notice? = null,
+    /** Null until the camera is ready. */
+    val zoom: ZoomState? = null,
 )
 
 sealed interface Phase {
@@ -35,8 +37,8 @@ sealed interface Notice {
     /** There was no footage to keep. */
     data class NotSaved(val reason: StopReason) : Notice
 
-    /** The footage is safe but could not be added to the videos yet; that is tried again later. */
-    data object SavedLater : Notice
+    /** The footage is safe but not among the videos yet. Becomes [Saved] once it is. */
+    data class SavedLater(val recordingId: String, val reason: StopReason) : Notice
     data object StorageLowCannotStart : Notice
     data object StorageUnavailable : Notice
 }

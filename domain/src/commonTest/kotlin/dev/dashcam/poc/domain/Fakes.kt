@@ -4,15 +4,15 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 
 class FakeVideoRecorder(private val calls: MutableList<String> = mutableListOf()) : VideoRecorder {
     private val channel = Channel<RecorderEvent>(Channel.UNLIMITED)
     override val events: Flow<RecorderEvent> = channel.receiveAsFlow()
 
-    val openedQualities = mutableListOf<VideoQuality>()
-    val openCount get() = openedQualities.size
+    val openedConfigs = mutableListOf<CameraConfig>()
+    val openCount get() = openedConfigs.size
+    val zoomRatios = mutableListOf<Float>()
     var closeCount = 0
     var stopCount = 0
     val started = mutableListOf<Pair<String, Boolean>>()
@@ -21,8 +21,12 @@ class FakeVideoRecorder(private val calls: MutableList<String> = mutableListOf()
         channel.trySend(event).getOrThrow()
     }
 
-    override fun openCamera(quality: VideoQuality) {
-        openedQualities += quality
+    override fun openCamera(config: CameraConfig) {
+        openedConfigs += config
+    }
+
+    override fun setZoomRatio(ratio: Float) {
+        zoomRatios += ratio
     }
 
     override fun closeCamera() {
@@ -41,7 +45,7 @@ class FakeVideoRecorder(private val calls: MutableList<String> = mutableListOf()
 }
 
 class FakeRecordingRepository(private val calls: MutableList<String> = mutableListOf()) : RecordingRepository {
-    override val recordings: StateFlow<List<Recording>?> = MutableStateFlow(null)
+    override val recordings = MutableStateFlow<List<Recording>?>(null)
 
     var free = Long.MAX_VALUE
     var freeError: Exception? = null

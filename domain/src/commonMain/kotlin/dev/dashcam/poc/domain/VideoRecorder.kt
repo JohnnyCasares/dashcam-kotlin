@@ -2,12 +2,18 @@ package dev.dashcam.poc.domain
 
 import kotlinx.coroutines.flow.Flow
 
+data class CameraConfig(val quality: VideoQuality, val zoom: Zoom)
+
 /** The camera and its encoder. Call on the main thread. */
 interface VideoRecorder {
     /** For a single collector; no event is dropped. */
     val events: Flow<RecorderEvent>
 
-    fun openCamera(quality: VideoQuality)
+    /** A wide lens that cannot be opened is replaced by the main one, without zoom. */
+    fun openCamera(config: CameraConfig)
+
+    /** Takes effect on the running camera, also while recording. Ignored while it is closed. */
+    fun setZoomRatio(ratio: Float)
 
     /** Idempotent. Forces finalisation if a recording is running. */
     fun closeCamera()
@@ -20,7 +26,8 @@ interface VideoRecorder {
 }
 
 sealed interface RecorderEvent {
-    data object CameraReady : RecorderEvent
+    /** [ZoomCapabilities.hasWideLens] is also false when the wide lens turned out not to work. */
+    data class CameraReady(val zoom: ZoomCapabilities) : RecorderEvent
     data class CameraFailed(val problem: CameraProblem) : RecorderEvent
     data class Started(val draftId: String, val hasAudio: Boolean) : RecorderEvent
     data class Progress(val draftId: String, val durationMs: Long, val hasAudio: Boolean) : RecorderEvent

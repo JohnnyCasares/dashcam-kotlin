@@ -42,7 +42,7 @@ class RecordingAlerts(
     private fun isUnexpectedEnd(notice: Notice): Boolean = when (notice) {
         is Notice.Saved -> notice.reason != StopReason.User
         is Notice.NotSaved -> notice.reason != StopReason.User
-        Notice.SavedLater -> true
+        is Notice.SavedLater -> true
         Notice.StorageLowCannotStart, Notice.StorageUnavailable -> false
     }
 }

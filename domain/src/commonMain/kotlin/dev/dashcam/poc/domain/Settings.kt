@@ -20,13 +20,18 @@ enum class VideoQuality(val key: String, val videoBitsPerSecond: Int) {
     }
 }
 
-data class AppSettings(val videoQuality: VideoQuality = VideoQuality.High)
+data class AppSettings(
+    val videoQuality: VideoQuality = VideoQuality.High,
+    val zoom: Zoom = Zoom.Ratio(1f),
+)
 
 interface SettingsRepository {
     /** Holds the stored settings from the first read. */
     val settings: StateFlow<AppSettings>
 
     suspend fun setVideoQuality(quality: VideoQuality)
+
+    suspend fun setZoom(zoom: Zoom)
 }
 
 interface CameraCapabilities {

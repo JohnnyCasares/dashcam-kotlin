@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import dev.dashcam.poc.domain.AppSettings
 import dev.dashcam.poc.domain.SettingsRepository
 import dev.dashcam.poc.domain.VideoQuality
+import dev.dashcam.poc.domain.Zoom
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,15 +20,34 @@ class PreferencesSettingsRepository(private val preferences: SharedPreferences) 
         _settings.value = _settings.value.copy(videoQuality = quality)
     }
 
+    override suspend fun setZoom(zoom: Zoom) {
+        val stored = when (zoom) {
+            is Zoom.Ratio -> zoom.value.toString()
+            Zoom.WideLens -> WIDE_LENS
+        }
+        preferences.edit().putString(ZOOM, stored).apply()
+        _settings.value = _settings.value.copy(zoom = zoom)
+    }
+
     private fun read(): AppSettings {
         val defaults = AppSettings()
         val storedKey = preferences.getString(VIDEO_QUALITY, null)
         return defaults.copy(
             videoQuality = VideoQuality.entries.find { it.key == storedKey } ?: defaults.videoQuality,
+            zoom = preferences.getString(ZOOM, null)?.let(::parseZoom) ?: defaults.zoom,
         )
     }
 
+    private fun parseZoom(stored: String): Zoom? =
+        if (stored == WIDE_LENS) {
+            Zoom.WideLens
+        } else {
+            stored.toFloatOrNull()?.takeIf { it.isFinite() && it > 0 }?.let(Zoom::Ratio)
+        }
+
     private companion object {
         const val VIDEO_QUALITY = "video_quality"
+        const val ZOOM = "zoom"
+        const val WIDE_LENS = "wide"
     }
 }

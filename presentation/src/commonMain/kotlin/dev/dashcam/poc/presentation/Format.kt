@@ -64,4 +64,13 @@ fun formatSize(bytes: Long): String = when {
 fun formatDate(epochMs: Long, timeZone: TimeZone = TimeZoneContext.System.currentTimeZone()): String =
     dateFormat.format(Instant.fromEpochMilliseconds(epochMs).toLocalDateTime(timeZone))
 
+/** "2" or "2.4"; rounded down, so that a value below a preset never looks like it. */
+fun formatZoom(ratio: Float): String {
+    val tenths = (ratio * 10 + ZOOM_TOLERANCE).toInt()
+    return if (tenths % 10 == 0) "${tenths / 10}" else "${tenths / 10}.${tenths % 10}"
+}
+
+/** 2.3f is stored as slightly less than 2.3. */
+private const val ZOOM_TOLERANCE = 0.001f
+
 private fun twoDigits(value: Long) = value.toString().padStart(2, '0')

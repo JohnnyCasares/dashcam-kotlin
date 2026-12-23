@@ -1,7 +1,9 @@
 package dev.dashcam.poc.data
 
 import android.content.SharedPreferences
+import dev.dashcam.poc.domain.AppSettings
 import dev.dashcam.poc.domain.VideoQuality
+import dev.dashcam.poc.domain.Zoom
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -33,6 +35,29 @@ class PreferencesSettingsRepositoryTest {
     fun unknownKeyFallsBackToTheDefault() {
         preferences.edit().putString("video_quality", "ultra").apply()
         assertEquals(VideoQuality.High, PreferencesSettingsRepository(preferences).settings.value.videoQuality)
+    }
+
+    @Test
+    fun zoomSurvivesARestartAndLeavesTheQualityAlone() = runTest {
+        PreferencesSettingsRepository(preferences).setVideoQuality(VideoQuality.Standard)
+        listOf(Zoom.Ratio(0.6f), Zoom.Ratio(2.4f), Zoom.WideLens).forEach { zoom ->
+            val repository = PreferencesSettingsRepository(preferences)
+            repository.setZoom(zoom)
+            assertEquals(zoom, repository.settings.value.zoom)
+            assertEquals(
+                AppSettings(VideoQuality.Standard, zoom),
+                PreferencesSettingsRepository(preferences).settings.value,
+            )
+        }
+    }
+
+    @Test
+    fun missingOrBadZoomFallsBackToNone() {
+        assertEquals(Zoom.Ratio(1f), PreferencesSettingsRepository(preferences).settings.value.zoom)
+        listOf("", "tele", "NaN", "Infinity", "0", "-2").forEach { stored ->
+            preferences.edit().putString("zoom", stored).apply()
+            assertEquals(Zoom.Ratio(1f), PreferencesSettingsRepository(preferences).settings.value.zoom, stored)
+        }
     }
 }
 

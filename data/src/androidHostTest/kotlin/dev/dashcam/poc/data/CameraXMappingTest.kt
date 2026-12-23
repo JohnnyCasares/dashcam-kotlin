@@ -5,12 +5,14 @@ import androidx.camera.video.VideoRecordEvent.Finalize
 import dev.dashcam.poc.domain.CameraProblem
 import dev.dashcam.poc.domain.FinishCause
 import dev.dashcam.poc.domain.RecorderEvent
+import dev.dashcam.poc.domain.ZoomCapabilities
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class CameraXMappingTest {
+    private val zoom = ZoomCapabilities(min = 1f, max = 10f, hasWideLens = false)
     private val events = mutableListOf<RecorderEvent>()
-    private val observer = CameraStateObserver { events += it }
+    private val observer = CameraStateObserver(zoom) { events += it }
 
     private fun state(type: CameraState.Type, error: Int? = null): CameraState =
         CameraState.create(type, error?.let { CameraState.StateError.create(it) })
@@ -22,7 +24,7 @@ class CameraXMappingTest {
             state(CameraState.Type.CLOSED, CameraState.ERROR_CAMERA_IN_USE),
         ).forEach { previousOpening ->
             events.clear()
-            val observer = CameraStateObserver { events += it }
+            val observer = CameraStateObserver(zoom) { events += it }
             observer.onChanged(previousOpening)
             assertEquals(emptyList(), events)
             observer.isSubscribing = false
@@ -30,7 +32,7 @@ class CameraXMappingTest {
             observer.onChanged(state(CameraState.Type.OPENING))
             assertEquals(emptyList(), events)
             observer.onChanged(state(CameraState.Type.OPEN))
-            assertEquals(listOf<RecorderEvent>(RecorderEvent.CameraReady), events)
+            assertEquals(listOf<RecorderEvent>(RecorderEvent.CameraReady(zoom)), events)
         }
     }
 
@@ -42,7 +44,7 @@ class CameraXMappingTest {
         observer.onChanged(state(CameraState.Type.OPEN))
         observer.onChanged(state(CameraState.Type.PENDING_OPEN, CameraState.ERROR_CAMERA_IN_USE))
         assertEquals(
-            listOf(RecorderEvent.CameraReady, RecorderEvent.CameraFailed(CameraProblem.InUse)),
+            listOf(RecorderEvent.CameraReady(zoom), RecorderEvent.CameraFailed(CameraProblem.InUse)),
             events,
         )
     }
@@ -74,5 +76,39 @@ class CameraXMappingTest {
             Finalize.ERROR_UNKNOWN to FinishCause.EncoderError,
         )
         expected.forEach { (error, cause) -> assertEquals(cause, finishCauseFor(error), "$error") }
+    }
+
+    @Test
+    fun viewAngleOfKnownLenses() {
+        // A full-frame sensor behind the usual 24 mm and 50 mm lenses.
+        assertEquals(73.7, LensGeometry(sensorWidthMm = 36f, focalLengthMm = 24f).viewAngleDegrees, 0.1)
+        assertEquals(39.6, LensGeometry(sensorWidthMm = 36f, focalLengthMm = 50f).viewAngleDegrees, 0.1)
+    }
+
+    /** As reported by a POCO X3 NFC, whose main sensor is not really 14.8 mm wide. */
+    private val main = LensGeometry(sensorWidthMm = 14.797f, focalLengthMm = 5.43f)
+    private val lenses = mapOf(
+        "21 wide" to LensGeometry(4.208f, 1.86f),
+        "22 macro" to LensGeometry(2.8f, 1.915f),
+        "61 main and depth" to main,
+        "100 main again" to main,
+        "unknown" to null,
+    )
+
+    private fun widest(ids: Collection<String>) = findWideLens(main, ids.toList()) { lenses[it] }
+
+    @Test
+    fun wideLensIsFoundAmongCopiesOfTheMainOne() = assertEquals("21 wide", widest(lenses.keys))
+
+    @Test
+    fun withoutAWideLensNoneIsOffered() {
+        assertEquals(null, widest(lenses.keys - "21 wide"))
+        assertEquals(null, widest(emptyList()))
+    }
+
+    @Test
+    fun widestOfSeveralIsChosen() {
+        val several = mapOf("wide" to LensGeometry(4f, 1.9f), "wider" to LensGeometry(4f, 1.5f))
+        assertEquals("wider", findWideLens(main, several.keys.toList()) { several[it] })
     }
 }

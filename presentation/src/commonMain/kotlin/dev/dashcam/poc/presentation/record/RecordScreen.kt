@@ -121,7 +121,8 @@ private fun CameraContent(
     onOpenSettings: () -> Unit,
 ) {
     val phase = state.phase
-    Box(if (phase.isBusy) Modifier.fillMaxSize().keepScreenOn() else Modifier.fillMaxSize()) {
+    val screen = Modifier.fillMaxSize().pinchToZoom(viewModel::onPinch, viewModel::onPinchEnd)
+    Box(if (phase.isBusy) screen.keepScreenOn() else screen) {
         // Needed while opening too: the camera is ready only once it can draw into the preview.
         platformViews.CameraPreview(Modifier.fillMaxSize())
         if (phase != Phase.Ready && !phase.isBusy) {
@@ -137,14 +138,17 @@ private fun CameraContent(
                     else -> Unit
                 }
                 StatusLabels(state, viewModel::enableSound, Modifier.align(Alignment.TopStart))
+            },
+            message = {
                 val notice = state.notice
                 if (notice != null) {
-                    MessageBar(
-                        Strings.notice(notice),
-                        viewModel::dismissNotice,
-                        Modifier.align(Alignment.BottomCenter),
-                    )
+                    MessageBar(Strings.notice(notice), viewModel::dismissNotice)
+                } else if (state.lensLocked) {
+                    MessageBar(Strings.LENS_LOCKED, viewModel::dismissLensLocked)
                 }
+            },
+            zoomControl = { isVertical ->
+                state.zoom?.let { ZoomControl(it, phase.isBusy, isVertical, viewModel::selectZoom) }
             },
             recordButton = {
                 RecordButton(
@@ -161,7 +165,8 @@ private fun CameraContent(
 
 /**
  * Places the controls in a strip at the bottom (portrait) or at the end edge (landscape), with the
- * record button always in the middle of that strip.
+ * record button always in the middle of that strip. The zoom control lies on the content, beside the
+ * strip and centred on the record button; a message never covers it.
  */
 @Composable
 private fun ControlsLayout(
@@ -169,13 +174,31 @@ private fun ControlsLayout(
     recordButton: @Composable () -> Unit,
     galleryButton: @Composable () -> Unit,
     settingsButton: @Composable () -> Unit,
+    message: @Composable () -> Unit = {},
+    zoomControl: @Composable (isVertical: Boolean) -> Unit = {},
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val isLandscape = maxWidth > maxHeight
         val safeArea = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
         if (isLandscape) {
             Row(safeArea) {
-                Box(Modifier.weight(1f).fillMaxHeight().padding(16.dp), content = content)
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    Box(Modifier.fillMaxSize().padding(16.dp), content = content)
+                    // Without vertical padding, because every button of the column needs the height.
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.BottomCenter,
+                            modifier = Modifier.weight(1f).fillMaxHeight().padding(vertical = 16.dp),
+                        ) {
+                            message()
+                        }
+                        zoomControl(true)
+                    }
+                }
                 Box(Modifier.width(ControlStripSize).fillMaxHeight()) {
                     Box(Modifier.align(Alignment.TopCenter).padding(top = 16.dp)) { settingsButton() }
                     Box(Modifier.align(Alignment.Center)) { recordButton() }
@@ -184,7 +207,17 @@ private fun ControlsLayout(
             }
         } else {
             Column(safeArea) {
-                Box(Modifier.weight(1f).fillMaxWidth().padding(16.dp), content = content)
+                Box(Modifier.weight(1f).fillMaxWidth().padding(16.dp)) {
+                    content()
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    ) {
+                        message()
+                        zoomControl(false)
+                    }
+                }
                 // Equal shares beside the record button, so large text can never push into it.
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

@@ -24,12 +24,14 @@ class RecordingSessionTest {
     private val repository = FakeRecordingRepository(calls)
     private val background = FakeBackgroundCapture(calls)
     private val settings = MutableStateFlow(AppSettings())
+    private val zoomRange = ZoomCapabilities(min = 1f, max = 10f, hasWideLens = true)
     private val limits = RecordingLimits(minFreeToStart = 500, minFreeToContinue = 200)
 
     private inner class Harness(private val test: TestScope) {
         val session = RecordingSession(recorder, repository, background, settings, test.backgroundScope, limits)
         val phase get() = session.state.value.phase
         val notice get() = session.state.value.notice
+        val zoom get() = session.state.value.zoom?.current
 
         fun settle() = test.runCurrent()
 
@@ -68,7 +70,12 @@ class RecordingSessionTest {
         }
 
         fun choose(quality: VideoQuality) {
-            settings.value = AppSettings(quality)
+            settings.value = settings.value.copy(videoQuality = quality)
+            settle()
+        }
+
+        fun zoom(zoom: Zoom) {
+            session.setZoom(zoom)
             settle()
         }
 
@@ -84,7 +91,7 @@ class RecordingSessionTest {
 
         fun toReady() {
             wanted(true)
-            emit(CameraReady)
+            emit(CameraReady(zoomRange))
             assertEquals(Phase.Ready, phase)
         }
 
@@ -120,7 +127,7 @@ class RecordingSessionTest {
         assertEquals(Phase.CameraOff, phase)
         wanted(true)
         assertEquals(Phase.Opening, phase)
-        emit(CameraReady)
+        emit(CameraReady(zoomRange))
         assertEquals(Phase.Ready, phase)
         assertEquals(1, recorder.openCount)
         pass(60_000)
@@ -138,7 +145,7 @@ class RecordingSessionTest {
         settle()
         assertEquals(Phase.Opening, phase)
         assertEquals(2, recorder.openCount)
-        emit(CameraReady)
+        emit(CameraReady(zoomRange))
         assertEquals(Phase.Ready, phase)
     }
 
@@ -396,7 +403,7 @@ class RecordingSessionTest {
         assertEquals(1, recorder.closeCount)
         assertEquals(Notice.Saved(StopReason.User), notice)
         returnToApp()
-        emit(CameraReady)
+        emit(CameraReady(zoomRange))
         assertEquals(Phase.Ready, phase)
         assertEquals(1, recorder.started.size)
     }
@@ -531,7 +538,7 @@ class RecordingSessionTest {
 
         background.isAvailable = false
         returnToApp()
-        emit(CameraReady)
+        emit(CameraReady(zoomRange))
         start()
         leaveApp()
         assertEquals(Phase.Stopping(StopReason.Background, 0), phase)
@@ -564,7 +571,7 @@ class RecordingSessionTest {
         choose(VideoQuality.SpaceSaver)
         assertEquals(0, recorder.openCount)
         toReady()
-        assertEquals(listOf(VideoQuality.SpaceSaver), recorder.openedQualities)
+        assertEquals(listOf(VideoQuality.SpaceSaver), recorder.openedConfigs.map { it.quality })
     }
 
     @Test
@@ -575,13 +582,13 @@ class RecordingSessionTest {
         assertEquals(1, recorder.closeCount)
         choose(VideoQuality.SpaceSaver)
         assertEquals(2, recorder.openCount)
-        emit(CameraReady)
+        emit(CameraReady(zoomRange))
         assertEquals(Phase.Opening, phase)
-        emit(CameraReady)
+        emit(CameraReady(zoomRange))
         assertEquals(Phase.Ready, phase)
         assertEquals(
             listOf(VideoQuality.High, VideoQuality.Standard, VideoQuality.SpaceSaver),
-            recorder.openedQualities,
+            recorder.openedConfigs.map { it.quality },
         )
     }
 
@@ -597,9 +604,9 @@ class RecordingSessionTest {
         emit(Finished(DRAFT, FinishCause.Requested))
         assertEquals(Phase.Opening, phase)
         assertEquals(Notice.Saved(StopReason.User), notice)
-        assertEquals(listOf(VideoQuality.High, VideoQuality.SpaceSaver), recorder.openedQualities)
+        assertEquals(listOf(VideoQuality.High, VideoQuality.SpaceSaver), recorder.openedConfigs.map { it.quality })
         assertEquals("release", calls.last())
-        emit(CameraReady)
+        emit(CameraReady(zoomRange))
         assertEquals(Phase.Ready, phase)
         assertEquals(2, recorder.openCount)
     }
@@ -613,6 +620,163 @@ class RecordingSessionTest {
         emit(Finished(DRAFT, FinishCause.Requested))
         assertEquals(Phase.Ready, phase)
         assertEquals(1, recorder.openCount)
+    }
+
+    // Zoom
+
+    @Test
+    fun ratioChangesTheRunningCameraWithoutReopening() = sessionTest {
+        toReady()
+        zoom(Zoom.Ratio(2f))
+        assertEquals(Zoom.Ratio(2f), zoom)
+        assertEquals(Phase.Ready, phase)
+
+        start()
+        emit(Started(DRAFT, hasAudio = true))
+        progress(3_000)
+        zoom(Zoom.Ratio(5f))
+        assertEquals(Zoom.Ratio(5f), zoom)
+        assertEquals(recording(3_000), phase)
+        assertEquals(listOf(2f, 5f), recorder.zoomRatios)
+
+        stop()
+        emit(Finished(DRAFT, FinishCause.Requested))
+        assertEquals(Phase.Ready, phase)
+        assertEquals(Zoom.Ratio(5f), zoom)
+        assertEquals(1, recorder.openCount)
+        assertEquals(0, recorder.closeCount)
+    }
+
+    @Test
+    fun ratioStaysWithinTheRange() = sessionTest {
+        toReady()
+        zoom(Zoom.Ratio(50f))
+        assertEquals(Zoom.Ratio(10f), zoom)
+        zoom(Zoom.Ratio(0.2f))
+        assertEquals(Zoom.Ratio(1f), zoom)
+        assertEquals(listOf(10f, 1f), recorder.zoomRatios)
+    }
+
+    @Test
+    fun zoomIsLimitedToTenEvenIfTheCameraOffersMore() = sessionTest {
+        wanted(true)
+        emit(CameraReady(ZoomCapabilities(min = 0.6f, max = 30f, hasWideLens = false)))
+        zoom(Zoom.Ratio(30f))
+        zoom(Zoom.Ratio(0.1f))
+        assertEquals(listOf(10f, 0.6f), recorder.zoomRatios)
+    }
+
+    @Test
+    fun zoomIsUsedWheneverTheCameraOpens() {
+        settings.value = AppSettings(zoom = Zoom.Ratio(3f))
+        sessionTest {
+            toReady()
+            assertEquals(Zoom.Ratio(3f), zoom)
+            zoom(Zoom.Ratio(2f))
+            wanted(false)
+            assertNull(zoom)
+            toReady()
+            assertEquals(Zoom.Ratio(2f), zoom)
+            assertEquals(listOf<Zoom>(Zoom.Ratio(3f), Zoom.Ratio(2f)), recorder.openedConfigs.map { it.zoom })
+        }
+    }
+
+    @Test
+    fun savedZoomOutsideTheRangeIsClamped() {
+        settings.value = AppSettings(zoom = Zoom.Ratio(5f))
+        sessionTest {
+            wanted(true)
+            emit(CameraReady(ZoomCapabilities(min = 1f, max = 2f, hasWideLens = false)))
+            assertEquals(Phase.Ready, phase)
+            assertEquals(Zoom.Ratio(2f), zoom)
+        }
+    }
+
+    @Test
+    fun savingTheZoomCausesNoSecondChange() = sessionTest {
+        toReady()
+        zoom(Zoom.Ratio(2f))
+        settings.value = settings.value.copy(zoom = Zoom.Ratio(2f))
+        settle()
+        zoom(Zoom.Ratio(2f))
+        assertEquals(listOf(2f), recorder.zoomRatios)
+        assertEquals(1, recorder.openCount)
+    }
+
+    @Test
+    fun qualityChangeKeepsTheZoom() = sessionTest {
+        toReady()
+        zoom(Zoom.Ratio(2f))
+        choose(VideoQuality.Standard)
+        assertEquals(CameraConfig(VideoQuality.Standard, Zoom.Ratio(2f)), recorder.openedConfigs.last())
+        emit(CameraReady(zoomRange))
+        assertEquals(Zoom.Ratio(2f), zoom)
+        assertEquals(2, recorder.openCount)
+    }
+
+    @Test
+    fun zoomIsIgnoredWithoutARunningCamera() = sessionTest {
+        zoom(Zoom.Ratio(2f))
+        wanted(true)
+        assertEquals(Phase.Opening, phase)
+        zoom(Zoom.Ratio(3f))
+        zoom(Zoom.WideLens)
+        emit(CameraFailed(CameraProblem.InUse))
+        zoom(Zoom.Ratio(5f))
+        assertEquals(Phase.Failed(CameraProblem.InUse), phase)
+        assertNull(zoom)
+        assertEquals(emptyList(), recorder.zoomRatios)
+        assertEquals(1, recorder.openCount)
+    }
+
+    @Test
+    fun lensChangeReopensTheCameraOnce() = sessionTest {
+        toReady()
+        zoom(Zoom.WideLens)
+        assertEquals(Phase.Opening, phase)
+        emit(CameraReady(zoomRange))
+        assertEquals(Phase.Ready, phase)
+        assertEquals(Zoom.WideLens, zoom)
+        assertEquals(2, recorder.openCount)
+
+        zoom(Zoom.WideLens)
+        assertEquals(2, recorder.openCount)
+
+        zoom(Zoom.Ratio(3f))
+        emit(CameraReady(zoomRange))
+        assertEquals(Zoom.Ratio(3f), zoom)
+        assertEquals(
+            listOf(Zoom.Ratio(1f), Zoom.WideLens, Zoom.Ratio(3f)),
+            recorder.openedConfigs.map { it.zoom },
+        )
+        assertEquals(emptyList(), recorder.zoomRatios)
+    }
+
+    @Test
+    fun lensCannotChangeDuringARecording() = sessionTest {
+        toRecording()
+        zoom(Zoom.WideLens)
+        assertEquals(recording(0), phase)
+        stop()
+        zoom(Zoom.WideLens)
+        emit(Finished(DRAFT, FinishCause.Requested))
+        assertEquals(Phase.Ready, phase)
+        assertEquals(Zoom.Ratio(1f), zoom)
+        assertEquals(1, recorder.openCount)
+    }
+
+    @Test
+    fun unusableWideLensFallsBackWithoutReopening() {
+        settings.value = AppSettings(zoom = Zoom.WideLens)
+        sessionTest {
+            wanted(true)
+            emit(CameraReady(zoomRange.copy(hasWideLens = false)))
+            assertEquals(Phase.Ready, phase)
+            assertEquals(Zoom.Ratio(1f), zoom)
+            zoom(Zoom.WideLens)
+            assertEquals(Phase.Ready, phase)
+            assertEquals(1, recorder.openCount)
+        }
     }
 
     // Recording
@@ -675,7 +839,7 @@ class RecordingSessionTest {
         assertEquals(Notice.Saved(StopReason.CameraLost), notice)
         assertEquals(1, recorder.closeCount)
         session.retry()
-        emit(CameraReady)
+        emit(CameraReady(zoomRange))
         assertEquals(Phase.Ready, phase)
     }
 
@@ -709,7 +873,7 @@ class RecordingSessionTest {
                 runTest {
                     val session = RecordingSession(recorder, repository, background, settings, backgroundScope, limits)
                     session.setCameraWanted(true)
-                    recorder.emit(CameraReady)
+                    recorder.emit(CameraReady(zoomRange))
                     runCurrent()
                     session.start(true)
                     if (hadStarted) recorder.emit(Started(DRAFT, true))
@@ -908,10 +1072,44 @@ class RecordingSessionTest {
         repository.commitError = IllegalStateException("rename failed")
         toStopping()
         emit(Finished(DRAFT, FinishCause.Requested))
-        assertEquals(Notice.SavedLater, notice)
+        assertEquals(Notice.SavedLater(DRAFT, StopReason.User), notice)
         assertEquals(Phase.Ready, phase)
         assertEquals(emptyList(), repository.discarded)
         assertEquals(1, background.releaseCount)
+    }
+
+    @Test
+    fun recoveredVideoIsReportedAsSaved() = sessionTest {
+        repository.commitError = IllegalStateException("rename failed")
+        toStopping()
+        emit(Finished(DRAFT, FinishCause.Requested))
+        repository.recordings.value = listOf(Recording("another", 0, 1_000, 1_000))
+        settle()
+        assertEquals(Notice.SavedLater(DRAFT, StopReason.User), notice)
+
+        repository.recordings.value = listOf(Recording(DRAFT, 0, 1_000, 1_000))
+        settle()
+        assertEquals(Notice.Saved(StopReason.User), notice)
+    }
+
+    @Test
+    fun videoRecoveredBeforeTheFailureIsReportedCountsAsSaved() = sessionTest {
+        repository.commitError = IllegalStateException("rename failed")
+        repository.recordings.value = listOf(Recording(DRAFT, 0, 1_000, 1_000))
+        toStopping()
+        emit(Finished(DRAFT, FinishCause.Requested))
+        assertEquals(Notice.Saved(StopReason.User), notice)
+    }
+
+    @Test
+    fun recoveryDoesNotBringBackADismissedNotice() = sessionTest {
+        repository.commitError = IllegalStateException("rename failed")
+        toStopping()
+        emit(Finished(DRAFT, FinishCause.Requested))
+        session.dismissNotice()
+        repository.recordings.value = listOf(Recording(DRAFT, 0, 1_000, 1_000))
+        settle()
+        assertNull(notice)
     }
 
     // Everything else is ignored
@@ -936,7 +1134,7 @@ class RecordingSessionTest {
         session.stop()
         session.retry()
         wanted(false)
-        emit(CameraReady)
+        emit(CameraReady(zoomRange))
         emit(CameraFailed(CameraProblem.InUse))
         assertEquals(SessionState(), session.state.value)
         assertEquals(0, recorder.openCount)
@@ -950,7 +1148,7 @@ class RecordingSessionTest {
 
         start()
         emit(Started(DRAFT, true))
-        emit(CameraReady)
+        emit(CameraReady(zoomRange))
         emit(Started(DRAFT, false))
         session.retry()
         assertEquals(recording(0, hasAudio = true), phase)

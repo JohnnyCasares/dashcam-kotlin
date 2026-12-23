@@ -57,6 +57,9 @@ class RecordingSession(
 
     private var cameraWanted = false
     private var openedQuality: VideoQuality? = null
+
+    /** Starts as the saved zoom; the camera may not be able to reach it. */
+    private var wantedZoom = settings.value.zoom
     private var attempt: Attempt? = null
     private var preparation: Job? = null
     private var timeout: Job? = null
@@ -70,6 +73,7 @@ class RecordingSession(
     init {
         scope.launch { recorder.events.collect(::onRecorderEvent) }
         scope.launch { settings.collect { if (phase == Phase.Ready) settle(cameraProblem = null) } }
+        scope.launch { repository.recordings.collect { confirmSavedLater() } }
     }
 
     /** [wanted] means the record screen is visible and the camera permission is granted. */
@@ -99,7 +103,7 @@ class RecordingSession(
         if (phase != Phase.Ready) return
         val current = Attempt()
         attempt = current
-        _state.value = SessionState(Phase.Starting, notice = null)
+        _state.value = _state.value.copy(phase = Phase.Starting, notice = null)
         startTimeout(START_TIMEOUT) { cancelPreparation(current, Notice.StorageUnavailable) }
         val previous = preparation
         preparation = scope.launch { prepare(current, withAudio, previous) }
@@ -107,6 +111,21 @@ class RecordingSession(
 
     fun stop() {
         if (phase == Phase.Starting || phase is Phase.Recording) requestStop(StopReason.User)
+    }
+
+    /** A ratio applies at once, also while recording. The lens can only change between recordings. */
+    fun setZoom(zoom: Zoom) {
+        val current = _state.value.zoom ?: return
+        when {
+            !zoom.usesSameLensAs(current.current) -> changeLens(zoom, current.capabilities)
+            zoom is Zoom.Ratio -> {
+                val ratio = Zoom.Ratio(current.capabilities.clamp(zoom.value))
+                if (ratio == current.current) return
+                wantedZoom = ratio
+                recorder.setZoomRatio(ratio.value)
+                _state.value = _state.value.copy(zoom = current.copy(current = ratio))
+            }
+        }
     }
 
     fun retry() {
@@ -117,18 +136,26 @@ class RecordingSession(
         _state.value = _state.value.copy(notice = null)
     }
 
+    private fun changeLens(zoom: Zoom, capabilities: ZoomCapabilities) {
+        if (phase != Phase.Ready) return
+        if (zoom is Zoom.WideLens && !capabilities.hasWideLens) return
+        wantedZoom = zoom
+        recorder.closeCamera()
+        openCamera()
+    }
+
     private fun openCamera() {
         val quality = settings.value.videoQuality
         openedQuality = quality
-        phase = Phase.Opening
+        _state.value = _state.value.copy(phase = Phase.Opening, zoom = null)
         startTimeout(OPEN_TIMEOUT) { closeCamera(Phase.Failed(CameraProblem.Timeout)) }
-        recorder.openCamera(quality)
+        recorder.openCamera(CameraConfig(quality, wantedZoom))
     }
 
     private fun closeCamera(next: Phase) {
         timeout?.cancel()
         recorder.closeCamera()
-        phase = next
+        _state.value = _state.value.copy(phase = next, zoom = null)
     }
 
     /** The attempt can be cancelled at every suspension, so each one is followed by a check. */
@@ -222,7 +249,7 @@ class RecordingSession(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                Notice.SavedLater
+                Notice.SavedLater(draft.id, reason)
             }
         }
     }
@@ -239,11 +266,19 @@ class RecordingSession(
             val notice = settleFile()
             attempt = null
             _state.value = _state.value.copy(notice = notice)
+            confirmSavedLater()
             settle(current.cameraProblem)
             // While the request is still running, prepare() releases it when it returns.
             if (current.background == Background.Held || current.background == Background.Unavailable) {
                 background.release()
             }
+        }
+    }
+
+    private fun confirmSavedLater() {
+        val notice = _state.value.notice as? Notice.SavedLater ?: return
+        if (repository.recordings.value.orEmpty().any { it.id == notice.recordingId }) {
+            _state.value = _state.value.copy(notice = Notice.Saved(notice.reason))
         }
     }
 
@@ -263,7 +298,7 @@ class RecordingSession(
 
     private fun onRecorderEvent(event: RecorderEvent) {
         when (event) {
-            RecorderEvent.CameraReady -> onCameraReady()
+            is RecorderEvent.CameraReady -> onCameraReady(event.zoom)
             is RecorderEvent.CameraFailed -> onCameraFailed(event.problem)
             is RecorderEvent.Started -> if (isCurrent(event.draftId)) onStarted(event.hasAudio)
             is RecorderEvent.Progress -> if (isCurrent(event.draftId)) onProgress(event.durationMs, event.hasAudio)
@@ -273,9 +308,15 @@ class RecordingSession(
 
     private fun isCurrent(draftId: String) = activeAttempt()?.draft?.id == draftId
 
-    private fun onCameraReady() {
+    private fun onCameraReady(capabilities: ZoomCapabilities) {
         if (phase != Phase.Opening) return
         timeout?.cancel()
+        if (!capabilities.hasWideLens && wantedZoom is Zoom.WideLens) wantedZoom = Zoom.Ratio(1f)
+        val current = when (val zoom = wantedZoom) {
+            is Zoom.Ratio -> Zoom.Ratio(capabilities.clamp(zoom.value))
+            Zoom.WideLens -> zoom
+        }
+        _state.value = _state.value.copy(zoom = ZoomState(current, capabilities))
         settle(cameraProblem = null)
     }
 

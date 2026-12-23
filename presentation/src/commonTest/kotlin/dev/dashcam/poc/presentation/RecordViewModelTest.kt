@@ -12,6 +12,7 @@ import dev.dashcam.poc.domain.Phase
 import dev.dashcam.poc.domain.RecorderEvent
 import dev.dashcam.poc.domain.RecordingSession
 import dev.dashcam.poc.domain.StopReason
+import dev.dashcam.poc.domain.Zoom
 import dev.dashcam.poc.presentation.record.RecordUiState
 import dev.dashcam.poc.presentation.record.RecordUiState.NeedsPermission
 import dev.dashcam.poc.presentation.record.RecordViewModel
@@ -46,14 +47,15 @@ class RecordViewModelTest {
 
     private inner class Harness(private val test: TestScope, initial: PermissionState) {
         val permissions = FakePermissionGateway(initial)
+        val settings = FakeSettingsRepository()
         val session = RecordingSession(
             recorder,
             FakeRecordingRepository(),
             FakeBackgroundCapture,
-            FakeSettingsRepository().settings,
+            settings.settings,
             test.backgroundScope,
         )
-        val viewModel = RecordViewModel(session, permissions)
+        val viewModel = RecordViewModel(session, permissions, settings)
         val state get() = viewModel.uiState.value
         val camera get() = assertIs<RecordUiState.Camera>(state)
 
@@ -182,12 +184,77 @@ class RecordViewModelTest {
 
     @Test
     fun failedCameraCanBeRetried() = viewModelTest {
+        val success = recorder.openResult
         recorder.openResult = RecorderEvent.CameraFailed(CameraProblem.InUse)
         act { onVisibleChanged(true) }
         assertEquals(Phase.Failed(CameraProblem.InUse), camera.phase)
-        recorder.openResult = RecorderEvent.CameraReady
+        recorder.openResult = success
         act { retryCamera() }
         assertEquals(Phase.Ready, camera.phase)
         assertEquals(2, recorder.openCount)
+    }
+
+    @Test
+    fun selectedZoomIsAppliedAndSaved() = viewModelTest {
+        act { selectZoom(Zoom.Ratio(2f)) }
+        assertNull(camera.zoom)
+        act { onVisibleChanged(true) }
+        act { selectZoom(Zoom.Ratio(3f)) }
+        assertEquals(Zoom.Ratio(3f), camera.zoom?.current)
+        assertEquals(listOf(3f), recorder.zoomRatios)
+        assertEquals(listOf<Zoom>(Zoom.Ratio(3f)), settings.savedZooms)
+    }
+
+    @Test
+    fun pinchFollowsTheFingersAndSavesOnceAtItsEnd() = viewModelTest {
+        act { onVisibleChanged(true) }
+        act { selectZoom(Zoom.Ratio(2f)) }
+        act { onRecordButton() }
+        act { onPinch(1.5f) }
+        act { onPinch(0.5f) }
+        act { onPinch(100f) }
+        assertEquals(listOf(2f, 3f, 1.5f, 10f), recorder.zoomRatios)
+        assertEquals(1, settings.savedZooms.size)
+        act { onPinchEnd() }
+        // Any other touch ends as well, without a pinch.
+        act { onPinchEnd() }
+        assertEquals(listOf<Zoom>(Zoom.Ratio(2f), Zoom.Ratio(10f)), settings.savedZooms)
+        assertIs<Phase.Recording>(camera.phase)
+    }
+
+    @Test
+    fun lensIsLockedWhileRecording() = viewModelTest {
+        act { onVisibleChanged(true) }
+        act { onRecordButton() }
+        act { selectZoom(Zoom.WideLens) }
+        assertTrue(camera.lensLocked)
+        assertIs<Phase.Recording>(camera.phase)
+        assertEquals(1, recorder.openCount)
+        assertEquals(emptyList(), settings.savedZooms)
+
+        pass(3_999)
+        assertTrue(camera.lensLocked)
+        pass(1)
+        assertFalse(camera.lensLocked)
+
+        act { selectZoom(Zoom.WideLens) }
+        act { dismissLensLocked() }
+        assertFalse(camera.lensLocked)
+    }
+
+    @Test
+    fun wideLensHasNoPinchAndLocksTheNumbers() = viewModelTest {
+        act { onVisibleChanged(true) }
+        act { selectZoom(Zoom.WideLens) }
+        assertEquals(Zoom.WideLens, camera.zoom?.current)
+        assertEquals(2, recorder.openCount)
+        act { onRecordButton() }
+        act { onPinch(2f) }
+        act { onPinchEnd() }
+        act { selectZoom(Zoom.Ratio(1f)) }
+        assertTrue(camera.lensLocked)
+        assertEquals(Zoom.WideLens, camera.zoom?.current)
+        assertEquals(listOf<Zoom>(Zoom.WideLens), settings.savedZooms)
+        assertEquals(emptyList(), recorder.zoomRatios)
     }
 }

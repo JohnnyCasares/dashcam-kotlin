@@ -105,7 +105,15 @@ fun GalleryScreen(
         if (state.deleteFailed) {
             MessageBar(
                 Strings.DELETE_FAILED,
-                onDismiss = viewModel::dismissDeleteError,
+                onClick = viewModel::dismissDeleteError,
+                background = DashCamColors.Warning,
+                color = DashCamColors.Background,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
+            )
+        } else if (state.lastVideoMissing) {
+            MessageBar(
+                Strings.VIDEO_MISSING,
+                onClick = viewModel::refresh,
                 background = DashCamColors.Warning,
                 color = DashCamColors.Background,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),

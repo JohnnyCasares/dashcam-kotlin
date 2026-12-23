@@ -15,6 +15,10 @@ object Strings {
     const val TRY_AGAIN = "Try again"
     const val KEEP_APP_OPEN = "Keep this app open to record"
 
+    const val WIDE = "Wide"
+    const val WIDE_LENS = "Wide lens"
+    const val LENS_LOCKED = "Stop recording to change lens"
+
     const val PERMISSION_TITLE = "Camera access needed"
     const val PERMISSION_TEXT =
         "DashCam uses the camera to record and the microphone for sound. " +
@@ -34,6 +38,8 @@ object Strings {
     const val PLAYBACK_FAILED = "This video can't be played"
     const val STORAGE_UNAVAILABLE = "Phone storage is not available."
 
+    const val VIDEO_MISSING = "Your last video is safe but not in this list yet. Tap to try again."
+
     const val DELETE = "Delete"
     const val CANCEL = "Cancel"
     const val DELETE_TITLE = "Delete this video?"
@@ -52,6 +58,10 @@ object Strings {
     const val STOP = "Stop"
     const val RECORDING_CHANNEL = "Recording"
     const val ALERT_CHANNEL = "Recording problems"
+
+    fun zoomLabel(ratio: String) = "${ratio}x"
+
+    fun zoomDescription(ratio: String) = "Zoom $ratio times"
 
     fun recordingTime(time: String) = "Recording $time"
 
@@ -91,7 +101,7 @@ object Strings {
             StopReason.CameraLost, StopReason.Error -> "Recording stopped unexpectedly. Video saved."
         }
         is Notice.NotSaved -> "Recording stopped before any video was captured."
-        Notice.SavedLater -> "The video is safe but not in the gallery yet. Open Gallery to try again."
+        is Notice.SavedLater -> "The video is safe but not in the gallery yet. Open Gallery to try again."
         Notice.StorageLowCannotStart -> "Not enough free space. Delete some videos to record."
         Notice.StorageUnavailable -> STORAGE_UNAVAILABLE
     }

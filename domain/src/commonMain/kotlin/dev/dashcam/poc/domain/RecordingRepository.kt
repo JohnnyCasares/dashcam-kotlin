@@ -3,7 +3,7 @@ package dev.dashcam.poc.domain
 import kotlinx.coroutines.flow.StateFlow
 
 interface RecordingRepository {
-    /** Newest first; null until the first [refresh] completes. */
+    /** Newest first; null until the first [refresh] completes. A recording has the id of its draft. */
     val recordings: StateFlow<List<Recording>?>
 
     /**

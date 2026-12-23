@@ -49,7 +49,7 @@ class PreviewStream(val texture: SurfaceTexture, val bufferSize: Size, val senso
 - `AndroidPlatformViews.CameraPreview` shows a `TextureView` in an `AndroidView`, keyed on the stream: `setSurfaceTexture(stream.texture)` once, and a listener whose `onSurfaceTextureDestroyed` returns **false**. A later view, even in a new Activity, attaches to the same texture. Skip attaching if `texture.isReleased`.
 - **During a recording never call** `bind`, `unbind`, `setSurfaceProvider`, `invalidate`, or change any target rotation.
 
-*Implementation note:* when a window is hidden, `TextureView` drops its texture and comes back with an empty one of its own. The view (`androidApp/.../CameraPreviewView.kt`) therefore attaches the stream in `onSurfaceTextureAvailable`, and only there: on Android 15 the first texture of a view keeps a frame rate listener that cannot be removed, which leaked the Activity during a recording. The frame listener is removed in `onSurfaceTextureDestroyed`, unless a newer view has borrowed the stream.
+*Implementation note:* on Android 15 `TextureView` puts a frame rate listener, which cannot be removed, on the texture it holds whenever it creates its layer. On a stream texture that keeps the Activity in memory for the rest of the recording. Two rules in `androidApp/.../CameraPreviewView.kt` avoid it. The stream is attached only in `onSurfaceTextureAvailable`, after the layer was made with an empty texture. And because a hidden window destroys only the layer, not the texture, the `TextureView` sits in a container that removes it while the window is hidden and adds it again afterwards, so it always starts with an empty texture. Measured on the test phone after record, Home, return, swipe from Recents: 1 Activity retained without the container, 0 with it. The frame listener is removed in `onSurfaceTextureDestroyed`, unless a newer view has borrowed the stream.
 
 With no view attached, the camera keeps delivering frames and the queue drops old ones. Encoding uses a separate surface.
 
@@ -232,7 +232,7 @@ The app being not visible while Starting after `recorder.start()` without `holds
 *Changes after the review of v2:*
 
 - The app becoming not visible is ignored while Stopping, with or without a permit; the first reason stays.
-- If `commit()` throws, the notice is `SavedLater`, not NotSaved: the footage still exists. The draft stops counting as active, and the next `refresh()` (opening the gallery) or launch saves it.
+- If `commit()` throws, the notice is `SavedLater`, not NotSaved: the footage still exists. The gallery refreshes itself at once and shows a message with a retry while the video is missing; when the video appears in the list, the session replaces the notice with `Saved`. The draft stops counting as active, and the next `refresh()` (opening the gallery) or launch saves it.
 - The first specific camera problem is kept through Stopping and shown afterwards; Unknown and Timeout are only used when nothing better was reported.
 - `Progress` carries `hasAudio`, read from CameraX's audio state, so sound lost during a recording shows on screen and in the notification.
 - An unreadable file under 256 KB is read three times, 200 ms apart, before it is deleted. Failed reads are not cached.

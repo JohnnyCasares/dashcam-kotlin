@@ -49,7 +49,7 @@ class RecordingAlertsTest {
         val unexpected = StopReason.entries - StopReason.User
         val alerting = unexpected.map { Notice.Saved(it) } +
             unexpected.map { Notice.NotSaved(it) } +
-            Notice.SavedLater
+            Notice.SavedLater("video", StopReason.Error)
         val silent = listOf(
             Notice.Saved(StopReason.User),
             Notice.NotSaved(StopReason.User),

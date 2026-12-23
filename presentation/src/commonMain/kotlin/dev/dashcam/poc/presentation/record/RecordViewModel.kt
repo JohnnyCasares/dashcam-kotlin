@@ -10,7 +10,13 @@ import dev.dashcam.poc.domain.PermissionStatus
 import dev.dashcam.poc.domain.Phase
 import dev.dashcam.poc.domain.RecordingSession
 import dev.dashcam.poc.domain.SessionState
+import dev.dashcam.poc.domain.SettingsRepository
 import dev.dashcam.poc.domain.StopReason
+import dev.dashcam.poc.domain.Zoom
+import dev.dashcam.poc.domain.ZoomState
+import dev.dashcam.poc.domain.isBusy
+import dev.dashcam.poc.domain.usesSameLensAs
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -25,25 +31,40 @@ import kotlin.time.Duration.Companion.seconds
 
 sealed interface RecordUiState {
     data class NeedsPermission(val permanent: Boolean) : RecordUiState
-    data class Camera(val phase: Phase, val notice: Notice?, val micMissing: Boolean) : RecordUiState
+    data class Camera(
+        val phase: Phase,
+        val notice: Notice?,
+        val micMissing: Boolean,
+        val zoom: ZoomState?,
+        /** The user tried to change the lens during a recording. */
+        val lensLocked: Boolean,
+    ) : RecordUiState
 }
 
 class RecordViewModel(
     private val session: RecordingSession,
     private val permissions: PermissionGateway,
+    private val settings: SettingsRepository,
 ) : ViewModel() {
 
     private val permissionState = MutableStateFlow(permissions.current())
+    private val lensLocked = MutableStateFlow(false)
+    private var lensLockedTimer: Job? = null
     private var visible = false
+    private var hasPinched = false
 
-    val uiState: StateFlow<RecordUiState> = combine(session.state, permissionState, ::toUiState)
-        .stateIn(viewModelScope, SharingStarted.Eagerly, toUiState(session.state.value, permissionState.value))
+    val uiState: StateFlow<RecordUiState> =
+        combine(session.state, permissionState, lensLocked, ::toUiState).stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            toUiState(session.state.value, permissionState.value, lensLocked.value),
+        )
 
     init {
         viewModelScope.launch {
             session.state.map { it.notice }.distinctUntilChanged().collectLatest { notice ->
                 if (notice == Notice.Saved(StopReason.User)) {
-                    delay(SAVED_NOTICE_DURATION)
+                    delay(MESSAGE_DURATION)
                     session.dismissNotice()
                 }
             }
@@ -79,9 +100,52 @@ class RecordViewModel(
         }
     }
 
+    fun selectZoom(zoom: Zoom) {
+        val state = session.state.value
+        val current = state.zoom?.current ?: return
+        if (state.phase.isBusy && !zoom.usesSameLensAs(current)) {
+            showLensLocked()
+            return
+        }
+        session.setZoom(zoom)
+        saveZoom(zoom)
+    }
+
+    /** Ignored on the wide lens, which has no zoom. */
+    fun onPinch(factor: Float) {
+        val current = session.state.value.zoom?.current as? Zoom.Ratio ?: return
+        session.setZoom(Zoom.Ratio(current.value * factor))
+        hasPinched = true
+    }
+
+    /** Saved only now, because a pinch passes through many values. */
+    fun onPinchEnd() {
+        if (!hasPinched) return
+        hasPinched = false
+        session.state.value.zoom?.let { saveZoom(it.current) }
+    }
+
+    fun dismissLensLocked() {
+        lensLockedTimer?.cancel()
+        lensLocked.value = false
+    }
+
     fun retryCamera() = session.retry()
 
     fun dismissNotice() = session.dismissNotice()
+
+    private fun saveZoom(zoom: Zoom) {
+        viewModelScope.launch { settings.setZoom(zoom) }
+    }
+
+    private fun showLensLocked() {
+        lensLocked.value = true
+        lensLockedTimer?.cancel()
+        lensLockedTimer = viewModelScope.launch {
+            delay(MESSAGE_DURATION)
+            lensLocked.value = false
+        }
+    }
 
     private fun request(wanted: Set<AppPermission>) {
         viewModelScope.launch { onPermissions(permissions.request(wanted)) }
@@ -96,12 +160,18 @@ class RecordViewModel(
         session.setCameraWanted(visible && permissionState.value.camera == PermissionStatus.Granted)
     }
 
-    private fun toUiState(session: SessionState, permissions: PermissionState): RecordUiState =
+    private fun toUiState(
+        session: SessionState,
+        permissions: PermissionState,
+        lensLocked: Boolean,
+    ): RecordUiState =
         if (permissions.camera == PermissionStatus.Granted) {
             RecordUiState.Camera(
                 phase = session.phase,
                 notice = session.notice,
                 micMissing = permissions.microphone != PermissionStatus.Granted,
+                zoom = session.zoom,
+                lensLocked = lensLocked,
             )
         } else {
             RecordUiState.NeedsPermission(
@@ -110,6 +180,6 @@ class RecordViewModel(
         }
 
     private companion object {
-        val SAVED_NOTICE_DURATION = 4.seconds
+        val MESSAGE_DURATION = 4.seconds
     }
 }

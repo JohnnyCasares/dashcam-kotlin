@@ -39,6 +39,11 @@ What the user sees:
 
 **Finding the wide lens** (data layer, once): only when the main camera's minimum is 1.0 or more. Among `availableCameraInfos`, take rear cameras other than the default that support FHD and whose horizontal angle `2*atan(sensorWidth / (2*focalLength))` is at least 85 degrees; if several, the widest. Read the values with `Camera2CameraInfo`. On this phone id 21 gives about 97 degrees and lists 1920x1080; id 22 does not list it. If opening it fails, the adapter opens the main camera instead and reports `hasWideLens = false` in CameraReady; the session then uses 1x, and `Wide` stays hidden until the next launch.
 
+*Implementation notes:*
+- The angle alone picked the wrong camera. CameraX lists more cameras than expected: 61 (logical) and 100 repeat the main lens with its wrong sensor size, so they look 107 degrees wide, and recording from 61 takes the phone's camera service down for about 5 seconds. A wide lens must therefore also have a **shorter focal length than the main lens** (21: 1.86 mm; main, 61 and 100: 5.43 mm).
+- A wide lens that reports a fault, or is not ready after 4 seconds, is replaced by the main lens. The main lens is opened 1 second later, because CameraX gives up on a camera opened before it notices that the service is gone; after that it waits for the service by itself. Tested with camera 61 as a really broken lens.
+- A wide lens that fails after it was ready is not offered again either, so that "Try again" opens the main lens.
+
 ## A3. Domain
 
 ```kotlin
@@ -69,9 +74,10 @@ data class ZoomState(val current: Zoom, val capabilities: ZoomCapabilities)
 - `setZoom(zoom: Zoom)`, main thread like the rest. Ignored unless the camera is Ready, Starting, Recording or Stopping.
   - **Ratio on the main lens:** clamp to the range, `recorder.setZoomRatio`, update the state. No phase change.
   - **Change of lens:** accepted only in Ready; closes and reopens the camera as a quality change does today.
-- `openedQuality` becomes `openedConfig`. `settle()` reopens only if quality or lens differ, **never for a ratio**.
+- `settle()` reopens only if the quality differs, **never for a ratio**.
+- *Implementation note:* the session reads the saved zoom once, when it is created, and owns it from then on. Comparing the lens with the settings in `settle()` would undo a lens change until it is saved.
 - On CameraReady the session clamps the saved ratio to the range that came with the event.
-- The session does not write settings. `RecordViewModel` calls `session.setZoom` for every change and `settings.setZoom` on a tap or when the pinch ends, so a pinch is not one disk write per frame. The settings collector ignores a value equal to the current one.
+- The session does not write settings. `RecordViewModel` calls `session.setZoom` for every change and `settings.setZoom` on a tap or when the pinch ends, so a pinch is not one disk write per frame.
 
 ## A4. Data
 
@@ -84,17 +90,17 @@ data class ZoomState(val current: Zoom, val capabilities: ZoomCapabilities)
 
 New `ZoomControl` composable in the content area of `ControlsLayout`, against the control strip and centred on the record button. The record, Gallery and Settings buttons do not move.
 
-- **Portrait:** a horizontal row directly above the strip. **Landscape:** a vertical column directly beside it.
+- **Portrait:** a horizontal row directly above the strip. **Landscape:** a vertical column directly beside it, using the full safe height, because five buttons just fit on the test phone.
 - Buttons 56 dp round, 8 dp apart, translucent dark background, 18 sp bold; the selected one is filled. Five need 312 dp. If less is available, drop `3x`, then `5x`.
 - Between presets, the closest lower preset is selected and shows the real value, for example `2.4x`.
 - `MessageBar` moves above the row (portrait) or keeps clear of the column (landscape), so neither covers the other.
-- Pinch on the whole preview: `detectTransformGestures`, new ratio = current ratio x gesture zoom.
+- Pinch on the whole preview: `detectTransformGestures`, new ratio = current ratio x gesture zoom. On the wide lens it does nothing, also between recordings.
 - Accessibility: "Zoom 2 times", with the selected state. Pinch is never the only way, since presets do the same job.
 - Hidden until the camera is ready.
 
 ## A6. Unit tests
 
-`RecordingSession`: ratio clamped below and above; ratio in Ready and Recording calls the recorder once, without close or open; ratio does not alter phase or elapsed time; saved ratio passed to `openCamera`; saved ratio outside a new range is clamped; lens change in Ready reopens once; lens change while Recording ignored; quality change still reopens; ratio ignored in CameraOff, Opening and Failed; settings echo causes no second call; saved wide lens with `hasWideLens = false` becomes 1x, without reopening again.
+`RecordingSession`: ratio clamped below and above; ratio in Ready and Recording calls the recorder once, without close or open; ratio does not alter phase or elapsed time; saved ratio passed to `openCamera`; saved ratio outside a new range is clamped; lens change in Ready reopens once; lens change while Recording ignored; quality change still reopens; ratio ignored in CameraOff, Opening and Failed; saving the zoom causes no second call; saved wide lens with `hasWideLens = false` becomes 1x, without reopening again.
 `RecordViewModel`: presets for ranges 1-10, 0.6-10, 1-2 and with a wide lens; label for 2.4; pinch saves once, at its end; lens buttons disabled while recording. `PreferencesSettingsRepository`: round trip of both kinds, bad value.
 
 ## A7. Device tests

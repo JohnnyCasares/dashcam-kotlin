@@ -15,11 +15,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-/** A short message that disappears when tapped. */
+/** A short message; a tap dismisses it or acts on it. */
 @Composable
 fun MessageBar(
     text: String,
-    onDismiss: () -> Unit,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
     background: Color = DashCamColors.Overlay,
     color: Color = DashCamColors.Text,
@@ -31,7 +31,7 @@ fun MessageBar(
             .heightIn(min = 48.dp)
             .clip(PanelShape)
             .background(background)
-            .clickable(onClick = onDismiss)
+            .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         Text(text, color = color, style = MaterialTheme.typography.bodyLarge)

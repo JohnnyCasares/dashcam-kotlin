@@ -6,15 +6,21 @@ import androidx.lifecycle.Observer
 import dev.dashcam.poc.domain.CameraProblem
 import dev.dashcam.poc.domain.FinishCause
 import dev.dashcam.poc.domain.RecorderEvent
+import dev.dashcam.poc.domain.ZoomCapabilities
+import kotlin.math.atan
 
 /** Turns the camera states of one opening into events. */
-internal class CameraStateObserver(private val emit: (RecorderEvent) -> Unit) : Observer<CameraState> {
+internal class CameraStateObserver(
+    private val zoom: ZoomCapabilities,
+    private val emit: (RecorderEvent) -> Unit,
+) : Observer<CameraState> {
     /**
      * The value delivered while subscribing always describes the previous opening, because the
      * current one can only report through the main thread later.
      */
     var isSubscribing = true
-    private var isReady = false
+    var isReady = false
+        private set
 
     override fun onChanged(value: CameraState) {
         if (isSubscribing) return
@@ -23,10 +29,34 @@ internal class CameraStateObserver(private val emit: (RecorderEvent) -> Unit) : 
             emit(RecorderEvent.CameraFailed(problem))
         } else if (value.type == CameraState.Type.OPEN && !isReady) {
             isReady = true
-            emit(RecorderEvent.CameraReady)
+            emit(RecorderEvent.CameraReady(zoom))
         }
     }
 }
+
+internal data class LensGeometry(val sensorWidthMm: Float, val focalLengthMm: Float) {
+    /** The view across the long side of the sensor. */
+    val viewAngleDegrees: Double
+        get() = Math.toDegrees(2 * atan(sensorWidthMm / (2.0 * focalLengthMm)))
+}
+
+/**
+ * The widest of [lenses], or null if none is really wide.
+ *
+ * The angle alone is not enough. Phones can report a wrong sensor size, which makes the main lens
+ * look wide, and can list it again under other ids, some of which crash the camera service. Those
+ * have its focal length, while a wide lens always has a shorter one.
+ */
+internal fun <T : Any> findWideLens(main: LensGeometry, lenses: List<T>, geometryOf: (T) -> LensGeometry?): T? =
+    lenses
+        .mapNotNull { lens -> geometryOf(lens)?.let { geometry -> lens to geometry } }
+        .filter { (_, geometry) -> geometry.focalLengthMm < main.focalLengthMm }
+        .filter { (_, geometry) -> geometry.viewAngleDegrees >= SMALLEST_WIDE_ANGLE }
+        .maxByOrNull { (_, geometry) -> geometry.viewAngleDegrees }
+        ?.first
+
+/** Normal phone lenses see about 65 to 80 degrees. */
+private const val SMALLEST_WIDE_ANGLE = 85.0
 
 /** Null for errors CameraX recovers from; the session's timeouts cover failed recovery. */
 internal fun problemFor(errorCode: Int): CameraProblem? = when (errorCode) {

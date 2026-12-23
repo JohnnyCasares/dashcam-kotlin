@@ -56,8 +56,10 @@ private val screenSaver = Saver<Screen, String>(
 fun DashCamApp(dependencies: AppDependencies, platformViews: PlatformViews) {
     var screen by rememberSaveable(stateSaver = screenSaver) { mutableStateOf(Screen.Record) }
     val savedScreens = rememberSaveableStateHolder()
-    val recordViewModel = viewModel { RecordViewModel(dependencies.session, dependencies.permissions) }
-    val galleryViewModel = viewModel { GalleryViewModel(dependencies.repository) }
+    val recordViewModel = viewModel {
+        RecordViewModel(dependencies.session, dependencies.permissions, dependencies.settings)
+    }
+    val galleryViewModel = viewModel { GalleryViewModel(dependencies.repository, dependencies.session.state) }
     val settingsViewModel = viewModel { SettingsViewModel(dependencies) }
 
     LifecycleStartEffect(dependencies) {

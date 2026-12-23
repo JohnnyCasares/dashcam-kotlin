@@ -2,13 +2,17 @@ package dev.dashcam.poc.presentation.gallery
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.dashcam.poc.domain.Notice
 import dev.dashcam.poc.domain.Recording
 import dev.dashcam.poc.domain.RecordingRepository
+import dev.dashcam.poc.domain.SessionState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -19,9 +23,14 @@ data class GalleryUiState(
     val storageUnavailable: Boolean = false,
     val awaitingDeleteConfirmation: Recording? = null,
     val deleteFailed: Boolean = false,
+    /** The last recording could not be added to the list yet; a refresh tries again. */
+    val lastVideoMissing: Boolean = false,
 )
 
-class GalleryViewModel(private val repository: RecordingRepository) : ViewModel() {
+class GalleryViewModel(
+    private val repository: RecordingRepository,
+    session: StateFlow<SessionState>,
+) : ViewModel() {
 
     private val screenState = MutableStateFlow(GalleryUiState())
 
@@ -32,6 +41,16 @@ class GalleryViewModel(private val repository: RecordingRepository) : ViewModel(
                 SharingStarted.Eagerly,
                 GalleryUiState(recordings = repository.recordings.value),
             )
+
+    init {
+        viewModelScope.launch {
+            session.map { it.notice is Notice.SavedLater }.distinctUntilChanged().collect { isMissing ->
+                screenState.update { it.copy(lastVideoMissing = isMissing) }
+                // The gallery may be open already, so nobody would open it to try again.
+                if (isMissing) refresh()
+            }
+        }
+    }
 
     fun refresh() {
         viewModelScope.launch {

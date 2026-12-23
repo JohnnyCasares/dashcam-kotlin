@@ -4,6 +4,7 @@ import dev.dashcam.poc.domain.AppPermission
 import dev.dashcam.poc.domain.AppSettings
 import dev.dashcam.poc.domain.BackgroundCapture
 import dev.dashcam.poc.domain.CameraCapabilities
+import dev.dashcam.poc.domain.CameraConfig
 import dev.dashcam.poc.domain.FinishCause
 import dev.dashcam.poc.domain.PermissionGateway
 import dev.dashcam.poc.domain.PermissionState
@@ -15,6 +16,8 @@ import dev.dashcam.poc.domain.RecordingRepository
 import dev.dashcam.poc.domain.SettingsRepository
 import dev.dashcam.poc.domain.VideoQuality
 import dev.dashcam.poc.domain.VideoRecorder
+import dev.dashcam.poc.domain.Zoom
+import dev.dashcam.poc.domain.ZoomCapabilities
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,14 +29,20 @@ class FakeVideoRecorder : VideoRecorder {
     override val events: Flow<RecorderEvent> = channel.receiveAsFlow()
     var isOpen = false
     var openCount = 0
-    var openResult: RecorderEvent = RecorderEvent.CameraReady
+    var openResult: RecorderEvent =
+        RecorderEvent.CameraReady(ZoomCapabilities(min = 1f, max = 10f, hasWideLens = true))
+    val zoomRatios = mutableListOf<Float>()
     var recordingWithAudio: Boolean? = null
     private var draftId = ""
 
-    override fun openCamera(quality: VideoQuality) {
+    override fun openCamera(config: CameraConfig) {
         isOpen = true
         openCount++
         channel.trySend(openResult)
+    }
+
+    override fun setZoomRatio(ratio: Float) {
+        zoomRatios += ratio
     }
 
     override fun closeCamera() {
@@ -115,8 +124,15 @@ object FakeBackgroundCapture : BackgroundCapture {
 class FakeSettingsRepository : SettingsRepository {
     override val settings = MutableStateFlow(AppSettings())
 
+    val savedZooms = mutableListOf<Zoom>()
+
     override suspend fun setVideoQuality(quality: VideoQuality) {
-        settings.value = AppSettings(quality)
+        settings.value = settings.value.copy(videoQuality = quality)
+    }
+
+    override suspend fun setZoom(zoom: Zoom) {
+        savedZooms += zoom
+        settings.value = settings.value.copy(zoom = zoom)
     }
 }
 

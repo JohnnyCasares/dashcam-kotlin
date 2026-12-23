@@ -6,12 +6,37 @@ import android.graphics.Matrix
 import android.graphics.RectF
 import android.graphics.SurfaceTexture
 import android.view.TextureView
+import android.view.View
+import android.widget.FrameLayout
 import dev.dashcam.poc.data.PreviewStream
 import kotlin.math.max
 
-/** Shows a [PreviewStream] cropped to fill the view, and never destroys it. */
+/**
+ * Shows a [PreviewStream] while its window is visible, cropped to fill, and never destroys it.
+ *
+ * A hidden `TextureView` keeps its texture, and on Android 15 it puts a frame rate listener on that
+ * texture when it is shown again. The listener cannot be removed and would keep the Activity in
+ * memory for the rest of the recording, so the inner view leaves the window whenever it is hidden.
+ */
 @SuppressLint("ViewConstructor")
-class CameraPreviewView(context: Context, private val stream: PreviewStream) :
+class CameraPreviewView(context: Context, stream: PreviewStream) : FrameLayout(context) {
+
+    private val streamView = StreamView(context, stream)
+
+    fun setDisplayRotation(rotation: Int) = streamView.setDisplayRotation(rotation)
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility != View.VISIBLE) {
+            removeView(streamView)
+        } else if (streamView.parent == null) {
+            addView(streamView)
+        }
+    }
+}
+
+@SuppressLint("ViewConstructor")
+private class StreamView(context: Context, private val stream: PreviewStream) :
     TextureView(context), TextureView.SurfaceTextureListener {
 
     private var displayRotation = 0
@@ -31,9 +56,8 @@ class CameraPreviewView(context: Context, private val stream: PreviewStream) :
     }
 
     /**
-     * The view starts with an empty texture of its own, also after its window was hidden. The
-     * stream must not be attached any earlier: Android 15 leaves a frame rate listener on the first
-     * texture, with no public way to remove it, and that would keep the Activity in memory.
+     * The view starts with an empty texture of its own whenever it enters a window. The stream must
+     * not be attached any earlier, because that first texture gets the frame rate listener.
      */
     override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) = attachStream()
 
