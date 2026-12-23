@@ -19,8 +19,8 @@ android {
         applicationId = "dev.dashcam.poc"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 5
-        versionName = "4.1"
+        versionCode = 6
+        versionName = "5.0"
     }
 
     buildTypes {

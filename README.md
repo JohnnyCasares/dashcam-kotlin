@@ -7,6 +7,12 @@ the shared code already compiles for iOS, but there is no iOS app yet.
 - **Recording continues in the background**: use navigation or music, or switch the screen off. A
   notification shows the running time and has a Stop button. Swiping the app away from the recent
   apps does not stop the recording either.
+- **Long recordings become short clips** of 1, 3, 5 or 10 minutes, without a gap between them, or stay one file if
+  you prefer. The gallery shows them as one trip, and the player goes on from clip to clip.
+- **Old videos make room for new ones.** When storage runs low, the oldest clips are deleted and recording goes on; in
+  Settings you can have it stop instead. You can also have clips deleted after some days, weeks, months or years,
+  which is off until you choose it.
+- **Keep** a clip with the lock next to it, and it is never deleted automatically.
 - **Settings** offers three video qualities, from about 4.5 GB down to 1 GB per hour, and shows how
   much recording time is left with each. A change during a recording applies to the next one.
 - **Zoom** with large buttons, also during a recording, or by pinching the preview. The choice is kept.
@@ -17,13 +23,15 @@ the shared code already compiles for iOS, but there is no iOS app yet.
 
 The design and the reasons behind it are in [docs/PLAN.md](docs/PLAN.md) and, for background
 recording and settings, [docs/PLAN-V2.md](docs/PLAN-V2.md), which wins where they differ. Zoom and
-recording with both cameras are in [docs/PLAN-V3.md](docs/PLAN-V3.md).
+recording with both cameras are in [docs/PLAN-V3.md](docs/PLAN-V3.md), clips, trips and clean-up in
+[docs/PLAN-V5.md](docs/PLAN-V5.md).
 
 ## Download
 
 Get the APK from the [latest release](https://github.com/JohnnyCasares/dashcam-kotlin/releases/latest) and open it on
 a phone with Android 9 or newer. Android asks once to allow installing apps from your browser. Newer releases install
-over older ones and keep your videos.
+over older ones and keep your videos. If you update from 4.1 or older with videos on the phone, the app first tells you
+that it can delete the oldest ones, and does not do so before you have answered.
 
 ## Modules
 
@@ -53,11 +61,11 @@ adb install -r androidApp/build/outputs/apk/debug/androidApp-debug.apk
 The debug build is a separate app, **DashCam Dev** (`dev.dashcam.poc.debug`). It installs beside the release and keeps
 its own videos. Both share the camera: opening one can end a recording in the other.
 
-Tests on a real phone are described in section 9 of the first two plans and section A7 of the third.
+Tests on a real phone are described in section 9 of the plans, and section A7 of the third.
 Section B8 there sets up an emulator with two cameras.
 
-The release keeps its videos in `Android/data/dev.dashcam.poc/files/Movies/recordings`
-on the phone, reachable over USB or `adb pull`.
+The release keeps its videos in `Android/data/dev.dashcam.poc/files/Movies/recordings` on the phone, and the ones you
+keep in `recordings-kept` next to it. Both are reachable over USB or `adb pull`.
 
 ## Known limits
 
@@ -75,7 +83,10 @@ on the phone, reachable over USB or `adb pull`.
 - Recording with both cameras was tested only on an emulator, so its frame rate, heat and battery use on a real
   phone are unknown. If one camera fails, the recording ends and is saved. A rear camera that
   freezes without reporting an error is not noticed.
-- There is no loop recording: when storage runs low, recording stops.
-- If the app is killed, the last seconds of the video can be missing.
+- Clips are deleted while the app is open or recording, not at the exact moment they become old. If the phone's clock
+  is wrong by less than a week, they can go that much too early.
+- If all clips that may be deleted are too small to be worth it, recording stops when storage runs low.
+- Do not install 4.1 over 5.0: it would not show the clips you keep.
+- If the app is killed, the last seconds of the video can be missing, or a clip that had just begun cannot be played.
 - Turning the phone during a recording does not change the orientation of that video.
 - Tested on one phone only (POCO X3 NFC, Android 15).
