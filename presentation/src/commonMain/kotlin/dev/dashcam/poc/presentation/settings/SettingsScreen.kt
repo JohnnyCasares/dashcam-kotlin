@@ -61,7 +61,7 @@ fun SettingsScreen(
         onPauseOrDispose {}
     }
     DisposableEffect(viewModel) {
-        onDispose { viewModel.discardRetention() }
+        onDispose { viewModel.leaveRetention() }
     }
     state.retention.question?.let { question ->
         ConfirmDialog(

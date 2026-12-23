@@ -24,6 +24,7 @@ import dev.dashcam.poc.presentation.settings.QualitySupport
 import dev.dashcam.poc.presentation.settings.RetentionChoice
 import dev.dashcam.poc.presentation.settings.SettingsViewModel
 import dev.dashcam.poc.presentation.settings.SoundUiState
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
@@ -178,6 +179,47 @@ class SettingsViewModelTest {
         viewModel.discardRetention()
         viewModel.confirmRetention()
         assertNull(state.retention.question)
+        assertEquals(RetentionChoice(null, ""), state.retention.choice)
+        assertNull(settings.settings.value.deleteAfter)
+        assertEquals(emptyList(), repository.deleted)
+    }
+
+    /** Presses Save, leaves the page while the videos are still being listed, and lets that end. */
+    private fun Harness.saveAndLeaveAtOnce() {
+        repository.refreshGate = CompletableDeferred()
+        choose(RetentionUnit.Days, "2")
+        viewModel.saveRetention()
+        viewModel.leaveRetention()
+        assertNull(settings.settings.value.deleteAfter)
+        repository.refreshGate?.complete(Unit)
+    }
+
+    @Test
+    fun leavingAtOnceStillSavesWhatNeedsNoQuestion() = settingsTest {
+        saveAndLeaveAtOnce()
+        assertEquals(twoDays, settings.settings.value.deleteAfter)
+        assertEquals(emptyList(), repository.deleted)
+    }
+
+    @Test
+    fun leavingAtOnceSavesAndDeletesNothingThatNeedsAQuestion() = settingsTest {
+        repository.stored = listOf(oldClip)
+        saveAndLeaveAtOnce()
+        assertNull(settings.settings.value.deleteAfter)
+        assertNull(state.retention.question)
+        assertEquals(RetentionChoice(null, ""), state.retention.choice)
+        assertEquals(emptyList(), repository.deleted)
+    }
+
+    @Test
+    fun leavingDropsAnOpenQuestionAndAnUnsavedChoice() = settingsTest {
+        repository.stored = listOf(oldClip)
+        choose(RetentionUnit.Days, "2")
+        viewModel.saveRetention()
+        viewModel.leaveRetention()
+        assertNull(state.retention.question)
+        choose(RetentionUnit.Days, "3")
+        viewModel.leaveRetention()
         assertEquals(RetentionChoice(null, ""), state.retention.choice)
         assertNull(settings.settings.value.deleteAfter)
         assertEquals(emptyList(), repository.deleted)

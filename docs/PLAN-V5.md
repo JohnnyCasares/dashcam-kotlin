@@ -308,7 +308,8 @@ Gallery, Record and Settings lie side by side in a pager, in the order of their 
 - **Touch:** a slide starts after three times the usual distance (24 dp), so lists, buttons and an unsteady finger come first. Under 24 dp, a touch on a button is still a tap. Two fingers zoom. A touch stays what it began as: a second finger does not turn a slide into a zoom, and a pinch that ends with one finger does not slide. A number field being edited keeps sideways swipes for its cursor.
 - **Camera:** on as soon as any part of the record page is in view, off one second after the last part has left. So it is already starting while the page slides in, and sliding to and fro does not switch it. When the app is hidden, it goes off at once, as before. A recording is not affected.
 - **Only what is in view is composed.** The pager prepares one more page in the direction of the slide, which would load videos and thumbnails nobody sees; `MainPages` leaves that page empty. Hidden pages are therefore not there for screen readers either.
-- **Questions:** while a dialog of the gallery or of Settings is open, nothing slides. If it opens during a slide, its page comes back. A period that was chosen but not confirmed is dropped when Settings has left the screen, as with Cancel. The clean-up bar is no dialog and does not hold the user.
+- **Questions:** while a dialog of the gallery or of Settings is open, nothing slides. If it opens during a slide, its page comes back. A period that was chosen but not saved is dropped when Settings has left the screen, as with Cancel. If Save was pressed just before, it is still saved, unless a question would be needed. The clean-up bar is no dialog and does not hold the user.
+- Scroll positions stay when a page leaves the view.
 - The page survives rotation and process death; a restored page is never halfway.
 
 | # | Test | Pass |

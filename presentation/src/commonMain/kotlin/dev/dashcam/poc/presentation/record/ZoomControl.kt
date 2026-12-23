@@ -100,22 +100,26 @@ fun Modifier.pinchToZoom(isSliding: () -> Boolean, onPinch: (Float) -> Unit, onE
             var zoom = 1f
             var pan = Offset.Zero
             var isPinch = false
-            while (event.fingers > 0) {
-                val factor = event.calculateZoom()
-                if (!isPinch) {
-                    zoom *= factor
-                    pan += event.calculatePan()
-                    val spread = abs(1 - zoom) * event.calculateCentroidSize(useCurrent = false)
-                    // Until then a finger resting on the picture does not stop another from tapping.
-                    isPinch = maxOf(spread, pan.getDistance()) > viewConfiguration.touchSlop
+            try {
+                while (event.fingers > 0) {
+                    val factor = event.calculateZoom()
+                    if (!isPinch) {
+                        zoom *= factor
+                        pan += event.calculatePan()
+                        val spread = abs(1 - zoom) * event.calculateCentroidSize(useCurrent = false)
+                        // Until then a finger resting on the picture does not stop another from tapping.
+                        isPinch = maxOf(spread, pan.getDistance()) > viewConfiguration.touchSlop
+                    }
+                    if (isPinch) {
+                        if (factor != 1f) onPinch(factor)
+                        event.changes.forEach { it.consume() }
+                    }
+                    event = awaitPointerEvent()
                 }
-                if (isPinch) {
-                    if (factor != 1f) onPinch(factor)
-                    event.changes.forEach { it.consume() }
-                }
-                event = awaitPointerEvent()
+            } finally {
+                // Also when the page disappears under the fingers.
+                onEnd()
             }
-            onEnd()
         }
     }
 

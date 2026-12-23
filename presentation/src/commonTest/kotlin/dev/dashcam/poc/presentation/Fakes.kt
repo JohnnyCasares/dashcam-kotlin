@@ -28,6 +28,7 @@ import dev.dashcam.poc.domain.VideoQuality
 import dev.dashcam.poc.domain.VideoRecorder
 import dev.dashcam.poc.domain.Zoom
 import dev.dashcam.poc.domain.ZoomCapabilities
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -90,6 +91,9 @@ class FakeRecordingRepository : RecordingRepository {
     override val lateCommits = MutableStateFlow(emptyMap<String, LateCommit>())
     var stored = listOf<Recording>()
     var refreshError: Exception? = null
+
+    /** Holds a refresh up until it is completed. */
+    var refreshGate: CompletableDeferred<Unit>? = null
     var deleteSucceeds = true
     var setKeptSucceeds = true
     val undeletable = mutableSetOf<String>()
@@ -97,6 +101,7 @@ class FakeRecordingRepository : RecordingRepository {
     val deleted = mutableListOf<String>()
 
     override suspend fun refresh() {
+        refreshGate?.await()
         refreshError?.let { throw it }
         recordings.value = stored
     }

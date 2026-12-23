@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.ViewConfiguration
@@ -73,13 +74,17 @@ fun rememberMainPagesState(): MainPagesState {
 @Composable
 fun MainPages(state: MainPagesState, canSlide: Boolean, content: @Composable (MainPage) -> Unit) {
     val touch = LocalViewConfiguration.current
+    // The pager keeps the state of its pages, but not of a part that left before the page did.
+    val savedPages = rememberSaveableStateHolder()
     CompositionLocalProvider(LocalViewConfiguration provides remember(touch) { DeliberateTouch(touch) }) {
         HorizontalPager(state.pager, Modifier.fillMaxSize(), userScrollEnabled = canSlide) { index ->
             val page = MainPage.entries[index]
             // The pager also prepares the page after the next one, which would load videos nobody sees.
             val isInView by remember(state, page) { derivedStateOf { state.isInView(page) } }
             if (isInView) {
-                CompositionLocalProvider(LocalViewConfiguration provides touch) { content(page) }
+                savedPages.SaveableStateProvider(page.name) {
+                    CompositionLocalProvider(LocalViewConfiguration provides touch) { content(page) }
+                }
             }
         }
     }

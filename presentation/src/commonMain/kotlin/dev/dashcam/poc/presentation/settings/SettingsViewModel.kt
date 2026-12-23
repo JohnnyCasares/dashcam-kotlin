@@ -120,6 +120,7 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
     private val phone = MutableStateFlow(PhoneState(permissions.current()))
     private val retention = MutableStateFlow(RetentionEdit())
     private var retentionCheck: Job? = null
+    private var canAsk = true
 
     val uiState: StateFlow<SettingsUiState> =
         combine(dependencies.settings.settings, dependencies.session.state, phone, retention, ::toUiState).stateIn(
@@ -193,19 +194,22 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
         val choice = retention.value.choice?.takeIf { it.isComplete } ?: return
         val period = choice.period
         retentionCheck?.cancel()
+        canAsk = true
         retentionCheck = viewModelScope.launch {
             val expired = try {
                 period?.let { dependencies.cleanup.findExpired(it) }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                retention.update { it.copy(storageUnavailable = true) }
+                if (canAsk) retention.update { it.copy(storageUnavailable = true) } else discardRetention()
                 return@launch
             }
             if (expired == null || expired.ids.isEmpty()) {
                 applyRetention(period, agreed = null)
-            } else {
+            } else if (canAsk) {
                 retention.update { it.copy(question = expired, storageUnavailable = false) }
+            } else {
+                discardRetention()
             }
         }
     }
@@ -215,7 +219,14 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
         applyRetention(agreed.period, agreed)
     }
 
-    /** Also when the page is left: an unanswered question is a no. */
+    /**
+     * The page is left: an unanswered question is a no. A choice being saved is still saved, unless it
+     * turns out that the user would have to be asked.
+     */
+    fun leaveRetention() {
+        if (retentionCheck?.isActive == true) canAsk = false else discardRetention()
+    }
+
     fun discardRetention() {
         retentionCheck?.cancel()
         retention.value = RetentionEdit()
