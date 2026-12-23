@@ -300,7 +300,26 @@ One saved setting, `record_sound`, on by default. A microphone button on the rec
 | 84 phone | 20 s clips: on, off, on. Measure loudness, never listen; delete afterwards | Digital silence exactly while off |
 | 85 P+L | Record screen and Settings with font 200% at 360 dp; permission refused | Nothing overlaps; record button where it was; states told apart |
 
-## 11. Steps
+## 11. Sliding between the pages (5.1)
+
+Gallery, Record and Settings lie side by side in a pager, in the order of their buttons. The page follows the finger. The buttons and Back use the same movement; from Gallery to Settings the app jumps, because the way leads past the camera.
+
+- **Trip and player open on top.** The pager is not composed meanwhile, so nothing slides beneath them. A later page that isn't one of the three opens in the same way.
+- **Touch:** a slide starts after three times the usual distance (24 dp), so lists, buttons and an unsteady finger come first. Under 24 dp, a touch on a button is still a tap. Two fingers zoom. A touch stays what it began as: a second finger does not turn a slide into a zoom, and a pinch that ends with one finger does not slide. A number field being edited keeps sideways swipes for its cursor.
+- **Camera:** on as soon as any part of the record page is in view, off one second after the last part has left. So it is already starting while the page slides in, and sliding to and fro does not switch it. When the app is hidden, it goes off at once, as before. A recording is not affected.
+- **Only what is in view is composed.** The pager prepares one more page in the direction of the slide, which would load videos and thumbnails nobody sees; `MainPages` leaves that page empty. Hidden pages are therefore not there for screen readers either.
+- **Questions:** while a dialog of the gallery or of Settings is open, nothing slides. If it opens during a slide, its page comes back. A period that was chosen but not confirmed is dropped when Settings has left the screen, as with Cancel. The clean-up bar is no dialog and does not hold the user.
+- The page survives rotation and process death; a restored page is never halfway.
+
+| # | Test | Pass |
+|---|---|---|
+| 86 P+L | Every way by slide, button and Back; 15 dp nudge; slow short and long drags; vertical swipe; flings | Expected page each time; a nudge and a short slow drag return |
+| 87 | Idle: count `phase=Opening` while dragging to and fro and flinging | At most once per stay; off in Gallery and Settings |
+| 88 | Two fingers apart, side by side, pinch then one finger, slide then second finger; tap with a finger resting | As in "Touch" |
+| 89 | 60 with continuous sliding; Activity count after leaving by Back and Home with slides | Seams as in 60, camera not reopened, one Activity |
+| 90 | Dialogs, trip, process death on Settings, back gesture from both edges | No slide under a dialog or trip; same page back; Back leads to Record |
+
+## 12. Steps
 
 Each step ends with unit tests, the listed device tests and a commit. The app works after each one.
 
@@ -315,7 +334,7 @@ Each step ends with unit tests, the listed device tests and a commit. The app wo
 
 If test 61 shows seams over 50 ms or broken files on the phone, stop and use `stop()`/`start()` with the same events. The Settings text then says "with short gaps".
 
-## 12. Known limits
+## 13. Known limits
 
 - Clips can be up to a keyframe interval longer than chosen (about 1 s).
 - Updating CameraX needs tests 60 and 61 again.

@@ -25,7 +25,6 @@ import dev.dashcam.poc.domain.Recording
 import dev.dashcam.poc.domain.Trip
 import dev.dashcam.poc.presentation.CenteredMessage
 import dev.dashcam.poc.presentation.DashCamColors
-import dev.dashcam.poc.presentation.PlatformViews
 import dev.dashcam.poc.presentation.PrimaryButton
 import dev.dashcam.poc.presentation.Strings
 import dev.dashcam.poc.presentation.TopBar
@@ -34,7 +33,6 @@ import dev.dashcam.poc.presentation.formatDate
 @Composable
 fun GalleryScreen(
     viewModel: GalleryViewModel,
-    platformViews: PlatformViews,
     recordingBar: @Composable () -> Unit,
     question: @Composable () -> Unit,
     onOpenTrip: (Trip) -> Unit,
@@ -43,7 +41,6 @@ fun GalleryScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     LaunchedEffect(viewModel) { viewModel.refresh() }
-    platformViews.BackHandler(enabled = true, onBack)
 
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
         Column {

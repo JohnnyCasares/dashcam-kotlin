@@ -63,7 +63,9 @@ class RecordViewModel(
     private val soundSwitch = SoundSwitch(settings, permissions)
     private val hint = MutableStateFlow<RecordHint?>(null)
     private var hintTimer: Job? = null
-    private var visible = false
+    private var isAppVisible = false
+    private var isInUse = false
+    private var leaving: Job? = null
     private var hasPinched = false
 
     val uiState: StateFlow<RecordUiState> =
@@ -84,8 +86,26 @@ class RecordViewModel(
         }
     }
 
-    fun onVisibleChanged(isVisible: Boolean) {
-        visible = isVisible
+    fun onAppVisibleChanged(isVisible: Boolean) {
+        isAppVisible = isVisible
+        updateCameraWanted()
+    }
+
+    /** The camera stays on for a moment, so that sliding to and fro does not switch it again and again. */
+    fun onInViewChanged(isInView: Boolean) {
+        leaving?.cancel()
+        if (isInView) {
+            setInUse(true)
+        } else {
+            leaving = viewModelScope.launch {
+                delay(CAMERA_LINGER)
+                setInUse(false)
+            }
+        }
+    }
+
+    private fun setInUse(isInUse: Boolean) {
+        this.isInUse = isInUse
         updateCameraWanted()
     }
 
@@ -190,7 +210,7 @@ class RecordViewModel(
     }
 
     private fun updateCameraWanted() {
-        session.setCameraWanted(visible && permissionState.value.camera == PermissionStatus.Granted)
+        session.setCameraWanted(isAppVisible && isInUse && permissionState.value.camera == PermissionStatus.Granted)
     }
 
     private fun toUiState(
@@ -227,5 +247,6 @@ class RecordViewModel(
 
     private companion object {
         val MESSAGE_DURATION = 4.seconds
+        val CAMERA_LINGER = 1.seconds
     }
 }

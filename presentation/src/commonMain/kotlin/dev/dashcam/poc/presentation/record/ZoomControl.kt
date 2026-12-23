@@ -3,7 +3,9 @@ package dev.dashcam.poc.presentation.record
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.calculateCentroidSize
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,6 +22,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -32,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import dev.dashcam.poc.domain.Zoom
 import dev.dashcam.poc.domain.ZoomState
 import dev.dashcam.poc.presentation.DashCamColors
+import kotlin.math.abs
 
 private val ButtonSize = 56.dp
 private val ButtonSpacing = 8.dp
@@ -79,16 +84,39 @@ private fun ZoomButtonView(button: ZoomButton, onClick: () -> Unit) {
     }
 }
 
-/** [onPinch] gets the change since its last call as a factor; [onEnd] follows every touch. */
-fun Modifier.pinchToZoom(onPinch: (Float) -> Unit, onEnd: () -> Unit): Modifier =
-    pointerInput(onPinch) {
-        detectTransformGestures { _, _, factor, _ -> if (factor != 1f) onPinch(factor) }
-    }.pointerInput(onEnd) {
+/**
+ * Two fingers zoom and one finger is left to others. Whatever a touch began as, it stays: a slide does
+ * not zoom when a second finger comes, and a pinch does not slide when only one finger is left.
+ * [onPinch] gets the change since its last call as a factor.
+ */
+fun Modifier.pinchToZoom(isSliding: () -> Boolean, onPinch: (Float) -> Unit, onEnd: () -> Unit): Modifier =
+    pointerInput(isSliding, onPinch, onEnd) {
         awaitEachGesture {
             awaitFirstDown(requireUnconsumed = false)
-            do {
-                val event = awaitPointerEvent()
-            } while (event.changes.any { it.pressed })
+            var event = awaitPointerEvent()
+            while (event.fingers == 1) event = awaitPointerEvent()
+            if (event.fingers == 0 || isSliding()) return@awaitEachGesture
+
+            var zoom = 1f
+            var pan = Offset.Zero
+            var isPinch = false
+            while (event.fingers > 0) {
+                val factor = event.calculateZoom()
+                if (!isPinch) {
+                    zoom *= factor
+                    pan += event.calculatePan()
+                    val spread = abs(1 - zoom) * event.calculateCentroidSize(useCurrent = false)
+                    // Until then a finger resting on the picture does not stop another from tapping.
+                    isPinch = maxOf(spread, pan.getDistance()) > viewConfiguration.touchSlop
+                }
+                if (isPinch) {
+                    if (factor != 1f) onPinch(factor)
+                    event.changes.forEach { it.consume() }
+                }
+                event = awaitPointerEvent()
+            }
             onEnd()
         }
     }
+
+private val PointerEvent.fingers: Int get() = changes.count { it.pressed }

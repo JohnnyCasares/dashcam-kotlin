@@ -4,14 +4,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.dashcam.poc.presentation.gallery.GalleryScreen
 import dev.dashcam.poc.presentation.gallery.GalleryViewModel
@@ -22,49 +25,42 @@ import dev.dashcam.poc.presentation.record.RecordViewModel
 import dev.dashcam.poc.presentation.settings.SettingsScreen
 import dev.dashcam.poc.presentation.settings.SettingsViewModel
 
-private sealed interface Screen {
-    data object Record : Screen
-    data object Gallery : Screen
-    data object Settings : Screen
-    data class Trip(val tripId: Long) : Screen
+/** Opened on top of the main pages, which cannot slide meanwhile. */
+private sealed interface Opened {
+    data class Trip(val tripId: Long) : Opened
 
     /** [tripId] is the trip screen to go back to, or null for the gallery. */
-    data class Player(val clipId: String, val tripId: Long?) : Screen
+    data class Player(val clipId: String, val tripId: Long?) : Opened
 }
 
-private const val RECORD_KEY = "record"
-private const val GALLERY_KEY = "gallery"
-private const val SETTINGS_KEY = "settings"
+private const val PAGES_KEY = "pages"
 private const val TRIP_PREFIX = "trip:"
 private const val PLAYER_PREFIX = "player:"
 
-private val screenSaver = Saver<Screen, String>(
-    save = { screen ->
-        when (screen) {
-            Screen.Record -> RECORD_KEY
-            Screen.Gallery -> GALLERY_KEY
-            Screen.Settings -> SETTINGS_KEY
-            is Screen.Trip -> "$TRIP_PREFIX${screen.tripId}"
-            is Screen.Player -> "$PLAYER_PREFIX${screen.tripId ?: ""}:${screen.clipId}"
+private val openedSaver = Saver<Opened?, String>(
+    save = { opened ->
+        when (opened) {
+            null -> ""
+            is Opened.Trip -> "$TRIP_PREFIX${opened.tripId}"
+            is Opened.Player -> "$PLAYER_PREFIX${opened.tripId ?: ""}:${opened.clipId}"
         }
     },
     restore = { key ->
         when {
-            key == GALLERY_KEY -> Screen.Gallery
-            key == SETTINGS_KEY -> Screen.Settings
-            key.startsWith(TRIP_PREFIX) -> Screen.Trip(key.removePrefix(TRIP_PREFIX).toLong())
+            key.startsWith(TRIP_PREFIX) -> Opened.Trip(key.removePrefix(TRIP_PREFIX).toLong())
             key.startsWith(PLAYER_PREFIX) -> {
                 val (tripId, clipId) = key.removePrefix(PLAYER_PREFIX).split(':', limit = 2)
-                Screen.Player(clipId, tripId.toLongOrNull())
+                Opened.Player(clipId, tripId.toLongOrNull())
             }
-            else -> Screen.Record
+            else -> null
         }
     },
 )
 
 @Composable
 fun DashCamApp(dependencies: AppDependencies, platformViews: PlatformViews) {
-    var screen by rememberSaveable(stateSaver = screenSaver) { mutableStateOf(Screen.Record) }
+    val pages = rememberMainPagesState()
+    var opened by rememberSaveable(stateSaver = openedSaver) { mutableStateOf(null) }
     val savedScreens = rememberSaveableStateHolder()
     val recordViewModel = viewModel {
         RecordViewModel(dependencies.session, dependencies.permissions, dependencies.settings)
@@ -77,63 +73,102 @@ fun DashCamApp(dependencies: AppDependencies, platformViews: PlatformViews) {
     LifecycleStartEffect(dependencies) {
         dependencies.session.setAppVisible(true)
         dependencies.cleanup.setAppVisible(true)
+        recordViewModel.onAppVisibleChanged(true)
         onStopOrDispose {
             dependencies.session.setAppVisible(false)
             dependencies.cleanup.setAppVisible(false)
+            recordViewModel.onAppVisibleChanged(false)
         }
     }
+    LaunchedEffect(pages, recordViewModel) {
+        snapshotFlow { opened == null && pages.isInView(MainPage.Record) }
+            .collect(recordViewModel::onInViewChanged)
+    }
     val recordingBar: @Composable () -> Unit = {
-        RecordingBar(dependencies.session.state, onClick = { screen = Screen.Record })
+        RecordingBar(
+            dependencies.session.state,
+            onClick = {
+                if (opened == null) {
+                    pages.slideTo(MainPage.Record)
+                } else {
+                    pages.jumpTo(MainPage.Record)
+                    opened = null
+                }
+            },
+        )
     }
     val cleanupQuestion: @Composable () -> Unit = {
-        CleanupQuestion(dependencies.cleanup, onOpenSettings = { screen = Screen.Settings })
+        CleanupQuestion(dependencies.cleanup, onOpenSettings = { pages.slideTo(MainPage.Settings) })
     }
 
     DashCamTheme {
         Box(Modifier.fillMaxSize().background(DashCamColors.Background)) {
-            when (val current = screen) {
-                Screen.Record -> RecordScreen(
-                    viewModel = recordViewModel,
-                    platformViews = platformViews,
-                    question = cleanupQuestion,
-                    onOpenGallery = { screen = Screen.Gallery },
-                    onOpenSettings = { screen = Screen.Settings },
-                )
-                // Keeps the scroll position while a trip or video is open.
-                Screen.Gallery -> savedScreens.SaveableStateProvider(GALLERY_KEY) {
-                    GalleryScreen(
-                        viewModel = galleryViewModel,
-                        platformViews = platformViews,
-                        recordingBar = recordingBar,
-                        question = cleanupQuestion,
-                        onOpenTrip = { screen = Screen.Trip(it.id) },
-                        onOpenClip = { screen = Screen.Player(it.id, tripId = null) },
-                        onBack = { screen = Screen.Record },
-                    )
+            when (val current = opened) {
+                // Keeps the page and the scroll positions while a trip or video is open.
+                null -> savedScreens.SaveableStateProvider(PAGES_KEY) {
+                    val questionPage = questionPage(galleryViewModel, settingsViewModel)
+                    LaunchedEffect(questionPage) {
+                        // Asked in the middle of a slide, the question would leave the screen unanswered.
+                        if (questionPage != null) pages.jumpTo(questionPage)
+                    }
+                    platformViews.BackHandler(enabled = pages.target != MainPage.Record) {
+                        pages.slideTo(MainPage.Record)
+                    }
+                    MainPages(pages, canSlide = questionPage == null) { page ->
+                        when (page) {
+                            MainPage.Gallery -> GalleryScreen(
+                                viewModel = galleryViewModel,
+                                recordingBar = recordingBar,
+                                question = cleanupQuestion,
+                                onOpenTrip = { opened = Opened.Trip(it.id) },
+                                onOpenClip = { opened = Opened.Player(it.id, tripId = null) },
+                                onBack = { pages.slideTo(MainPage.Record) },
+                            )
+                            MainPage.Record -> RecordScreen(
+                                viewModel = recordViewModel,
+                                platformViews = platformViews,
+                                question = cleanupQuestion,
+                                isSliding = { pages.isSliding },
+                                onOpenGallery = { pages.slideTo(MainPage.Gallery) },
+                                onOpenSettings = { pages.slideTo(MainPage.Settings) },
+                            )
+                            MainPage.Settings -> SettingsScreen(
+                                viewModel = settingsViewModel,
+                                recordingBar = recordingBar,
+                                onBack = { pages.slideTo(MainPage.Record) },
+                            )
+                        }
+                    }
                 }
-                is Screen.Trip -> savedScreens.SaveableStateProvider("$TRIP_PREFIX${current.tripId}") {
+                is Opened.Trip -> savedScreens.SaveableStateProvider("$TRIP_PREFIX${current.tripId}") {
                     TripScreen(
                         tripId = current.tripId,
                         viewModel = galleryViewModel,
                         platformViews = platformViews,
                         recordingBar = recordingBar,
-                        onOpenClip = { screen = Screen.Player(it.id, current.tripId) },
-                        onBack = { screen = Screen.Gallery },
+                        onOpenClip = { opened = Opened.Player(it.id, current.tripId) },
+                        onBack = { opened = null },
                     )
                 }
-                Screen.Settings -> SettingsScreen(
-                    viewModel = settingsViewModel,
-                    platformViews = platformViews,
-                    recordingBar = recordingBar,
-                    onBack = { screen = Screen.Record },
-                )
-                is Screen.Player -> PlayerScreen(
+                is Opened.Player -> PlayerScreen(
                     clipId = current.clipId,
                     viewModel = galleryViewModel,
                     platformViews = platformViews,
-                    onBack = { screen = current.tripId?.let(Screen::Trip) ?: Screen.Gallery },
+                    onBack = { opened = current.tripId?.let(Opened::Trip) },
                 )
             }
         }
+    }
+}
+
+/** The page with an open question; the user answers it before going anywhere else. */
+@Composable
+private fun questionPage(gallery: GalleryViewModel, settings: SettingsViewModel): MainPage? {
+    val galleryState by gallery.uiState.collectAsStateWithLifecycle()
+    val settingsState by settings.uiState.collectAsStateWithLifecycle()
+    return when {
+        galleryState.deleteRequest != null || galleryState.releaseRequest != null -> MainPage.Gallery
+        settingsState.retention.question != null -> MainPage.Settings
+        else -> null
     }
 }

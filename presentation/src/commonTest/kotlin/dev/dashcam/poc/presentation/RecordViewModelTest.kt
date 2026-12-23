@@ -71,6 +71,11 @@ class RecordViewModelTest {
             test.runCurrent()
         }
 
+        fun open() = act {
+            onAppVisibleChanged(true)
+            onInViewChanged(true)
+        }
+
         fun pass(ms: Long) {
             test.advanceTimeBy(ms)
             test.runCurrent()
@@ -103,7 +108,7 @@ class RecordViewModelTest {
 
     @Test
     fun cameraIsWantedOnlyWhenVisibleAndGranted() = viewModelTest(permissions(Denied, Denied)) {
-        act { onVisibleChanged(true) }
+        open()
         assertFalse(recorder.isOpen)
 
         permissions.answer = permissions()
@@ -112,17 +117,61 @@ class RecordViewModelTest {
         assertTrue(recorder.isOpen)
         assertEquals(Phase.Ready, camera.phase)
 
-        act { onVisibleChanged(false) }
+        act { onAppVisibleChanged(false) }
         assertFalse(recorder.isOpen)
         act { requestPermissions() }
         assertFalse(recorder.isOpen)
     }
 
     @Test
+    fun cameraStaysOnWhileSlidingToAndFro() = viewModelTest {
+        open()
+        repeat(3) {
+            act { onInViewChanged(false) }
+            pass(900)
+            assertTrue(recorder.isOpen)
+            act { onInViewChanged(true) }
+            pass(5_000)
+            assertTrue(recorder.isOpen)
+        }
+
+        act { onInViewChanged(false) }
+        pass(1_000)
+        assertFalse(recorder.isOpen)
+        act { onInViewChanged(true) }
+        assertTrue(recorder.isOpen)
+    }
+
+    @Test
+    fun cameraIsOffAtOnceWhenTheAppIsHidden() = viewModelTest {
+        open()
+        act { onInViewChanged(false) }
+        act { onAppVisibleChanged(false) }
+        assertFalse(recorder.isOpen)
+
+        pass(5_000)
+        act { onAppVisibleChanged(true) }
+        assertFalse(recorder.isOpen, "another page is in view")
+    }
+
+    @Test
+    fun slidingAwayDoesNotStopTheRecording() = viewModelTest {
+        open()
+        act { onRecordButton() }
+        act { onInViewChanged(false) }
+        pass(2_000)
+        assertIs<Phase.Recording>(camera.phase)
+
+        act { onInViewChanged(true) }
+        act { onRecordButton() }
+        assertEquals(Phase.Ready, camera.phase)
+    }
+
+    @Test
     fun permissionGrantedInSettingsOpensCamera() = viewModelTest(permissions(PermanentlyDenied, Denied)) {
         act { openSettings() }
         assertEquals(1, permissions.settingsOpened)
-        act { onVisibleChanged(true) }
+        open()
         permissions.state = permissions()
         act { refreshPermissions() }
         assertEquals(Phase.Ready, camera.phase)
@@ -130,7 +179,7 @@ class RecordViewModelTest {
 
     @Test
     fun recordButtonStartsAndStops() = viewModelTest {
-        act { onVisibleChanged(true) }
+        open()
         act { onRecordButton() }
         assertEquals(Phase.Recording(0, Sound.On, continuesInBackground = true), camera.phase)
         act { onRecordButton() }
@@ -140,16 +189,16 @@ class RecordViewModelTest {
 
     @Test
     fun leavingTheScreenDoesNotStopTheRecording() = viewModelTest {
-        act { onVisibleChanged(true) }
+        open()
         act { onRecordButton() }
-        act { onVisibleChanged(false) }
+        act { onAppVisibleChanged(false) }
         assertIs<Phase.Recording>(camera.phase)
         assertTrue(recorder.isOpen)
     }
 
     @Test
     fun recordsWithoutSoundWhenMicrophoneIsMissing() = viewModelTest(permissions(Granted, Denied)) {
-        act { onVisibleChanged(true) }
+        open()
         act { onRecordButton() }
         assertEquals(false, recorder.recordingWithAudio)
         assertEquals(Phase.Recording(0, Sound.Unavailable, continuesInBackground = true), camera.phase)
@@ -168,7 +217,7 @@ class RecordViewModelTest {
 
     @Test
     fun normalSavedNoticeDisappearsByItself() = viewModelTest {
-        act { onVisibleChanged(true) }
+        open()
         act { onRecordButton() }
         act { onRecordButton() }
         pass(3_999)
@@ -179,7 +228,7 @@ class RecordViewModelTest {
 
     @Test
     fun explanationStaysUntilDismissed() = viewModelTest {
-        act { onVisibleChanged(true) }
+        open()
         act { onRecordButton() }
         recorder.finish(FinishCause.EncoderError)
         pass(60_000)
@@ -193,7 +242,7 @@ class RecordViewModelTest {
     fun failedCameraCanBeRetried() = viewModelTest {
         val success = recorder.openResult
         recorder.openResult = RecorderEvent.CameraFailed(CameraProblem.InUse)
-        act { onVisibleChanged(true) }
+        open()
         assertEquals(Phase.Failed(CameraProblem.InUse), camera.phase)
         recorder.openResult = success
         act { retryCamera() }
@@ -206,7 +255,7 @@ class RecordViewModelTest {
         val success = recorder.openResult
         settings.settings.value = AppSettings(cameraMode = CameraMode.FrontAndRear)
         recorder.openResult = RecorderEvent.CameraFailed(CameraProblem.FrontCamera)
-        act { onVisibleChanged(true) }
+        open()
         assertEquals(Phase.Failed(CameraProblem.FrontCamera), camera.phase)
         assertTrue(camera.canUseRearOnly)
         assertEquals(DualLayout.Inset, recorder.lastConfig?.dualLayout)
@@ -224,7 +273,7 @@ class RecordViewModelTest {
     fun selectedZoomIsAppliedAndSaved() = viewModelTest {
         act { selectZoom(Zoom.Ratio(2f)) }
         assertNull(camera.zoom)
-        act { onVisibleChanged(true) }
+        open()
         act { selectZoom(Zoom.Ratio(3f)) }
         assertEquals(Zoom.Ratio(3f), camera.zoom?.current)
         assertEquals(listOf(3f), recorder.zoomRatios)
@@ -233,7 +282,7 @@ class RecordViewModelTest {
 
     @Test
     fun pinchFollowsTheFingersAndSavesOnceAtItsEnd() = viewModelTest {
-        act { onVisibleChanged(true) }
+        open()
         act { selectZoom(Zoom.Ratio(2f)) }
         act { onRecordButton() }
         act { onPinch(1.5f) }
@@ -250,7 +299,7 @@ class RecordViewModelTest {
 
     @Test
     fun lensIsLockedWhileRecording() = viewModelTest {
-        act { onVisibleChanged(true) }
+        open()
         act { onRecordButton() }
         act { selectZoom(Zoom.WideLens) }
         assertEquals(RecordHint.LensLocked, camera.hint)
@@ -270,7 +319,7 @@ class RecordViewModelTest {
 
     @Test
     fun wideLensHasNoPinchAndLocksTheNumbers() = viewModelTest {
-        act { onVisibleChanged(true) }
+        open()
         act { selectZoom(Zoom.WideLens) }
         assertEquals(Zoom.WideLens, camera.zoom?.current)
         assertEquals(2, recorder.openCount)
@@ -288,7 +337,7 @@ class RecordViewModelTest {
 
     @Test
     fun soundIsOffForTheWholeRecordingIfTurnedOffBefore() = viewModelTest {
-        act { onVisibleChanged(true) }
+        open()
         assertEquals(Sound.On, camera.sound)
         act { setSound(false) }
         assertFalse(camera.wantsSound)
@@ -312,7 +361,7 @@ class RecordViewModelTest {
 
     @Test
     fun soundCanBeTurnedOffAndOnWhileRecording() = viewModelTest {
-        act { onVisibleChanged(true) }
+        open()
         act { onRecordButton() }
         act { setSound(false) }
         assertEquals(Sound.Muted, camera.sound)
@@ -323,7 +372,7 @@ class RecordViewModelTest {
 
     @Test
     fun turningSoundOffAgainTakesTheHintAway() = viewModelTest {
-        act { onVisibleChanged(true) }
+        open()
         act { setSound(false) }
         act { onRecordButton() }
         act { setSound(true) }
@@ -333,7 +382,7 @@ class RecordViewModelTest {
 
     @Test
     fun soundWithoutPermissionIsAWarningOnlyIfWanted() = viewModelTest(permissions(microphone = Denied)) {
-        act { onVisibleChanged(true) }
+        open()
         assertEquals(Sound.Unavailable, camera.sound)
         act { onRecordButton() }
         assertEquals(Sound.Unavailable, camera.sound)
@@ -348,7 +397,7 @@ class RecordViewModelTest {
     @Test
     fun turningSoundOnAsksForThePermission() = viewModelTest(permissions(microphone = Denied)) {
         settings.settings.value = AppSettings(recordSound = false)
-        act { onVisibleChanged(true) }
+        open()
         act { setSound(true) }
         assertEquals(listOf(setOf(AppPermission.Microphone)), permissions.requests)
         assertFalse(camera.wantsSound)
@@ -364,7 +413,7 @@ class RecordViewModelTest {
     fun soundGoesOnWhenItWasAllowedInThePhonesSettings() =
         viewModelTest(permissions(microphone = PermanentlyDenied)) {
             settings.settings.value = AppSettings(recordSound = false)
-            act { onVisibleChanged(true) }
+            open()
             act { setSound(true) }
             assertEquals(1, permissions.settingsOpened)
             assertFalse(camera.wantsSound)

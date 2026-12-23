@@ -40,7 +40,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dashcam.poc.domain.Phase
 import dev.dashcam.poc.domain.Sound
@@ -64,25 +63,22 @@ fun RecordScreen(
     viewModel: RecordViewModel,
     platformViews: PlatformViews,
     question: @Composable () -> Unit,
+    isSliding: () -> Boolean,
     onOpenGallery: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
-    LifecycleStartEffect(viewModel) {
-        viewModel.onVisibleChanged(true)
-        onStopOrDispose { viewModel.onVisibleChanged(false) }
-    }
     LifecycleResumeEffect(viewModel) {
         viewModel.refreshPermissions()
         onPauseOrDispose {}
     }
 
     when (val current = state) {
-        is RecordUiState.NeedsPermission -> 
+        is RecordUiState.NeedsPermission ->
             PermissionContent(current.permanent, viewModel, onOpenGallery, onOpenSettings)
-        is RecordUiState.Camera -> 
-            CameraContent(current, viewModel, platformViews, question, onOpenGallery, onOpenSettings)
+        is RecordUiState.Camera ->
+            CameraContent(current, viewModel, platformViews, question, isSliding, onOpenGallery, onOpenSettings)
     }
 }
 
@@ -121,11 +117,12 @@ private fun CameraContent(
     viewModel: RecordViewModel,
     platformViews: PlatformViews,
     question: @Composable () -> Unit,
+    isSliding: () -> Boolean,
     onOpenGallery: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     val phase = state.phase
-    val screen = Modifier.fillMaxSize().pinchToZoom(viewModel::onPinch, viewModel::onPinchEnd)
+    val screen = Modifier.fillMaxSize().pinchToZoom(isSliding, viewModel::onPinch, viewModel::onPinchEnd)
     Box(if (phase.isBusy) screen.keepScreenOn() else screen) {
         // Needed while opening too: the camera is ready only once it can draw into the preview.
         platformViews.CameraPreview(Modifier.fillMaxSize())

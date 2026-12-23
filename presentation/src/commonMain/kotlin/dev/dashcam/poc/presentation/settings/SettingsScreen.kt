@@ -43,7 +43,6 @@ import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.presentation.ConfirmDialog
 import dev.dashcam.poc.presentation.DashCamColors
 import dev.dashcam.poc.presentation.PanelShape
-import dev.dashcam.poc.presentation.PlatformViews
 import dev.dashcam.poc.presentation.PrimaryButton
 import dev.dashcam.poc.presentation.Strings
 import dev.dashcam.poc.presentation.TopBar
@@ -53,7 +52,6 @@ import dev.dashcam.poc.presentation.formatSize
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
-    platformViews: PlatformViews,
     recordingBar: @Composable () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -65,7 +63,6 @@ fun SettingsScreen(
     DisposableEffect(viewModel) {
         onDispose { viewModel.discardRetention() }
     }
-    platformViews.BackHandler(enabled = true, onBack)
     state.retention.question?.let { question ->
         ConfirmDialog(
             title = Strings.deleteNow(question.ids.size),

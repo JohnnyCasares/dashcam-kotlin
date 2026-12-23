@@ -15,6 +15,7 @@ the shared code already compiles for iOS, but there is no iOS app yet.
 - **Keep** a clip with the lock next to it, and it is never deleted automatically.
 - **Settings** offers three video qualities, from about 4.5 GB down to 1 GB per hour, and shows how
   much recording time is left with each. A change during a recording applies to the next one.
+- **Slide** right for the gallery and left for the settings, or use the buttons. A running recording goes on.
 - **Record without sound** if you prefer: the microphone button on the record screen, or the switch in Settings, turns
   sound off and on, also in the middle of a recording.
 - **Zoom** with large buttons, also during a recording, or by pinching the preview. The choice is kept.
