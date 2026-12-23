@@ -279,9 +279,7 @@ The service is an outer-layer mechanism: it links to the Activity and shows UI t
 
 ### Later features (not built, no placeholders)
 
-- **Other storage destinations:** another `RecordingRepository` implementation, or an uploader observing finished recordings; the choice becomes a field in `AppSettings`.
-- **Streaming:** a new domain port beside `VideoRecorder`, started by `RecordingSession`; the service already keeps the camera alive.
-- Each brings its own section on the Settings page.
+- A later feature brings its own section on the Settings page.
 
 ## 8. Unit tests
 

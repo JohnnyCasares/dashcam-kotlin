@@ -36,6 +36,7 @@ import dev.dashcam.poc.domain.RetentionUnit
 import dev.dashcam.poc.domain.WhenFull
 import dev.dashcam.poc.presentation.DashCamColors
 import dev.dashcam.poc.presentation.PanelShape
+import dev.dashcam.poc.presentation.SectionTitle
 import dev.dashcam.poc.presentation.Strings
 
 internal fun LazyGridScope.videosSection(state: SettingsUiState, viewModel: SettingsViewModel) {

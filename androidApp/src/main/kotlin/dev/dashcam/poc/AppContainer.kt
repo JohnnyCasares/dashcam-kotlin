@@ -52,7 +52,16 @@ class AppContainer(context: Context, limits: RecordingLimits, splitOverrides: Sp
 
     val alerts = RecordingAlerts(session.state, notifications, scope)
     val permissions = AndroidPermissionGateway(context)
-    val dependencies = AppDependencies(session, repository, cleanup, settings, recorder, permissions, limits)
+    val dependencies = AppDependencies(
+        session,
+        repository,
+        cleanup,
+        settings,
+        recorder,
+        permissions,
+        limits,
+        settingsExtension(context),
+    )
     val platformViews = AndroidPlatformViews(recorder.previewStream, recorder.displayRotation, files)
 
     init {

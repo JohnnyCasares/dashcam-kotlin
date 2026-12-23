@@ -1,4 +1,8 @@
+import com.android.build.api.artifact.SingleArtifact
 import java.util.Properties
+import javax.xml.parsers.DocumentBuilderFactory
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier
 
 plugins {
     alias(libs.plugins.android.application)
@@ -10,6 +14,9 @@ fun propertiesFrom(file: File) = Properties().apply { if (file.isFile) file.inpu
 // The release key stays outside the project; local.properties says where. Without it, builds use the debug key.
 val signing = propertiesFrom(rootProject.file("local.properties")).getProperty("dashcam.signing")
     ?.let { propertiesFrom(File(it)) }
+
+/** The optional extra section of Settings, only for the debug build. */
+val extras = findProject(":extras")
 
 android {
     namespace = "dev.dashcam.poc"
@@ -48,12 +55,18 @@ android {
     }
 
     buildFeatures { buildConfig = true }
+
+    sourceSets {
+        getByName("release").kotlin.directories += "src/plain/kotlin"
+        if (extras == null) getByName("debug").kotlin.directories += "src/plain/kotlin"
+    }
 }
 
 dependencies {
     implementation(project(":domain"))
     implementation(project(":data"))
     implementation(project(":presentation"))
+    if (extras != null) debugImplementation(extras)
     implementation(libs.activity.compose)
     implementation(libs.compose.foundation)
     implementation(libs.compose.runtime)
@@ -64,4 +77,85 @@ dependencies {
     implementation(libs.media3.ui)
     testImplementation(libs.kotlin.test.junit)
     testImplementation(libs.coroutines.test)
+}
+
+/** Stops a release that asks for more permissions, or contains more code, than the lists below allow. */
+abstract class CheckRelease : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val manifest: RegularFileProperty
+
+    @get:Input
+    abstract val projects: SetProperty<String>
+
+    @get:Input
+    abstract val libraryGroups: SetProperty<String>
+
+    @get:Input
+    abstract val allowedPermissions: SetProperty<String>
+
+    @get:Input
+    abstract val allowedProjects: SetProperty<String>
+
+    /** Each stands for the groups below it too. */
+    @get:Input
+    abstract val allowedGroups: SetProperty<String>
+
+    @TaskAction
+    fun check() {
+        val elements = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(manifest.get().asFile)
+            .documentElement.getElementsByTagName("*")
+        val permissions = (0 until elements.length).map(elements::item)
+            .filter { it.nodeName.startsWith("uses-permission") }
+            .map { it.attributes.getNamedItem("android:name").nodeValue }.toSet()
+        val added = permissions - allowedPermissions.get()
+        val missing = allowedPermissions.get() - permissions
+        val unknown = projects.get() - allowedProjects.get() + libraryGroups.get().filterNot { group ->
+            allowedGroups.get().any { group == it || group.startsWith("$it.") }
+        }
+        val problems = mapOf("new permissions" to added, "missing permissions" to missing, "code" to unknown)
+            .filterValues { it.isNotEmpty() }
+        if (problems.isNotEmpty()) throw GradleException("The release is not as expected: $problems")
+    }
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        val classpath = variant.runtimeConfiguration.incoming.resolutionResult
+        val components = provider { classpath.allComponents.map { it.id } }
+        val checkRelease = tasks.register<CheckRelease>("checkRelease") {
+            group = "verification"
+            description = "Checks the permissions and the contents of the release."
+            manifest.set(variant.artifacts.get(SingleArtifact.MERGED_MANIFEST))
+            projects.set(components.map { it.filterIsInstance<ProjectComponentIdentifier>().map { id -> id.projectPath } })
+            libraryGroups.set(components.map { it.filterIsInstance<ModuleComponentIdentifier>().map { id -> id.group } })
+            allowedPermissions.set(
+                listOf(
+                    "android.permission.ACCESS_NETWORK_STATE", // of the video player
+                    "android.permission.CAMERA",
+                    "android.permission.FOREGROUND_SERVICE",
+                    "android.permission.FOREGROUND_SERVICE_CAMERA",
+                    "android.permission.FOREGROUND_SERVICE_MICROPHONE",
+                    "android.permission.POST_NOTIFICATIONS",
+                    "android.permission.RECORD_AUDIO",
+                    "android.permission.WAKE_LOCK",
+                    "dev.dashcam.poc.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+                ),
+            )
+            allowedProjects.set(listOf(":androidApp", ":domain", ":data", ":presentation"))
+            // The app works on the phone alone, so there is no library for networking here.
+            allowedGroups.set(
+                listOf(
+                    "androidx", "org.jetbrains",
+                    // What those two bring along.
+                    "com.google.auto.value", "com.google.code.findbugs", "com.google.dagger", "com.google.errorprone",
+                    "com.google.guava", "com.google.j2objc", "jakarta.inject", "javax.inject", "org.checkerframework",
+                    "org.jspecify",
+                ),
+            )
+        }
+        tasks.configureEach {
+            if (name == "assembleRelease" || name == "bundleRelease") dependsOn(checkRelease)
+        }
+    }
 }

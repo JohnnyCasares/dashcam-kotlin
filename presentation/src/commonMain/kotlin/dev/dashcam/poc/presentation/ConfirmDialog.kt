@@ -9,7 +9,7 @@ import androidx.compose.runtime.Composable
 
 /** For decisions that cannot be undone. */
 @Composable
-internal fun ConfirmDialog(
+fun ConfirmDialog(
     title: String,
     text: String,
     confirm: String,

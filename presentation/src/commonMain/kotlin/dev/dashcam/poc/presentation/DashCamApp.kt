@@ -31,17 +31,21 @@ private sealed interface Opened {
 
     /** [tripId] is the trip screen to go back to, or null for the gallery. */
     data class Player(val clipId: String, val tripId: Long?) : Opened
+
+    data object SettingsExtension : Opened
 }
 
 private const val PAGES_KEY = "pages"
 private const val TRIP_PREFIX = "trip:"
 private const val PLAYER_PREFIX = "player:"
+private const val EXTENSION_KEY = "extension"
 
 private val openedSaver = Saver<Opened?, String>(
     save = { opened ->
         when (opened) {
             null -> ""
             is Opened.Trip -> "$TRIP_PREFIX${opened.tripId}"
+            Opened.SettingsExtension -> EXTENSION_KEY
             is Opened.Player -> "$PLAYER_PREFIX${opened.tripId ?: ""}:${opened.clipId}"
         }
     },
@@ -52,6 +56,7 @@ private val openedSaver = Saver<Opened?, String>(
                 val (tripId, clipId) = key.removePrefix(PLAYER_PREFIX).split(':', limit = 2)
                 Opened.Player(clipId, tripId.toLongOrNull())
             }
+            key == EXTENSION_KEY -> Opened.SettingsExtension
             else -> null
         }
     },
@@ -134,6 +139,9 @@ fun DashCamApp(dependencies: AppDependencies, platformViews: PlatformViews) {
                             )
                             MainPage.Settings -> SettingsScreen(
                                 viewModel = settingsViewModel,
+                                extension = dependencies.settingsExtension?.let { extension ->
+                                    { extension.Section(onOpen = { opened = Opened.SettingsExtension }) }
+                                },
                                 recordingBar = recordingBar,
                                 onBack = { pages.slideTo(MainPage.Record) },
                             )
@@ -150,6 +158,8 @@ fun DashCamApp(dependencies: AppDependencies, platformViews: PlatformViews) {
                         onBack = { opened = null },
                     )
                 }
+                Opened.SettingsExtension ->
+                    dependencies.settingsExtension?.Pages(platformViews, recordingBar, onClose = { opened = null })
                 is Opened.Player -> PlayerScreen(
                     clipId = current.clipId,
                     viewModel = galleryViewModel,

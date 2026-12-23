@@ -44,6 +44,7 @@ import dev.dashcam.poc.presentation.ConfirmDialog
 import dev.dashcam.poc.presentation.DashCamColors
 import dev.dashcam.poc.presentation.PanelShape
 import dev.dashcam.poc.presentation.PrimaryButton
+import dev.dashcam.poc.presentation.SectionTitle
 import dev.dashcam.poc.presentation.Strings
 import dev.dashcam.poc.presentation.TopBar
 import dev.dashcam.poc.presentation.formatApproximateDuration
@@ -52,6 +53,7 @@ import dev.dashcam.poc.presentation.formatSize
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
+    extension: (@Composable () -> Unit)?,
     recordingBar: @Composable () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -83,6 +85,7 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
+            if (extension != null) item(span = { GridItemSpan(maxLineSpan) }) { extension() }
             item(span = { GridItemSpan(maxLineSpan) }) {
                 SectionTitle(
                     Strings.VIDEO_QUALITY,
@@ -101,16 +104,6 @@ fun SettingsScreen(
                     NotificationCard(onTurnOn = viewModel::turnOnNotifications)
                 }
             }
-        }
-    }
-}
-
-@Composable
-internal fun SectionTitle(text: String, note: String? = null) {
-    Column(Modifier.padding(horizontal = 4.dp)) {
-        Text(text, color = DashCamColors.Text, style = MaterialTheme.typography.titleMedium)
-        if (note != null) {
-            Warning(note)
         }
     }
 }

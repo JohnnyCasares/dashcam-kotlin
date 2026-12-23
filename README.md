@@ -64,6 +64,10 @@ adb install -r androidApp/build/outputs/apk/debug/androidApp-debug.apk
 The debug build is a separate app, **DashCam Dev** (`dev.dashcam.poc.debug`). It installs beside the release and keeps
 its own videos. Both share the camera: opening one can end a recording in the other.
 
+Settings can have an optional extra section in the debug build. Its code is not here: a line
+`dashcam.extras=/path/to/folder` in `local.properties` adds the modules of that folder to the build. Nothing else needs
+them, and `:androidApp:checkRelease`, a part of every release build, stops a release that would contain them.
+
 Tests on a real phone are described in section 9 of the plans, and section A7 of the third.
 Section B8 there sets up an emulator with two cameras.
 
