@@ -3,6 +3,7 @@ import java.util.Properties
 import javax.xml.parsers.DocumentBuilderFactory
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier
+import org.w3c.dom.Element
 
 plugins {
     alias(libs.plugins.android.application)
@@ -79,7 +80,7 @@ dependencies {
     testImplementation(libs.coroutines.test)
 }
 
-/** Stops a release that asks for more permissions, or contains more code, than the lists below allow. */
+/** Stops a release that can do more, or contains more code, than the lists below allow. */
 abstract class CheckRelease : DefaultTask() {
     @get:InputFile
     @get:PathSensitive(PathSensitivity.NONE)
@@ -91,8 +92,17 @@ abstract class CheckRelease : DefaultTask() {
     @get:Input
     abstract val libraryGroups: SetProperty<String>
 
+    /** Libraries that are only files, and so have no name to compare. */
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val localLibraries: ConfigurableFileCollection
+
     @get:Input
     abstract val allowedPermissions: SetProperty<String>
+
+    /** What other apps can open or call. */
+    @get:Input
+    abstract val allowedExports: SetProperty<String>
 
     @get:Input
     abstract val allowedProjects: SetProperty<String>
@@ -103,21 +113,30 @@ abstract class CheckRelease : DefaultTask() {
 
     @TaskAction
     fun check() {
-        val elements = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(manifest.get().asFile)
+        val nodes = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(manifest.get().asFile)
             .documentElement.getElementsByTagName("*")
-        val permissions = (0 until elements.length).map(elements::item)
-            .filter { it.nodeName.startsWith("uses-permission") }
-            .map { it.attributes.getNamedItem("android:name").nodeValue }.toSet()
-        val added = permissions - allowedPermissions.get()
-        val missing = allowedPermissions.get() - permissions
+        val elements = (0 until nodes.length).map { nodes.item(it) as Element }
+        fun namesOf(filter: (Element) -> Boolean) = elements.filter(filter).map { it.getAttribute("android:name") }.toSet()
+        val permissions = namesOf { it.tagName.startsWith("uses-permission") }
+        val exports = namesOf { it.getAttribute("android:exported") == "true" }
+        val network = listOf("android:networkSecurityConfig", "android:usesCleartextTraffic")
+            .filter { attribute -> elements.any { it.hasAttribute(attribute) } }
         val unknown = projects.get() - allowedProjects.get() + libraryGroups.get().filterNot { group ->
             allowedGroups.get().any { group == it || group.startsWith("$it.") }
         }
-        val problems = mapOf("new permissions" to added, "missing permissions" to missing, "code" to unknown)
-            .filterValues { it.isNotEmpty() }
+        val problems = mapOf(
+            "new permissions" to permissions - allowedPermissions.get(),
+            "missing permissions" to allowedPermissions.get() - permissions,
+            "open to other apps" to exports - allowedExports.get(),
+            "network settings" to network,
+            "code" to unknown + localLibraries.map { it.name },
+        ).filterValues { it.isNotEmpty() }
         if (problems.isNotEmpty()) throw GradleException("The release is not as expected: $problems")
     }
 }
+
+/** Packaging comes before every way to install or share a release. */
+val RELEASE_TASKS = setOf("packageRelease", "assembleRelease", "installRelease", "packageReleaseBundle", "bundleRelease")
 
 androidComponents {
     onVariants(selector().withBuildType("release")) { variant ->
@@ -125,10 +144,18 @@ androidComponents {
         val components = provider { classpath.allComponents.map { it.id } }
         val checkRelease = tasks.register<CheckRelease>("checkRelease") {
             group = "verification"
-            description = "Checks the permissions and the contents of the release."
+            description = "Checks what the release may do and what it contains."
             manifest.set(variant.artifacts.get(SingleArtifact.MERGED_MANIFEST))
             projects.set(components.map { it.filterIsInstance<ProjectComponentIdentifier>().map { id -> id.projectPath } })
             libraryGroups.set(components.map { it.filterIsInstance<ModuleComponentIdentifier>().map { id -> id.group } })
+            localLibraries.from(
+                variant.runtimeConfiguration.incoming.artifactView {
+                    componentFilter { it !is ProjectComponentIdentifier && it !is ModuleComponentIdentifier }
+                }.files,
+            )
+            allowedExports.set(
+                listOf("dev.dashcam.poc.MainActivity", "androidx.profileinstaller.ProfileInstallReceiver"),
+            )
             allowedPermissions.set(
                 listOf(
                     "android.permission.ACCESS_NETWORK_STATE", // of the video player
@@ -139,9 +166,9 @@ androidComponents {
                     "android.permission.POST_NOTIFICATIONS",
                     "android.permission.RECORD_AUDIO",
                     "android.permission.WAKE_LOCK",
-                    "dev.dashcam.poc.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
                 ),
             )
+            allowedPermissions.add(variant.applicationId.map { "$it.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" })
             allowedProjects.set(listOf(":androidApp", ":domain", ":data", ":presentation"))
             // The app works on the phone alone, so there is no library for networking here.
             allowedGroups.set(
@@ -155,7 +182,7 @@ androidComponents {
             )
         }
         tasks.configureEach {
-            if (name == "assembleRelease" || name == "bundleRelease") dependsOn(checkRelease)
+            if (name in RELEASE_TASKS) dependsOn(checkRelease)
         }
     }
 }
