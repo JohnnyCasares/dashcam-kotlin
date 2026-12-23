@@ -58,9 +58,10 @@ class FileRecordingRepository(
 
     override suspend fun createDraft(): RecordingDraft = withContext(io) {
         mutex.withLock {
-            val id = ClipName(unusedStart()).toFileName()
+            val startEpochMs = unusedStart()
+            val id = ClipName(startEpochMs).toFileName()
             files.openDrafts += id
-            RecordingDraft(id)
+            RecordingDraft(id, tripId = startEpochMs)
         }
     }
 
@@ -250,7 +251,11 @@ class FileRecordingRepository(
     }
 
     private companion object {
-        /** An unreadable file below this size holds only headers, no footage. */
+        /**
+         * An unreadable file below this size holds only headers, no footage. A larger one might hold
+         * some, so it stays and is shown as damaged. That includes clips cut off within their first
+         * second: CameraX's writer reserves 400,000 bytes at once, but writes its first index later.
+         */
         const val MIN_DAMAGED_SIZE = 256 * 1024L
         const val READ_ATTEMPTS = 3
         val READ_RETRY_DELAY = 200.milliseconds

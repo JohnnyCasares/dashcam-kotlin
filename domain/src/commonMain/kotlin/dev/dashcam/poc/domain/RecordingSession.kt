@@ -218,6 +218,7 @@ class RecordingSession(
         }
         current.background = if (isHeld) Background.Held else Background.Unavailable
         current.isRecorderStarted = true
+        _state.value = _state.value.copy(currentTripId = draft.tripId)
         recorder.start(draft, withAudio, settings.value.clipLength.duration)
     }
 
@@ -320,7 +321,7 @@ class RecordingSession(
         scope.launch {
             val notice = settleFiles()
             attempt = null
-            _state.value = _state.value.copy(notice = notice)
+            _state.value = _state.value.copy(notice = notice, currentTripId = null)
             resolveSavedLater()
             settle(current.cameraProblem)
             // While the request is still running, prepare() releases it when it returns.

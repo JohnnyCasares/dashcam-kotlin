@@ -1,0 +1,83 @@
+package dev.dashcam.poc.presentation.gallery
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.dashcam.poc.domain.Recording
+import dev.dashcam.poc.presentation.PlatformViews
+import dev.dashcam.poc.presentation.Strings
+import dev.dashcam.poc.presentation.TopBar
+import dev.dashcam.poc.presentation.formatDate
+import dev.dashcam.poc.presentation.formatTime
+
+/** The clips of one trip. Closes itself once none is left. */
+@Composable
+fun TripScreen(
+    tripId: Long,
+    viewModel: GalleryViewModel,
+    platformViews: PlatformViews,
+    recordingBar: @Composable () -> Unit,
+    onOpenClip: (Recording) -> Unit,
+    onBack: () -> Unit,
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val trip = state.trips?.find { it.id == tripId }
+    val isGone = state.trips != null && trip == null
+    LaunchedEffect(isGone) { if (isGone) onBack() }
+    platformViews.BackHandler(enabled = true, onBack)
+
+    Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+        Column {
+            TopBar(title = trip?.let { formatDate(it.startedAtEpochMs) }.orEmpty(), onBack = onBack) {
+                if (trip != null) {
+                    TextButton(
+                        onClick = { viewModel.askToDelete(trip) },
+                        enabled = trip.clips.any { !it.isKept },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text(Strings.DELETE_TRIP) }
+                }
+            }
+            recordingBar()
+            CardGrid {
+                items(trip?.clips.orEmpty(), key = { it.id }) { clip ->
+                    ClipCard(clip, viewModel, onOpen = { onOpenClip(clip) })
+                }
+                if (trip != null && trip.id == state.runningTripId) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Box(Modifier.padding(horizontal = 4.dp)) { RecordingNow() }
+                    }
+                }
+            }
+        }
+        GalleryMessages(state, viewModel)
+    }
+}
+
+@Composable
+private fun ClipCard(clip: Recording, viewModel: GalleryViewModel, onOpen: () -> Unit) {
+    val time = formatTime(clip.createdAtEpochMs)
+    VideoCard(
+        picture = clip,
+        title = time,
+        durationMs = clip.durationMs,
+        sizeBytes = clip.sizeBytes,
+        loadThumbnail = viewModel::thumbnail,
+        onOpen = onOpen,
+        pictureWidth = 104.dp,
+    ) {
+        BinButton(Strings.deleteVideo(time)) { viewModel.askToDelete(clip) }
+    }
+}

@@ -17,7 +17,7 @@ import kotlin.test.assertTrue
 class ClipSplitterTest {
     private val root = createTempDirectory().toFile()
     private val files = RecordingFiles { root }
-    private val draft = RecordingDraft(ClipName(TRIP_START).toFileName())
+    private val draft = RecordingDraft(ClipName(TRIP_START).toFileName(), TRIP_START)
     private val events = mutableListOf<RecorderEvent>()
     private val writers = mutableListOf<FakeWriter>()
     private val logged = mutableListOf<String>()
@@ -59,7 +59,7 @@ class ClipSplitterTest {
     }
 
     private fun splitter(hasSound: Boolean = true): ClipSplitter {
-        val clips = TripClips(draft, files, events::add)
+        val clips = TripClips(draft.id, files, events::add)
         val drafts = mutableMapOf<ClipWriter, RecordingDraft>()
         files.openDrafts += draft.id
         val first = FakeWriter(files.pending(draft.id)).also {
@@ -155,7 +155,7 @@ class ClipSplitterTest {
         splitter.run(0, 35_000)
         splitter.close()
         assertEquals(listOf(0L, 10_000L, 20_000L, 30_000L), starts())
-        val clips = writers.map { RecordingDraft(it.file.name) }
+        val clips = writers.map { RecordingDraft(it.file.name, TRIP_START) }
         assertEquals(
             (1..3).flatMap {
                 listOf(

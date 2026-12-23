@@ -5,6 +5,8 @@ data class SessionState(
     val notice: Notice? = null,
     /** Null until the camera is ready. */
     val zoom: ZoomState? = null,
+    /** Null unless a trip is being recorded or saved. */
+    val currentTripId: Long? = null,
 )
 
 sealed interface Phase {

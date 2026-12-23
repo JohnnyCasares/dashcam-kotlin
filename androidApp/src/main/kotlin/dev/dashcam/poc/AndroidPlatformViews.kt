@@ -5,7 +5,6 @@ import androidx.activity.compose.BackHandler as SystemBackHandler
 import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -20,14 +19,15 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.FileDataSource
+import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import dev.dashcam.poc.data.PreviewStream
 import dev.dashcam.poc.data.RecordingFiles
 import dev.dashcam.poc.presentation.PlatformViews
 import kotlinx.coroutines.flow.StateFlow
-import java.io.File
-import java.io.IOException
 
 class AndroidPlatformViews(
     private val previewStream: StateFlow<PreviewStream?>,
@@ -51,20 +51,15 @@ class AndroidPlatformViews(
     }
 
     @Composable
-    override fun VideoPlayer(recordingId: String, onError: () -> Unit, modifier: Modifier) {
+    override fun VideoPlayer(
+        clipIds: List<String>,
+        onClipChanged: (String) -> Unit,
+        onError: () -> Unit,
+        modifier: Modifier,
+    ) {
+        val currentOnClipChanged by rememberUpdatedState(onClipChanged)
         val currentOnError by rememberUpdatedState(onError)
-        val file = remember(recordingId) {
-            try {
-                files.finished(recordingId)
-            } catch (_: IOException) {
-                null
-            }
-        }
-        if (file == null) {
-            LaunchedEffect(Unit) { currentOnError() }
-        } else {
-            FilePlayer(file, onError = { currentOnError() }, modifier)
-        }
+        PlaylistPlayer(clipIds, files, { currentOnClipChanged(it) }, { currentOnError() }, modifier)
     }
 
     @Composable
@@ -75,17 +70,32 @@ class AndroidPlatformViews(
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun FilePlayer(file: File, onError: () -> Unit, modifier: Modifier) {
+private fun PlaylistPlayer(
+    clipIds: List<String>,
+    files: RecordingFiles,
+    onClipChanged: (String) -> Unit,
+    onError: () -> Unit,
+    modifier: Modifier,
+) {
     val context = LocalContext.current
-    val player = remember(file) {
+    val player = remember(clipIds) {
+        // Looked up at every opening, because keeping a clip moves its file.
+        val source = ResolvingDataSource.Factory(FileDataSource.Factory()) { request ->
+            request.withUri(Uri.fromFile(files.finished(checkNotNull(request.uri.lastPathSegment))))
+        }
         ExoPlayer.Builder(context)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(source))
             .setAudioAttributes(AudioAttributes.DEFAULT, /* handleAudioFocus = */ true)
             .build()
             .apply {
                 addListener(object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) = onError()
+
+                    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                        mediaItem?.let { onClipChanged(it.mediaId) }
+                    }
                 })
-                setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+                setMediaItems(clipIds.map(::mediaItem))
                 playWhenReady = true
                 prepare()
             }
@@ -99,8 +109,8 @@ private fun FilePlayer(file: File, onError: () -> Unit, modifier: Modifier) {
     AndroidView(
         factory = {
             PlayerView(it).apply {
-                setShowNextButton(false)
-                setShowPreviousButton(false)
+                setShowNextButton(clipIds.size > 1)
+                setShowPreviousButton(clipIds.size > 1)
                 // Otherwise the phone goes to sleep in the middle of a long video.
                 keepScreenOn = true
             }
@@ -110,3 +120,8 @@ private fun FilePlayer(file: File, onError: () -> Unit, modifier: Modifier) {
         modifier = modifier,
     )
 }
+
+private fun mediaItem(clipId: String) = MediaItem.Builder()
+    .setMediaId(clipId)
+    .setUri(Uri.Builder().scheme("clip").appendPath(clipId).build())
+    .build()

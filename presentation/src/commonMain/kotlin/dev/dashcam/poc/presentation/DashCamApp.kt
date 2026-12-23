@@ -16,6 +16,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.dashcam.poc.presentation.gallery.GalleryScreen
 import dev.dashcam.poc.presentation.gallery.GalleryViewModel
 import dev.dashcam.poc.presentation.gallery.PlayerScreen
+import dev.dashcam.poc.presentation.gallery.TripScreen
 import dev.dashcam.poc.presentation.record.RecordScreen
 import dev.dashcam.poc.presentation.record.RecordViewModel
 import dev.dashcam.poc.presentation.settings.SettingsScreen
@@ -25,12 +26,16 @@ private sealed interface Screen {
     data object Record : Screen
     data object Gallery : Screen
     data object Settings : Screen
-    data class Player(val recordingId: String) : Screen
+    data class Trip(val tripId: Long) : Screen
+
+    /** [tripId] is the trip screen to go back to, or null for the gallery. */
+    data class Player(val clipId: String, val tripId: Long?) : Screen
 }
 
 private const val RECORD_KEY = "record"
 private const val GALLERY_KEY = "gallery"
 private const val SETTINGS_KEY = "settings"
+private const val TRIP_PREFIX = "trip:"
 private const val PLAYER_PREFIX = "player:"
 
 private val screenSaver = Saver<Screen, String>(
@@ -39,15 +44,20 @@ private val screenSaver = Saver<Screen, String>(
             Screen.Record -> RECORD_KEY
             Screen.Gallery -> GALLERY_KEY
             Screen.Settings -> SETTINGS_KEY
-            is Screen.Player -> PLAYER_PREFIX + screen.recordingId
+            is Screen.Trip -> "$TRIP_PREFIX${screen.tripId}"
+            is Screen.Player -> "$PLAYER_PREFIX${screen.tripId ?: ""}:${screen.clipId}"
         }
     },
     restore = { key ->
-        when (key) {
-            RECORD_KEY -> Screen.Record
-            GALLERY_KEY -> Screen.Gallery
-            SETTINGS_KEY -> Screen.Settings
-            else -> Screen.Player(key.removePrefix(PLAYER_PREFIX))
+        when {
+            key == GALLERY_KEY -> Screen.Gallery
+            key == SETTINGS_KEY -> Screen.Settings
+            key.startsWith(TRIP_PREFIX) -> Screen.Trip(key.removePrefix(TRIP_PREFIX).toLong())
+            key.startsWith(PLAYER_PREFIX) -> {
+                val (tripId, clipId) = key.removePrefix(PLAYER_PREFIX).split(':', limit = 2)
+                Screen.Player(clipId, tripId.toLongOrNull())
+            }
+            else -> Screen.Record
         }
     },
 )
@@ -79,14 +89,25 @@ fun DashCamApp(dependencies: AppDependencies, platformViews: PlatformViews) {
                     onOpenGallery = { screen = Screen.Gallery },
                     onOpenSettings = { screen = Screen.Settings },
                 )
-                // Keeps the scroll position while a video is playing.
+                // Keeps the scroll position while a trip or video is open.
                 Screen.Gallery -> savedScreens.SaveableStateProvider(GALLERY_KEY) {
                     GalleryScreen(
                         viewModel = galleryViewModel,
                         platformViews = platformViews,
                         recordingBar = recordingBar,
-                        onOpenVideo = { screen = Screen.Player(it) },
+                        onOpenTrip = { screen = Screen.Trip(it.id) },
+                        onOpenClip = { screen = Screen.Player(it.id, tripId = null) },
                         onBack = { screen = Screen.Record },
+                    )
+                }
+                is Screen.Trip -> savedScreens.SaveableStateProvider("$TRIP_PREFIX${current.tripId}") {
+                    TripScreen(
+                        tripId = current.tripId,
+                        viewModel = galleryViewModel,
+                        platformViews = platformViews,
+                        recordingBar = recordingBar,
+                        onOpenClip = { screen = Screen.Player(it.id, current.tripId) },
+                        onBack = { screen = Screen.Gallery },
                     )
                 }
                 Screen.Settings -> SettingsScreen(
@@ -96,10 +117,10 @@ fun DashCamApp(dependencies: AppDependencies, platformViews: PlatformViews) {
                     onBack = { screen = Screen.Record },
                 )
                 is Screen.Player -> PlayerScreen(
-                    recordingId = current.recordingId,
+                    clipId = current.clipId,
                     viewModel = galleryViewModel,
                     platformViews = platformViews,
-                    onBack = { screen = Screen.Gallery },
+                    onBack = { screen = current.tripId?.let(Screen::Trip) ?: Screen.Gallery },
                 )
             }
         }

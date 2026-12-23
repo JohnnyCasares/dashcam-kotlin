@@ -75,6 +75,8 @@ class FakeRecordingRepository : RecordingRepository {
     var stored = listOf<Recording>()
     var refreshError: Exception? = null
     var deleteSucceeds = true
+    var setKeptSucceeds = true
+    val undeletable = mutableSetOf<String>()
     var free: Long? = Long.MAX_VALUE
     val deleted = mutableListOf<String>()
 
@@ -92,9 +94,20 @@ class FakeRecordingRepository : RecordingRepository {
         return deleteSucceeds
     }
 
-    override suspend fun deleteUnlessKept(id: String) = delete(id)
-    override suspend fun setKept(id: String, kept: Boolean) = true
-    override suspend fun createDraft() = RecordingDraft("draft")
+    override suspend fun deleteUnlessKept(id: String): Boolean {
+        val clip = stored.find { it.id == id }
+        if (clip == null || clip.isKept || id in undeletable) return false
+        return delete(id)
+    }
+
+    override suspend fun setKept(id: String, kept: Boolean): Boolean {
+        if (!setKeptSucceeds) return false
+        stored = stored.map { if (it.id == id) it.copy(isKept = kept) else it }
+        recordings.value = stored
+        return true
+    }
+
+    override suspend fun createDraft() = RecordingDraft("draft", tripId = 1)
     override suspend fun commit(draft: RecordingDraft) = recording(draft.id)
     override suspend fun discard(draft: RecordingDraft) = Unit
     override suspend fun recoverInterrupted() = 0
@@ -167,12 +180,19 @@ class FakeCameraCapabilities : CameraCapabilities {
     override suspend fun supportsFrontAndRear() = supportsBoth
 }
 
-fun recording(id: String, createdAtEpochMs: Long = 0, durationMs: Long? = 1_000, sizeBytes: Long = 1_000) = Recording(
+fun recording(
+    id: String,
+    createdAtEpochMs: Long = 0,
+    durationMs: Long? = 1_000,
+    sizeBytes: Long = 1_000,
+    tripId: Long = createdAtEpochMs,
+    isKept: Boolean = false,
+) = Recording(
     id = id,
-    tripId = createdAtEpochMs,
+    tripId = tripId,
     createdAtEpochMs = createdAtEpochMs,
     isDateKnown = true,
     durationMs = durationMs,
     sizeBytes = sizeBytes,
-    isKept = false,
+    isKept = isKept,
 )

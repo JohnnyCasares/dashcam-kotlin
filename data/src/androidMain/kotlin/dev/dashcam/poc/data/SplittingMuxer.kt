@@ -61,9 +61,8 @@ internal class SplittingMuxer(
     private var splitter: ClipSplitter? = null
 
     override fun setOutput(path: String, format: Int) {
-        val draft = RecordingDraft(File(path).name)
-        first = MuxerWriter(draft, Media3MuxerImpl())
-        clips = TripClips(draft, files, emit)
+        clips = TripClips(File(path).name, files, emit)
+        first = MuxerWriter(clips.first, Media3MuxerImpl())
         first.muxer.setOutput(path, format)
     }
 

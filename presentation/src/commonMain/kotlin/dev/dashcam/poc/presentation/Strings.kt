@@ -46,7 +46,10 @@ object Strings {
     const val DELETE = "Delete"
     const val CANCEL = "Cancel"
     const val DELETE_TITLE = "Delete this video?"
-    const val DELETE_FAILED = "Couldn't delete the video."
+    const val DELETE_KEPT_TITLE = "This clip is kept. Delete it anyway?"
+    const val DELETE_TRIP = "Delete trip"
+    const val DELETE_TRIP_TITLE = "Delete this trip?"
+    const val RECORDING_NOW = "Recording now"
 
     const val SETTINGS = "Settings"
     const val VIDEO_QUALITY = "Video quality"
@@ -119,6 +122,18 @@ object Strings {
     fun roomFor(duration: String) = "Room for about $duration"
 
     fun deleteVideo(date: String) = "Delete video from $date"
+
+    fun deleteTrip(date: String) = "Delete trip from $date"
+
+    fun clipCount(count: Int) = if (count == 1) "1 clip" else "$count clips"
+
+    fun deleteTripDetails(count: Int, keptCount: Int): String {
+        val kept = if (keptCount == 1) " 1 kept clip stays." else " $keptCount kept clips stay."
+        return "${clipCount(count)} will be deleted." + if (keptCount > 0) kept else ""
+    }
+
+    fun deletionsFailed(count: Int) =
+        if (count == 1) "Couldn't delete the video." else "Couldn't delete $count clips."
 
     fun deleteDetails(date: String, duration: String?) =
         listOfNotNull(date, duration).joinToString(", ") + ". This can't be undone."

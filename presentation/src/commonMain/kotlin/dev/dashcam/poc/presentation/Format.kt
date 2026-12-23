@@ -25,6 +25,14 @@ private val dateFormat = LocalDateTime.Format {
     minute()
 }
 
+private val timeFormat = LocalDateTime.Format {
+    hour()
+    char(':')
+    minute()
+    char(':')
+    second()
+}
+
 /** "00:12:34"; hours keep counting past a day. */
 fun formatTimer(ms: Long): String {
     val seconds = ms / 1_000
@@ -63,6 +71,10 @@ fun formatSize(bytes: Long): String = when {
 /** "22 Dec 2026, 17:42" */
 fun formatDate(epochMs: Long, timeZone: TimeZone = TimeZoneContext.System.currentTimeZone()): String =
     dateFormat.format(Instant.fromEpochMilliseconds(epochMs).toLocalDateTime(timeZone))
+
+/** "17:42:08" */
+fun formatTime(epochMs: Long, timeZone: TimeZone = TimeZoneContext.System.currentTimeZone()): String =
+    timeFormat.format(Instant.fromEpochMilliseconds(epochMs).toLocalDateTime(timeZone))
 
 /** "2" or "2.4"; rounded down, so that a value below a preset never looks like it. */
 fun formatZoom(ratio: Float): String {

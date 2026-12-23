@@ -1253,8 +1253,8 @@ class RecordingSessionTest {
 
     // Several clips
 
-    private val second = RecordingDraft("clip2")
-    private val third = RecordingDraft("clip3")
+    private val second = RecordingDraft("clip2", TRIP)
+    private val third = RecordingDraft("clip3", TRIP)
 
     private fun Harness.switchTo(next: RecordingDraft, from: RecordingDraft) {
         emit(ClipStarted(DRAFT, next))
@@ -1277,7 +1277,7 @@ class RecordingSessionTest {
         progress(20_000)
         emit(ClipStarted(DRAFT, second))
         assertEquals(emptyList(), repository.committed)
-        emit(ClipFinished(DRAFT, RecordingDraft(DRAFT)))
+        emit(ClipFinished(DRAFT, RecordingDraft(DRAFT, TRIP)))
         assertEquals(listOf(DRAFT), repository.committed)
         assertEquals(recording(20_000), phase)
         assertEquals(0, recorder.stopCount)
@@ -1295,11 +1295,24 @@ class RecordingSessionTest {
     }
 
     @Test
+    fun currentTripIsKnownFromTheStartUntilEverythingIsSaved() = sessionTest {
+        toReady()
+        assertNull(session.state.value.currentTripId)
+        start()
+        assertEquals(TRIP, session.state.value.currentTripId)
+        emit(Started(DRAFT, true))
+        stop()
+        assertEquals(TRIP, session.state.value.currentTripId)
+        emit(Finished(DRAFT, FinishCause.Requested))
+        assertNull(session.state.value.currentTripId)
+    }
+
+    @Test
     fun switchingClipsDoesNotFeedTheStallTimeout() = sessionTest {
         toRecording()
         progress(1_000)
         pass(4_000)
-        switchTo(second, from = RecordingDraft(DRAFT))
+        switchTo(second, from = RecordingDraft(DRAFT, TRIP))
         pass(1_000)
         assertEquals(Phase.Stopping(StopReason.CameraLost, 1_000), phase)
     }
@@ -1309,7 +1322,7 @@ class RecordingSessionTest {
         toRecording()
         emit(ClipStarted(DRAFT, second))
         stop()
-        emit(ClipFinished(DRAFT, RecordingDraft(DRAFT)))
+        emit(ClipFinished(DRAFT, RecordingDraft(DRAFT, TRIP)))
         emit(Finished(DRAFT, FinishCause.Requested))
         assertEquals(listOf(DRAFT, second.id), repository.committed)
         assertEquals(Notice.Saved(StopReason.User), notice)
@@ -1318,7 +1331,7 @@ class RecordingSessionTest {
     @Test
     fun clipStartedWhileStoppingIsSaved() = sessionTest {
         toStopping()
-        switchTo(second, from = RecordingDraft(DRAFT))
+        switchTo(second, from = RecordingDraft(DRAFT, TRIP))
         emit(Finished(DRAFT, FinishCause.Requested))
         assertEquals(listOf(DRAFT, second.id), repository.committed)
     }
@@ -1332,7 +1345,7 @@ class RecordingSessionTest {
         assertEquals(listOf(DRAFT, second.id), repository.committed)
         assertEquals(Notice.Saved(StopReason.User), notice)
 
-        emit(ClipFinished(DRAFT, RecordingDraft(DRAFT)))
+        emit(ClipFinished(DRAFT, RecordingDraft(DRAFT, TRIP)))
         emit(ClipStarted(DRAFT, third))
         emit(Finished(DRAFT, FinishCause.Requested))
         assertEquals(listOf(DRAFT, second.id), repository.committed)
@@ -1343,10 +1356,10 @@ class RecordingSessionTest {
         toRecording()
         emit(ClipFinished(DRAFT, third))
         emit(ClipStarted("old", second))
-        emit(ClipFinished("old", RecordingDraft(DRAFT)))
+        emit(ClipFinished("old", RecordingDraft(DRAFT, TRIP)))
         assertEquals(emptyList(), repository.committed)
-        switchTo(second, from = RecordingDraft(DRAFT))
-        emit(ClipFinished(DRAFT, RecordingDraft(DRAFT)))
+        switchTo(second, from = RecordingDraft(DRAFT, TRIP))
+        emit(ClipFinished(DRAFT, RecordingDraft(DRAFT, TRIP)))
         assertEquals(listOf(DRAFT), repository.committed)
     }
 
@@ -1355,7 +1368,7 @@ class RecordingSessionTest {
         toRecording()
         val gate = CompletableDeferred<Unit>()
         repository.commitGate = gate
-        switchTo(second, from = RecordingDraft(DRAFT))
+        switchTo(second, from = RecordingDraft(DRAFT, TRIP))
         stop()
         emit(Finished(DRAFT, FinishCause.Requested))
         assertEquals(listOf(DRAFT), repository.committed)
@@ -1371,7 +1384,7 @@ class RecordingSessionTest {
     fun emptyLastClipDoesNotHideTheSavedOnes() = sessionTest {
         repository.emptyClips += second.id
         toRecording()
-        switchTo(second, from = RecordingDraft(DRAFT))
+        switchTo(second, from = RecordingDraft(DRAFT, TRIP))
         stop()
         emit(Finished(DRAFT, FinishCause.Requested))
         assertEquals(Notice.Saved(StopReason.User), notice)
@@ -1381,7 +1394,7 @@ class RecordingSessionTest {
     fun nothingIsSavedIfEveryClipIsEmpty() = sessionTest {
         repository.commitKeepsFile = false
         toRecording()
-        switchTo(second, from = RecordingDraft(DRAFT))
+        switchTo(second, from = RecordingDraft(DRAFT, TRIP))
         stop()
         emit(Finished(DRAFT, FinishCause.Requested))
         assertEquals(Notice.NotSaved(StopReason.User), notice)
@@ -1391,7 +1404,7 @@ class RecordingSessionTest {
     fun clipThatCannotBeSavedIsTriedAgainWithTheNext() = sessionTest {
         repository.failingClips += DRAFT
         toRecording()
-        switchTo(second, from = RecordingDraft(DRAFT))
+        switchTo(second, from = RecordingDraft(DRAFT, TRIP))
         assertEquals(recording(0), phase)
         assertEquals(0, repository.recoveryCount)
 
@@ -1407,7 +1420,7 @@ class RecordingSessionTest {
     fun savedLaterEndsOnceNoClipWaits() = sessionTest {
         repository.failingClips += setOf(DRAFT, second.id)
         toRecording()
-        switchTo(second, from = RecordingDraft(DRAFT))
+        switchTo(second, from = RecordingDraft(DRAFT, TRIP))
         stop()
         emit(Finished(DRAFT, FinishCause.Requested))
         val waiting = Notice.SavedLater(setOf(DRAFT, second.id), StopReason.User)
@@ -1425,7 +1438,7 @@ class RecordingSessionTest {
     fun droppedClipDoesNotHideTheSavedOnes() = sessionTest {
         repository.failingClips += second.id
         toRecording()
-        switchTo(second, from = RecordingDraft(DRAFT))
+        switchTo(second, from = RecordingDraft(DRAFT, TRIP))
         stop()
         emit(Finished(DRAFT, FinishCause.Requested))
         assertEquals(Notice.SavedLater(setOf(second.id), StopReason.User, isPartlySaved = true), notice)

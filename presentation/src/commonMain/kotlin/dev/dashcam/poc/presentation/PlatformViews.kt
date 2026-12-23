@@ -8,8 +8,14 @@ interface PlatformViews {
     @Composable
     fun CameraPreview(modifier: Modifier)
 
+    /** Plays [clipIds] one after another; [onClipChanged] also reports the first. */
     @Composable
-    fun VideoPlayer(recordingId: String, onError: () -> Unit, modifier: Modifier)
+    fun VideoPlayer(
+        clipIds: List<String>,
+        onClipChanged: (String) -> Unit,
+        onError: () -> Unit,
+        modifier: Modifier,
+    )
 
     /** Intercepts the system back gesture while [enabled]. */
     @Composable

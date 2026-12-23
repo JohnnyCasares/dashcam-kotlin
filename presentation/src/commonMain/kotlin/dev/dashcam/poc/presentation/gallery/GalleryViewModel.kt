@@ -6,6 +6,8 @@ import dev.dashcam.poc.domain.Notice
 import dev.dashcam.poc.domain.Recording
 import dev.dashcam.poc.domain.RecordingRepository
 import dev.dashcam.poc.domain.SessionState
+import dev.dashcam.poc.domain.Trip
+import dev.dashcam.poc.domain.tripsOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -17,15 +19,33 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/** What the user is asked to confirm. */
+sealed interface DeleteRequest {
+    data class Clip(val clip: Recording) : DeleteRequest
+
+    /** Exactly the clips the user was told about, even if the trip has grown since. */
+    data class WholeTrip(val clips: List<Recording>, val keptCount: Int) : DeleteRequest
+}
+
 data class GalleryUiState(
     /** Null while loading. */
-    val recordings: List<Recording>? = null,
+    val trips: List<Trip>? = null,
+    /** The trip being recorded; it is listed once it has a finished clip. */
+    val runningTripId: Long? = null,
     val storageUnavailable: Boolean = false,
-    val awaitingDeleteConfirmation: Recording? = null,
-    val deleteFailed: Boolean = false,
+    val deleteRequest: DeleteRequest? = null,
+    val failedDeletions: Int = 0,
     /** The last recording could not be added to the list yet; a refresh tries again. */
     val lastVideoMissing: Boolean = false,
-)
+) {
+    fun clip(id: String): Recording? = trips?.firstNotNullOfOrNull { trip -> trip.clips.find { it.id == id } }
+
+    /** The clip and those after it, without any that cannot be played. */
+    fun playlistFrom(clipId: String): List<String> {
+        val clips = trips?.map { it.clips }?.find { clips -> clips.any { it.id == clipId } }.orEmpty()
+        return clips.dropWhile { it.id != clipId }.filter { it.durationMs != null }.map { it.id }
+    }
+}
 
 class GalleryViewModel(
     private val repository: RecordingRepository,
@@ -35,11 +55,15 @@ class GalleryViewModel(
     private val screenState = MutableStateFlow(GalleryUiState())
 
     val uiState: StateFlow<GalleryUiState> =
-        combine(repository.recordings, screenState) { recordings, state -> state.copy(recordings = recordings) }
+        combine(
+            repository.recordings.map { recordings -> recordings?.let(::tripsOf) },
+            session.map { it.currentTripId }.distinctUntilChanged(),
+            screenState,
+        ) { trips, runningTripId, state -> state.copy(trips = trips, runningTripId = runningTripId) }
             .stateIn(
                 viewModelScope,
                 SharingStarted.Eagerly,
-                GalleryUiState(recordings = repository.recordings.value),
+                GalleryUiState(repository.recordings.value?.let(::tripsOf), session.value.currentTripId),
             )
 
     init {
@@ -68,24 +92,35 @@ class GalleryViewModel(
 
     suspend fun thumbnail(recordingId: String): ByteArray? = repository.thumbnail(recordingId)
 
-    fun askToDelete(recording: Recording) {
-        screenState.update { it.copy(awaitingDeleteConfirmation = recording, deleteFailed = false) }
+    fun askToDelete(clip: Recording) = ask(DeleteRequest.Clip(clip))
+
+    /** Kept clips stay, so there is nothing to ask if every clip is kept. */
+    fun askToDelete(trip: Trip) {
+        val (kept, others) = trip.clips.partition { it.isKept }
+        if (others.isNotEmpty()) ask(DeleteRequest.WholeTrip(others, kept.size))
+    }
+
+    private fun ask(request: DeleteRequest) {
+        screenState.update { it.copy(deleteRequest = request, failedDeletions = 0) }
     }
 
     fun cancelDelete() {
-        screenState.update { it.copy(awaitingDeleteConfirmation = null) }
+        screenState.update { it.copy(deleteRequest = null) }
     }
 
     fun confirmDelete() {
-        val recording = screenState.value.awaitingDeleteConfirmation ?: return
+        val request = screenState.value.deleteRequest ?: return
         cancelDelete()
         viewModelScope.launch {
-            val deleted = repository.delete(recording.id)
-            screenState.update { it.copy(deleteFailed = !deleted) }
+            val failed = when (request) {
+                is DeleteRequest.Clip -> if (repository.delete(request.clip.id)) 0 else 1
+                is DeleteRequest.WholeTrip -> request.clips.count { !repository.deleteUnlessKept(it.id) }
+            }
+            screenState.update { it.copy(failedDeletions = failed) }
         }
     }
 
     fun dismissDeleteError() {
-        screenState.update { it.copy(deleteFailed = false) }
+        screenState.update { it.copy(failedDeletions = 0) }
     }
 }

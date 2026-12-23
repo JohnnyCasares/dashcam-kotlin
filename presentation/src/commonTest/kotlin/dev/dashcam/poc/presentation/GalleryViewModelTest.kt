@@ -3,6 +3,9 @@ package dev.dashcam.poc.presentation
 import dev.dashcam.poc.domain.Notice
 import dev.dashcam.poc.domain.SessionState
 import dev.dashcam.poc.domain.StopReason
+import dev.dashcam.poc.domain.Trip
+import dev.dashcam.poc.domain.tripsOf
+import dev.dashcam.poc.presentation.gallery.DeleteRequest
 import dev.dashcam.poc.presentation.gallery.GalleryViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -37,11 +40,95 @@ class GalleryViewModelTest {
         block(GalleryViewModel(repository, session))
     }
 
+    private fun GalleryViewModel.clips() = uiState.value.trips?.flatMap { it.clips }
+
+    private val tripClips = listOf(
+        recording("a", createdAtEpochMs = 100, durationMs = 20, sizeBytes = 1, tripId = 100),
+        recording("b", createdAtEpochMs = 120, durationMs = null, sizeBytes = 2, tripId = 100, isKept = true),
+        recording("c", createdAtEpochMs = 140, durationMs = 5, sizeBytes = 4, tripId = 100),
+    )
+
+    @Test
+    fun clipsAreGroupedByTrip() = galleryTest { viewModel ->
+        repository.stored = listOf(first) + tripClips.reversed()
+        viewModel.refresh()
+        val trips = checkNotNull(viewModel.uiState.value.trips)
+        assertEquals(listOf(100L, 1L), trips.map { it.id })
+        assertEquals(tripClips, trips.first().clips)
+        assertEquals(25L, trips.first().durationMs)
+        assertEquals(7L, trips.first().sizeBytes)
+        assertNull(tripsOf(listOf(second)).single().durationMs)
+        assertEquals(tripClips[2], Trip(100, tripClips.drop(1)).cover)
+        assertEquals(second, Trip(2, listOf(second)).cover)
+    }
+
+    @Test
+    fun playlistStartsAtTheChosenClipAndSkipsDamagedOnes() = galleryTest { viewModel ->
+        repository.stored = tripClips + first
+        viewModel.refresh()
+        val state = viewModel.uiState.value
+        assertEquals(listOf("a", "c"), state.playlistFrom("a"))
+        assertEquals(listOf("c"), state.playlistFrom("c"))
+        assertEquals(listOf("first"), state.playlistFrom("first"))
+        assertEquals(emptyList(), state.playlistFrom("gone"))
+        assertEquals(tripClips[1], state.clip("b"))
+    }
+
+    @Test
+    fun deletingATripLeavesKeptClipsAndLaterOnes() = galleryTest { viewModel ->
+        repository.stored = tripClips
+        viewModel.refresh()
+        viewModel.askToDelete(viewModel.uiState.value.trips!!.single())
+        assertEquals(
+            DeleteRequest.WholeTrip(listOf(tripClips[0], tripClips[2]), keptCount = 1),
+            viewModel.uiState.value.deleteRequest,
+        )
+        val later = recording("d", createdAtEpochMs = 160, tripId = 100)
+        repository.stored = tripClips + later
+        viewModel.refresh()
+        // Kept while the question was open.
+        repository.setKept("c", true)
+        viewModel.confirmDelete()
+        assertEquals(listOf("b", "c", "d"), viewModel.clips()?.map { it.id })
+        assertEquals(1, viewModel.uiState.value.failedDeletions)
+    }
+
+    @Test
+    fun failedTripDeletionsAreCounted() = galleryTest { viewModel ->
+        repository.stored = tripClips
+        repository.undeletable += setOf("a", "c")
+        viewModel.refresh()
+        viewModel.askToDelete(viewModel.uiState.value.trips!!.single())
+        viewModel.confirmDelete()
+        assertEquals(2, viewModel.uiState.value.failedDeletions)
+        assertEquals("Couldn't delete 2 clips.", Strings.deletionsFailed(2))
+    }
+
+    @Test
+    fun aTripOfKeptClipsHasNothingToDelete() = galleryTest { viewModel ->
+        viewModel.askToDelete(Trip(100, tripClips.map { it.copy(isKept = true) }))
+        assertNull(viewModel.uiState.value.deleteRequest)
+    }
+
+    @Test
+    fun tripDeletionTexts() {
+        assertEquals("8 clips will be deleted. 2 kept clips stay.", Strings.deleteTripDetails(8, 2))
+        assertEquals("1 clip will be deleted. 1 kept clip stays.", Strings.deleteTripDetails(1, 1))
+        assertEquals("3 clips will be deleted.", Strings.deleteTripDetails(3, 0))
+    }
+
+    @Test
+    fun runningTripIsMarked() = galleryTest { viewModel ->
+        assertNull(viewModel.uiState.value.runningTripId)
+        session.value = SessionState(currentTripId = 100)
+        assertEquals(100L, viewModel.uiState.value.runningTripId)
+    }
+
     @Test
     fun showsRecordingsOnceRefreshed() = galleryTest { viewModel ->
-        assertNull(viewModel.uiState.value.recordings)
+        assertNull(viewModel.clips())
         viewModel.refresh()
-        assertEquals(listOf(second, first), viewModel.uiState.value.recordings)
+        assertEquals(listOf(second, first), viewModel.clips())
     }
 
     @Test
@@ -52,7 +139,7 @@ class GalleryViewModelTest {
         repository.refreshError = null
         viewModel.refresh()
         assertFalse(viewModel.uiState.value.storageUnavailable)
-        assertEquals(2, viewModel.uiState.value.recordings?.size)
+        assertEquals(2, viewModel.uiState.value.trips?.size)
     }
 
     @Test
@@ -61,7 +148,7 @@ class GalleryViewModelTest {
         val late = recording("late", createdAtEpochMs = 3, durationMs = 10, sizeBytes = 100)
         repository.stored = listOf(late, second, first)
         session.value = SessionState(notice = Notice.SavedLater(setOf("late"), StopReason.User))
-        assertEquals(listOf(late, second, first), viewModel.uiState.value.recordings)
+        assertEquals(listOf(late, second, first), viewModel.clips())
     }
 
     @Test
@@ -78,14 +165,14 @@ class GalleryViewModelTest {
     fun deleteNeedsConfirmation() = galleryTest { viewModel ->
         viewModel.refresh()
         viewModel.askToDelete(first)
-        assertEquals(first, viewModel.uiState.value.awaitingDeleteConfirmation)
+        assertEquals(DeleteRequest.Clip(first), viewModel.uiState.value.deleteRequest)
         assertEquals(emptyList(), repository.deleted)
 
         viewModel.confirmDelete()
-        assertNull(viewModel.uiState.value.awaitingDeleteConfirmation)
+        assertNull(viewModel.uiState.value.deleteRequest)
         assertEquals(listOf("first"), repository.deleted)
-        assertEquals(listOf(second), viewModel.uiState.value.recordings)
-        assertFalse(viewModel.uiState.value.deleteFailed)
+        assertEquals(listOf(second), viewModel.clips())
+        assertEquals(0, viewModel.uiState.value.failedDeletions)
 
         viewModel.confirmDelete()
         assertEquals(listOf("first"), repository.deleted)
@@ -97,7 +184,7 @@ class GalleryViewModelTest {
         viewModel.askToDelete(first)
         viewModel.cancelDelete()
         viewModel.confirmDelete()
-        assertNull(viewModel.uiState.value.awaitingDeleteConfirmation)
+        assertNull(viewModel.uiState.value.deleteRequest)
         assertEquals(emptyList(), repository.deleted)
     }
 
@@ -107,9 +194,9 @@ class GalleryViewModelTest {
         viewModel.refresh()
         viewModel.askToDelete(first)
         viewModel.confirmDelete()
-        assertTrue(viewModel.uiState.value.deleteFailed)
-        assertEquals(2, viewModel.uiState.value.recordings?.size)
+        assertEquals(1, viewModel.uiState.value.failedDeletions)
+        assertEquals(2, viewModel.uiState.value.trips?.size)
         viewModel.dismissDeleteError()
-        assertFalse(viewModel.uiState.value.deleteFailed)
+        assertEquals(0, viewModel.uiState.value.failedDeletions)
     }
 }

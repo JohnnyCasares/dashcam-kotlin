@@ -4,20 +4,22 @@ import dev.dashcam.poc.domain.RecorderEvent
 import dev.dashcam.poc.domain.RecordingDraft
 import java.io.File
 
-/** The files of the trip that began with [first], and what the session is told about them. */
+/** The files of the trip that began with [firstId], and what the session is told about them. */
 internal class TripClips(
-    private val first: RecordingDraft,
+    firstId: String,
     private val files: RecordingFiles,
     private val emit: (RecorderEvent) -> Unit,
 ) {
-    private val tripStartEpochMs = requireNotNull(ClipName.parse(first.id)).startEpochMs
+    private val tripStartEpochMs = requireNotNull(ClipName.parse(firstId)).startEpochMs
+    val first = RecordingDraft(firstId, tripStartEpochMs)
 
     /**
      * [open] creates the file. The start in the name is counted from the start of the trip, because
      * the clock can be changed on the way.
      */
     fun <T> start(startUs: Long, open: (RecordingDraft, File) -> T): T {
-        val clip = RecordingDraft(ClipName(tripStartEpochMs + startUs / US_PER_MS, tripStartEpochMs).toFileName())
+        val name = ClipName(tripStartEpochMs + startUs / US_PER_MS, tripStartEpochMs)
+        val clip = RecordingDraft(name.toFileName(), tripStartEpochMs)
         val file = files.pending(clip.id)
         files.openDrafts += clip.id
         val opened = try {

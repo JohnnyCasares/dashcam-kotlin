@@ -6,9 +6,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -20,27 +22,37 @@ import dev.dashcam.poc.presentation.Strings
 import dev.dashcam.poc.presentation.TopBar
 import dev.dashcam.poc.presentation.formatDate
 
+/** Plays a clip, and then the rest of its trip. */
 @Composable
 fun PlayerScreen(
-    recordingId: String,
+    clipId: String,
     viewModel: GalleryViewModel,
     platformViews: PlatformViews,
     onBack: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val recording = state.recordings?.find { it.id == recordingId }
-    var failed by remember(recordingId) { mutableStateOf(false) }
+    // Fixed from the start: a trip that grows or loses clips must not interrupt playback.
+    var playlist by rememberSaveable(clipId) { mutableStateOf<List<String>?>(null) }
+    var currentId by rememberSaveable(clipId) { mutableStateOf(clipId) }
+    var failed by remember(clipId) { mutableStateOf(false) }
+    LaunchedEffect(clipId, state.trips != null) {
+        if (playlist == null && state.trips != null) playlist = state.playlistFrom(clipId)
+    }
     platformViews.BackHandler(enabled = true, onBack)
 
     Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
-        TopBar(title = recording?.let { formatDate(it.createdAtEpochMs) }.orEmpty(), onBack = onBack)
-        if (failed) {
-            CenteredMessage(title = Strings.PLAYBACK_FAILED, text = null) {
-                PrimaryButton(Strings.BACK, onBack)
-            }
-        } else {
-            platformViews.VideoPlayer(
-                recordingId = recordingId,
+        val current = state.clip(currentId)
+        TopBar(title = current?.let { formatDate(it.createdAtEpochMs) }.orEmpty(), onBack = onBack)
+        val clipIds = playlist
+        when {
+            failed || clipIds?.isEmpty() == true ->
+                CenteredMessage(title = Strings.PLAYBACK_FAILED, text = null) {
+                    PrimaryButton(Strings.BACK, onBack)
+                }
+            clipIds == null -> CenteredMessage(title = null, text = Strings.LOADING)
+            else -> platformViews.VideoPlayer(
+                clipIds = clipIds,
+                onClipChanged = { currentId = it },
                 onError = { failed = true },
                 modifier = Modifier.fillMaxWidth().weight(1f),
             )

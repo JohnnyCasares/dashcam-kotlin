@@ -127,7 +127,7 @@ data class ClipFinished(draftId: String, clip: RecordingDraft)
 
 ## 4. Gallery and player
 
-- **List:** one card per trip, newest first: picture of the first clip, date, total duration, "12 clips", size, and a lock if any clip is kept. A trip of one clip opens the player directly, as today. The number in the title counts trips.
+- **List:** one card per trip, newest first: picture of the first clip, date, total duration, "12 clips", size, and a lock if any clip is kept. A trip of one clip opens the player directly, as today. The bin on a card deletes the whole trip, with the question below. The picture is that of the first readable clip. The number in the title counts trips.
 - **Trip screen** (new): its clips in order, each with time, duration, size, lock and bin. "Delete trip" at the top. The running trip shows its finished clips and "Recording now".
 - **Player:** receives the trip's clips from the chosen one on and plays them as an ExoPlayer playlist, with previous and next buttons. Title and lock follow the current clip. Files are resolved by id each time they are opened (`ResolvingDataSource`), because locking moves the file during playback.
 - **Lock button** on clip cards and in the player: "Keep" / "Kept", 48 dp, filled when on.
@@ -151,7 +151,7 @@ Choosing a number does nothing until "Save" is pressed, so passing through "1" o
 
 **Unlocking a clip that is already old:** "This clip is older than 2 weeks and will be deleted soon. Stop keeping it?"
 
-**When it runs:** after recovery at launch, after each finished clip, when the app becomes visible again after more than an hour, and after confirming the setting. **No WorkManager:** nothing new is recorded while the app is closed, so waiting costs no space, and a background job would be one more thing that deletes unseen. The Settings text says so.
+**When it runs:** when the app becomes visible after a launch, once the list is loaded; when it becomes visible again after more than an hour; after each finished clip while recording goes on; and after confirming the setting. Never merely because the process started. **No WorkManager:** nothing new is recorded while the app is closed, so waiting costs no space, and a background job would be one more thing that deletes unseen. The Settings text says so.
 
 **Wrong clock.** A clock that jumps ahead would make every video old. The time of the last run is stored:
 
@@ -212,7 +212,7 @@ fun ageCheck(now, lastRun: Instant?, hasExpired: Boolean): AgeCheck          // 
 fun tripsOf(clips): List<Trip>
 ```
 
-`VideoCleanup` (domain, one instance, main thread, own mutex) applies them: `runByAge()`, `countExpired(period)`, `makeRoom(bytes, currentTripId): RoomResult`, `confirmAge()`, `state` (the pending question), `setInUse(ids)`. It uses `RecordingRepository`, `SettingsRepository`, and a clock and time zone passed in. `RecordingSession` receives it for sections 3 and 6.
+`VideoCleanup` (domain, one instance, main thread, own mutex) applies them: `runByAge()`, `countExpired(period)`, `makeRoom(bytes, currentTripId): RoomResult`, `confirmAge()`, `state` (the pending question), `setInUse(holder, ids)`, `setAppVisible(visible)`. It uses `RecordingRepository`, `SettingsRepository`, and a clock and time zone passed in. `RecordingSession` receives it for sections 3 and 6.
 
 | Module | Files |
 |---|---|
@@ -247,7 +247,7 @@ seam(){ a=$(basename $1); b=$(basename $2); a=$(echo $a | cut -d_ -f4); b=$(echo
 | # | Test | Pass |
 |---|---|---|
 | 59 | Install debug beside a release build (emulator) | Two apps, "DashCam" and "DashCam Dev"; deleting in one leaves the other's files unchanged |
-| 60 | `clip_seconds 20`, record 110 s with sound | 6 clips; every seam within +-50 ms; each clip starts with a keyframe and passes `check`; sum of durations equals the timer within 0.2 s; **sum of sound durations within 0.1 s of the sum of video** |
+| 60 | `clip_seconds 20`, record 110 s with sound | 6 clips; every seam within +-50 ms; each clip starts with a keyframe and passes `check`; sum of durations equals the timer within 0.35 s (the timer is updated every 0.2 s, and the last frames arrive after the press; recordings without a switch differ as much); **sum of sound durations within 0.1 s of the sum of video** |
 | 61 phone | As 60 at each quality; also film a running stopwatch with tenths | As 60; stopwatch readings of last and first frame differ by at most 0.1 s. Highest keyframe distance noted |
 | 62 phone | Default 3 min, 20 min, Home and screen off for most of it | Continuous across clips; one camera opening in the event log; timer and notification run through; wake lock held |
 | 63 | Both cameras, and zoom during a switch | As 60 |
@@ -289,4 +289,5 @@ If test 61 shows seams over 50 ms or broken files on the phone, stop and use `st
 - Updating CameraX needs tests 60 and 61 again.
 - The microphone and encoder of real phones were not part of the evidence above.
 - Clips are deleted when the app runs, not at the exact moment they become old.
+- If the app is killed within about a second after a new clip began, that clip cannot be read. It stays in its trip as "Can't be played" and is never used as the picture of the trip.
 - Installing 4.1 over 5.0 is not supported: it would not show kept clips.

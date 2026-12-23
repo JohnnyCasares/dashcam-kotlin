@@ -138,7 +138,7 @@ class FileRecordingRepositoryTest {
     @Test
     fun commitDropsMissingEmptyAndHeaderOnlyFiles() = runTest {
         val repository = repository()
-        assertNull(repository.commit(RecordingDraft("missing.mp4")))
+        assertNull(repository.commit(RecordingDraft("missing.mp4", tripId = 1)))
 
         val contents = listOf(ByteArray(0), ByteArray(DAMAGED_LIMIT - 1), "0".encodeToByteArray())
         contents.forEach { content ->
@@ -389,7 +389,7 @@ class FileRecordingRepositoryTest {
         assertEquals(listOf(clip), files.listPending().map { it.name })
         assertEquals(emptyList(), repository.recordings.value)
 
-        assertNotNull(repository.commit(RecordingDraft(clip)))
+        assertNotNull(repository.commit(RecordingDraft(clip, tripId = 1_000)))
         assertEquals(1_000L, repository.recordings.value?.single()?.tripId)
         assertTrue(files.openDrafts.isEmpty())
     }

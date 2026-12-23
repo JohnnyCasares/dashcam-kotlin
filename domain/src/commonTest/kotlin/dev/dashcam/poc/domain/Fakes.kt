@@ -84,7 +84,7 @@ class FakeRecordingRepository(private val calls: MutableList<String> = mutableLi
         draftGate?.await()
         draftError?.let { throw it }
         calls += "createDraft"
-        return RecordingDraft("draft${++draftCount}")
+        return RecordingDraft("draft${++draftCount}", tripId = TRIP)
     }
 
     override suspend fun commit(draft: RecordingDraft): Recording? {
@@ -133,6 +133,9 @@ class FakeBackgroundCapture(private val calls: MutableList<String> = mutableList
         calls += "release"
     }
 }
+
+/** Of the trip that [FakeRecordingRepository] creates drafts for. */
+const val TRIP = 1L
 
 fun recording(id: String, createdAtEpochMs: Long = 0, durationMs: Long? = 1_000, sizeBytes: Long = 1_000) = Recording(
     id = id,
