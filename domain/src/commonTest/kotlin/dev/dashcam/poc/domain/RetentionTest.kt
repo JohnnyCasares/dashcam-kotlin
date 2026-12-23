@@ -77,6 +77,32 @@ class RetentionTest {
     }
 
     @Test
+    fun spaceComesFromTheOldestAndFromTheRunningTripLast() {
+        val clips = listOf(
+            clip("running1", 9.days).copy(tripId = 7),
+            clip("running2", 1.hours).copy(tripId = 7),
+            clip("new", 2.hours).copy(tripId = 5),
+            clip("old", 5.days).copy(tripId = 3),
+        )
+        fun order(runningTrip: Long?) = clipsForSpace(clips, runningTrip, now, emptySet()).map { it.id }
+        assertEquals(listOf("old", "new", "running1", "running2"), order(7))
+        assertEquals(listOf("running1", "old", "new", "running2"), order(null))
+    }
+
+    @Test
+    fun nothingDoubtfulGoesForSpaceButDamagedDoes() {
+        val clip = clip("clip", 1.hours)
+        fun ids(clip: Recording, inUse: Set<String> = emptySet()) =
+            clipsForSpace(listOf(clip), null, now, inUse).map { it.id }
+        assertEquals(listOf("clip"), ids(clip.copy(durationMs = null)))
+        assertEquals(emptyList(), ids(clip.copy(isKept = true)))
+        assertEquals(emptyList(), ids(clip.copy(isDateKnown = false)))
+        assertEquals(emptyList(), ids(clip.copy(sizeBytes = 0)))
+        assertEquals(emptyList(), ids(clip, inUse = setOf("clip")))
+        assertEquals(emptyList(), ids(clip("clip", (-1).hours)))
+    }
+
+    @Test
     fun aClockThatJumpedIsNotTrusted() {
         assertEquals(AgeCheck.Skip, ageCheck(now, now + 1.milliseconds, hasExpired = true))
         assertEquals(AgeCheck.Skip, ageCheck(now, now + 1.milliseconds, hasExpired = false))

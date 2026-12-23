@@ -33,6 +33,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.dashcam.poc.domain.ClipLength
 import dev.dashcam.poc.domain.RetentionUnit
+import dev.dashcam.poc.domain.WhenFull
 import dev.dashcam.poc.presentation.DashCamColors
 import dev.dashcam.poc.presentation.PanelShape
 import dev.dashcam.poc.presentation.Strings
@@ -46,6 +47,9 @@ internal fun LazyGridScope.videosSection(state: SettingsUiState, viewModel: Sett
     }
     item(span = { GridItemSpan(maxLineSpan) }) {
         RetentionCard(state.retention, viewModel::chooseRetention, viewModel::saveRetention)
+    }
+    item(span = { GridItemSpan(maxLineSpan) }) {
+        WhenFullCard(state.whenFull, viewModel::selectWhenFull)
     }
 }
 
@@ -93,6 +97,17 @@ private fun RetentionCard(state: RetentionUiState, onChoose: (RetentionChoice) -
         }
         if (state.storageUnavailable) Problem(Strings.STORAGE_UNAVAILABLE)
         if (state.failedDeletions > 0) Problem(Strings.deletionsFailed(state.failedDeletions))
+    }
+}
+
+@Composable
+private fun WhenFullCard(selected: WhenFull, onSelect: (WhenFull) -> Unit) {
+    ChoiceCard(Strings.WHEN_FULL, Strings.whenFullText(selected)) {
+        Choices {
+            WhenFull.entries.forEach { whenFull ->
+                Choice(Strings.whenFullName(whenFull), whenFull == selected, onSelect = { onSelect(whenFull) })
+            }
+        }
     }
 }
 

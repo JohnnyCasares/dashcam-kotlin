@@ -14,20 +14,33 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dashcam.poc.domain.VideoCleanup
+import kotlinx.coroutines.launch
 
-/** What clean-up needs to know before it deletes anything. Shows nothing if there is no question. */
+/** What the user has to answer before clean-up deletes anything; one question at a time, or none. */
 @Composable
-fun CleanupQuestion(cleanup: VideoCleanup) {
+fun CleanupQuestion(cleanup: VideoCleanup, onOpenSettings: () -> Unit) {
+    val scope = rememberCoroutineScope()
     val state by cleanup.state.collectAsStateWithLifecycle()
-    state.ageQuestion?.let { question ->
+    val ageQuestion = state.ageQuestion
+    if (state.hasSpaceNews) {
         QuestionBar(
-            text = Strings.askAboutAge(question.ids.size, question.period),
+            text = Strings.SPACE_NEWS,
+            confirm = Strings.OK,
+            onConfirm = { scope.launch { cleanup.confirmSpaceNews() } },
+            dismiss = Strings.SETTINGS,
+            // Still unanswered: nothing may be deleted while the user looks for the setting.
+            onDismiss = onOpenSettings,
+        )
+    } else if (ageQuestion != null) {
+        QuestionBar(
+            text = Strings.askAboutAge(ageQuestion.ids.size, ageQuestion.period),
             confirm = Strings.DELETE,
             onConfirm = cleanup::confirmAge,
             dismiss = Strings.NOT_NOW,

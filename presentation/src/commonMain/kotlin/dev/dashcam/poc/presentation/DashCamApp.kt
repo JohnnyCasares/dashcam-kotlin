@@ -85,7 +85,9 @@ fun DashCamApp(dependencies: AppDependencies, platformViews: PlatformViews) {
     val recordingBar: @Composable () -> Unit = {
         RecordingBar(dependencies.session.state, onClick = { screen = Screen.Record })
     }
-    val cleanupQuestion: @Composable () -> Unit = { CleanupQuestion(dependencies.cleanup) }
+    val cleanupQuestion: @Composable () -> Unit = {
+        CleanupQuestion(dependencies.cleanup, onOpenSettings = { screen = Screen.Settings })
+    }
 
     DashCamTheme {
         Box(Modifier.fillMaxSize().background(DashCamColors.Background)) {

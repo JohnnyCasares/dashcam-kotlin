@@ -38,6 +38,9 @@ enum class ClipLength(val key: String, /** Null: never. */ val duration: Duratio
     DoNotSplit("off", null),
 }
 
+/** What happens to a recording when storage runs low. */
+enum class WhenFull { DeleteOldest, StopRecording }
+
 data class AppSettings(
     val videoQuality: VideoQuality = VideoQuality.High,
     val zoom: Zoom = Zoom.Ratio(1f),
@@ -47,6 +50,7 @@ data class AppSettings(
     val clipLength: ClipLength = ClipLength.ThreeMinutes,
     /** Null: old videos are never deleted. */
     val deleteAfter: RetentionPeriod? = null,
+    val whenFull: WhenFull = WhenFull.DeleteOldest,
 )
 
 interface SettingsRepository {
@@ -64,6 +68,8 @@ interface SettingsRepository {
     suspend fun setClipLength(length: ClipLength)
 
     suspend fun setDeleteAfter(period: RetentionPeriod?)
+
+    suspend fun setWhenFull(whenFull: WhenFull)
 }
 
 interface CameraCapabilities {

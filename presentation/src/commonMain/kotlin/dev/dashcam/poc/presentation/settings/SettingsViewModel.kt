@@ -14,6 +14,7 @@ import dev.dashcam.poc.domain.RetentionPeriod
 import dev.dashcam.poc.domain.RetentionUnit
 import dev.dashcam.poc.domain.SessionState
 import dev.dashcam.poc.domain.VideoQuality
+import dev.dashcam.poc.domain.WhenFull
 import dev.dashcam.poc.domain.closestIn
 import dev.dashcam.poc.domain.isBusy
 import dev.dashcam.poc.presentation.AppDependencies
@@ -77,6 +78,7 @@ data class SettingsUiState(
     val qualities: List<QualityOption>,
     val clipLength: ClipLength,
     val retention: RetentionUiState,
+    val whenFull: WhenFull,
     val appliesToNextRecording: Boolean,
     val notificationsOff: Boolean,
 )
@@ -154,6 +156,10 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
 
     fun selectClipLength(length: ClipLength) {
         viewModelScope.launch { dependencies.settings.setClipLength(length) }
+    }
+
+    fun selectWhenFull(whenFull: WhenFull) {
+        viewModelScope.launch { dependencies.cleanup.setWhenFull(whenFull) }
     }
 
     /** Only shows the choice; [saveRetention] applies it. */
@@ -250,6 +256,7 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
             },
             clipLength = settings.clipLength,
             retention = toUiState(settings.deleteAfter, retention),
+            whenFull = settings.whenFull,
             appliesToNextRecording = session.phase.isBusy,
             notificationsOff = phone.permissions.notifications != PermissionStatus.Granted,
         )

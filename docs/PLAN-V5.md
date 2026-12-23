@@ -187,7 +187,7 @@ After a long break the user sees one question; that is intended. "Not now" asks 
 
 - At the end of a trip: "Video saved. 3 of the oldest videos were deleted to make room."
 - Nothing left to delete: "Storage is full, and only kept videos are left. Recording stopped and saved." If starting: "Storage is full, and only kept videos are left. Delete some to record." If there are no videos at all, today's texts.
-- **Once, at the first launch with this version, if there are videos already:** "New: when storage runs low, the oldest videos are deleted. Keep the ones you need, or change this in Settings." With "OK" and "Settings". **Until it is answered, nothing is deleted for space**, and recording stops when full, as before. New users with no videos do not see it.
+- **Once, at the first launch with this version, if there are videos already:** "New: when storage runs low, the oldest videos are deleted. Keep the ones you need, or change this in Settings." With "OK" and "Settings". **Until it is answered, nothing is deleted for space**, and recording stops when full, as before. "Settings" only opens the page; choosing an option there, or "OK", is the answer. New users with no videos do not see it.
 
 **Settings texts** (section "Videos")
 
@@ -207,12 +207,12 @@ Pure functions, without clock or storage:
 data class RetentionPeriod(val count: Int, val unit: RetentionUnit)          // Days, Weeks, Months, Years
 fun RetentionPeriod.cutoff(now: Instant, zone: TimeZone): Instant
 fun expiredClips(clips, cutoff, now, inUse: Set<String>): List<Recording>
-fun clipsToFree(clips, bytes: Long, currentTripId: Long?, inUse: Set<String>): List<Recording>
+fun clipsForSpace(clips, runningTripId: Long?, now, inUse: Set<String>): List<Recording>
 fun ageCheck(now, lastRun: Instant?, hasExpired: Boolean): AgeCheck          // Run, Ask, Skip
 fun tripsOf(clips): List<Trip>
 ```
 
-`VideoCleanup` (domain, one instance, main thread, own mutex) applies them: `runByAge()`, `countExpired(period)`, `makeRoom(bytes, currentTripId): RoomResult`, `confirmAge()`, `state` (the pending question), `setInUse(holder, ids)`, `setAppVisible(visible)`. It uses `RecordingRepository`, `SettingsRepository`, and a clock and time zone passed in. `RecordingSession` receives it for sections 3 and 6.
+`VideoCleanup` (domain, one instance, main thread, own mutex) applies them: `runByAge()`, `findExpired(period)`, `changePeriod(period, agreed)`, `makeRoom(wantedFreeBytes, runningTripId, isNeeded): Int`, `confirmAge()`, `confirmSpaceNews()`, `state` (the pending questions), `setInUse(holder, ids)`, `setAppVisible(visible)`. It uses `RecordingRepository`, `SettingsRepository`, and a clock and time zone passed in. `RecordingSession` receives it for sections 3 and 6.
 
 | Module | Files |
 |---|---|

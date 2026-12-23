@@ -9,6 +9,7 @@ import dev.dashcam.poc.domain.RetentionPeriod
 import dev.dashcam.poc.domain.RetentionUnit
 import dev.dashcam.poc.domain.SettingsRepository
 import dev.dashcam.poc.domain.VideoQuality
+import dev.dashcam.poc.domain.WhenFull
 import dev.dashcam.poc.domain.Zoom
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -54,6 +55,15 @@ class PreferencesSettingsRepository(private val preferences: SharedPreferences) 
         _settings.value = _settings.value.copy(deleteAfter = period)
     }
 
+    override suspend fun setWhenFull(whenFull: WhenFull) {
+        val stored = when (whenFull) {
+            WhenFull.DeleteOldest -> DELETE_OLDEST
+            WhenFull.StopRecording -> STOP_RECORDING
+        }
+        preferences.edit().putString(WHEN_FULL, stored).apply()
+        _settings.value = _settings.value.copy(whenFull = whenFull)
+    }
+
     private fun read(): AppSettings {
         val defaults = AppSettings()
         val storedKey = preferences.getString(VIDEO_QUALITY, null)
@@ -67,6 +77,12 @@ class PreferencesSettingsRepository(private val preferences: SharedPreferences) 
             dualLayout = DualLayout.entries.find { it.key == storedLayout } ?: defaults.dualLayout,
             clipLength = ClipLength.entries.find { it.key == storedClipLength } ?: defaults.clipLength,
             deleteAfter = preferences.getString(DELETE_AFTER, null)?.let(::parsePeriod),
+            whenFull = when (preferences.getString(WHEN_FULL, null)) {
+                null -> defaults.whenFull
+                DELETE_OLDEST -> WhenFull.DeleteOldest
+                // An unreadable choice deletes nothing.
+                else -> WhenFull.StopRecording
+            },
         )
     }
 
@@ -90,6 +106,9 @@ class PreferencesSettingsRepository(private val preferences: SharedPreferences) 
         const val CAMERA_MODE = "camera_mode"
         const val DUAL_LAYOUT = "dual_layout"
         const val CLIP_LENGTH = "clip_length"
+        const val WHEN_FULL = "when_full"
+        const val DELETE_OLDEST = "delete_oldest"
+        const val STOP_RECORDING = "stop"
         const val DELETE_AFTER = "delete_after"
         const val NEVER = "never"
         val PERIOD = Regex("([1-9][0-9]?)([a-z])")

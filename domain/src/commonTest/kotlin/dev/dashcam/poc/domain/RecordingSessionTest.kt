@@ -33,7 +33,7 @@ class RecordingSessionTest {
     private val background = FakeBackgroundCapture(calls)
     private val settings = MutableStateFlow(AppSettings())
     private val zoomRange = ZoomCapabilities(min = 1f, max = 10f, hasWideLens = true)
-    private val limits = RecordingLimits(minFreeToStart = 500, minFreeToContinue = 200)
+    private val limits = RecordingLimits(minFreeToStart = 500, minFreeToContinue = 200, cleanBelow = 400, cleanUntil = 600)
 
     private val cleanupStore = FakeCleanupStore()
     private val now = Instant.parse("2026-12-23T12:00:00Z")
@@ -257,7 +257,7 @@ class RecordingSessionTest {
         repository.free = 0
         toReady()
         start()
-        assertEquals(Notice.StorageLowCannotStart, notice)
+        assertEquals(Notice.StorageLowCannotStart(), notice)
         repository.free = Long.MAX_VALUE
         session.start(true)
         assertNull(notice)
@@ -270,7 +270,7 @@ class RecordingSessionTest {
         toReady()
         start()
         assertEquals(Phase.Ready, phase)
-        assertEquals(Notice.StorageLowCannotStart, notice)
+        assertEquals(Notice.StorageLowCannotStart(), notice)
         assertEquals(0, repository.draftCount)
         assertEquals(0, recorder.started.size)
 
@@ -955,6 +955,134 @@ class RecordingSessionTest {
         emit(Finished(DRAFT, FinishCause.Requested))
         assertEquals(Notice.Saved(StopReason.LowStorage), notice)
         assertEquals(Phase.Ready, phase)
+    }
+
+    // Making room
+
+    private fun clip(id: String, daysAgo: Int, sizeBytes: Long = 100, isKept: Boolean = false) =
+        recording(id, (now - daysAgo.days).toEpochMilliseconds())
+            .copy(sizeBytes = sizeBytes, isKept = isKept, tripId = -daysAgo.toLong())
+
+    @Test
+    fun oldestVideosMakeRoomToStart() = sessionTest {
+        repository.recordings.value = listOf(clip("new", 1), clip("old", 2), clip("older", 3))
+        repository.free = 450
+        toRecording()
+        assertEquals(listOf("older", "old"), repository.deleted)
+        stop()
+        emit(Finished(DRAFT, FinishCause.Requested))
+        assertEquals(Notice.Saved(StopReason.User, SpaceReport(deletedVideos = 2)), notice)
+    }
+
+    @Test
+    fun startNeedsTheLimitAfterMakingRoom() = sessionTest {
+        repository.recordings.value = listOf(clip("only", 1, sizeBytes = 49))
+        repository.free = 450
+        toReady()
+        start()
+        assertEquals(Notice.StorageLowCannotStart(SpaceReport(deletedVideos = 1)), notice)
+        assertEquals(0, recorder.started.size)
+    }
+
+    @Test
+    fun startSaysWhenOnlyKeptVideosAreLeft() = sessionTest {
+        repository.recordings.value = listOf(clip("kept", 1, isKept = true))
+        repository.free = 450
+        toReady()
+        start()
+        assertEquals(Notice.StorageLowCannotStart(SpaceReport(isOnlyKeptLeft = true)), notice)
+        assertEquals(emptyList(), repository.deleted)
+    }
+
+    @Test
+    fun cancellingAStartEndsMakingRoom() = sessionTest {
+        repository.recordings.value = listOf(clip("new", 1), clip("old", 2), clip("older", 3))
+        repository.free = 300
+        repository.deleteGate = CompletableDeferred()
+        toReady()
+        start()
+        pass(60_000)
+        assertEquals(Phase.Starting, phase)
+        stop()
+        repository.deleteGate?.complete(Unit)
+        settle()
+        assertEquals(listOf("older"), repository.deleted)
+        assertEquals(Phase.Ready, phase)
+        assertEquals(0, recorder.started.size)
+    }
+
+    @Test
+    fun oldestVideosMakeRoomWhileRecording() = sessionTest {
+        repository.recordings.value =
+            listOf(clip("new", 1), clip("old", 2), clip("kept", 3, isKept = true), clip("older", 4))
+        toRecording()
+        repository.free = 400
+        progress(5_000)
+        assertEquals(emptyList(), repository.deleted)
+        repository.free = 399
+        progress(10_000)
+        assertEquals(listOf("older", "old", "new"), repository.deleted)
+        assertEquals(recording(10_000), phase)
+
+        repository.free = 199
+        progress(15_000)
+        assertEquals(Phase.Stopping(StopReason.LowStorage, 15_000), phase)
+        emit(Finished(DRAFT, FinishCause.Requested))
+        assertEquals(Notice.Saved(StopReason.LowStorage, SpaceReport(3, isOnlyKeptLeft = true)), notice)
+    }
+
+    @Test
+    fun runningTripGoesLast() = sessionTest {
+        toRecording()
+        repository.recordings.value = listOf(clip("first", 9).copy(tripId = TRIP), clip("other", 1))
+        repository.free = 399
+        progress(5_000)
+        assertEquals(listOf("other", "first"), repository.deleted)
+    }
+
+    @Test
+    fun nothingIsDeletedIfTheUserWantsToStop() {
+        settings.value = settings.value.copy(whenFull = WhenFull.StopRecording)
+        stopsWhenFullWithoutDeleting()
+    }
+
+    @Test
+    fun nothingIsDeletedUntilTheUserWasTold() {
+        cleanupStore.spaceNews = SpaceNews.Unanswered
+        stopsWhenFullWithoutDeleting()
+    }
+
+    private fun stopsWhenFullWithoutDeleting() = sessionTest {
+        repository.recordings.value = listOf(clip("old", 2))
+        repository.free = 550
+        toRecording()
+        repository.free = 250
+        progress(5_000)
+        assertEquals(recording(5_000), phase)
+        repository.free = 199
+        progress(10_000)
+        emit(Finished(DRAFT, FinishCause.Requested))
+        assertEquals(Notice.Saved(StopReason.LowStorage), notice)
+        assertEquals(emptyList(), repository.deleted)
+    }
+
+    @Test
+    fun oneStorageCheckAtATime() = sessionTest {
+        toRecording()
+        repository.recordings.value = listOf(clip("old", 2), clip("older", 3))
+        repository.free = 350
+        repository.deleteGate = CompletableDeferred()
+        progress(5_000)
+        progress(12_000)
+        progress(19_000)
+        assertEquals(listOf("older"), repository.deleted)
+        repository.deleteGate?.complete(Unit)
+        settle()
+        val checks = repository.freeCheckCount
+        progress(23_999)
+        assertEquals(checks, repository.freeCheckCount)
+        progress(24_000)
+        assertEquals(checks + 1, repository.freeCheckCount)
     }
 
     @Test

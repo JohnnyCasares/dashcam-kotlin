@@ -7,7 +7,9 @@ import dev.dashcam.poc.domain.ClipLength
 import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.RetentionPeriod
 import dev.dashcam.poc.domain.RetentionUnit
+import dev.dashcam.poc.domain.SpaceNews
 import dev.dashcam.poc.domain.VideoQuality
+import dev.dashcam.poc.domain.WhenFull
 import dev.dashcam.poc.domain.Zoom
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -113,6 +115,29 @@ class PreferencesSettingsRepositoryTest {
         preferences.edit().putString("delete_after", "2w").apply()
         val twoWeeks = RetentionPeriod(2, RetentionUnit.Weeks)
         assertEquals(twoWeeks, PreferencesSettingsRepository(preferences).settings.value.deleteAfter)
+    }
+
+    @Test
+    fun whenFullSurvivesARestartAndDamageDeletesNothing() = runTest {
+        fun stored() = PreferencesSettingsRepository(preferences).settings.value.whenFull
+        assertEquals(WhenFull.DeleteOldest, stored())
+        WhenFull.entries.reversed().forEach {
+            PreferencesSettingsRepository(preferences).setWhenFull(it)
+            assertEquals(it, stored())
+        }
+        preferences.edit().putString("when_full", "Delete_oldest").apply()
+        assertEquals(WhenFull.StopRecording, stored())
+    }
+
+    @Test
+    fun spaceNewsSurvivesARestartAndDamageMeansUnanswered() = runTest {
+        assertEquals(SpaceNews.Undecided, PreferencesCleanupStore(preferences).spaceNews())
+        SpaceNews.entries.forEach {
+            PreferencesCleanupStore(preferences).setSpaceNews(it)
+            assertEquals(it, PreferencesCleanupStore(preferences).spaceNews())
+        }
+        preferences.edit().putString("space_news", "yes").apply()
+        assertEquals(SpaceNews.Unanswered, PreferencesCleanupStore(preferences).spaceNews())
     }
 
     @Test

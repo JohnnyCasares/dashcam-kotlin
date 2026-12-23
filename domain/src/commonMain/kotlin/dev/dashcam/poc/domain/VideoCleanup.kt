@@ -5,6 +5,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -21,12 +22,28 @@ interface CleanupStore {
     suspend fun lastAgeCheck(): Instant?
 
     suspend fun setLastAgeCheck(time: Instant)
+
+    suspend fun spaceNews(): SpaceNews
+
+    suspend fun setSpaceNews(news: SpaceNews)
+}
+
+/** Whether the user knows that the oldest videos are deleted when storage runs low. */
+enum class SpaceNews {
+    /** Not known yet whether there is anyone to tell. */
+    Undecided,
+    Unanswered,
+
+    /** Or there was nothing to tell, because there were no videos yet. */
+    Answered,
 }
 
 /** Exactly the videos the user is asked about. */
 data class ExpiredVideos(val period: RetentionPeriod, val ids: List<String>, val sizeBytes: Long)
 
 data class CleanupState(
+    /** Waits for [VideoCleanup.confirmSpaceNews]; nothing is deleted for space until then. */
+    val hasSpaceNews: Boolean = false,
     /** Waits for [VideoCleanup.confirmAge] or [VideoCleanup.postponeAge]. */
     val ageQuestion: ExpiredVideos? = null,
 )
@@ -35,7 +52,7 @@ data class CleanupState(
 enum class VideoHolder { Player }
 
 /**
- * Deletes old videos. Whenever something is uncertain, it deletes nothing.
+ * Deletes old videos, and the oldest ones when storage runs low. Whenever something is uncertain, it deletes nothing.
  *
  * It only acts while the app is visible or recording, never merely because the process runs. Every
  * function must be called on the single main thread that [scope] also runs on.
@@ -69,7 +86,8 @@ class VideoCleanup(
         visibleJob?.cancel()
         if (!visible) return
         visibleJob = scope.launch {
-            repository.recordings.first { it != null }
+            val videos = repository.recordings.filterNotNull().first()
+            decideSpaceNews(hasVideos = videos.isNotEmpty())
             val now = clock.now()
             val isRecent = lastVisibleRun?.let { now - it in ZERO_TO_ONE_HOUR } ?: false
             if (isRecent) return@launch
@@ -86,7 +104,7 @@ class VideoCleanup(
             val expired = find(period, now) ?: return
             val check = ageCheck(now, store.lastAgeCheck(), hasExpired = expired.ids.isNotEmpty())
             // An earlier question may come from a clock that has been corrected since.
-            _state.value = CleanupState(ageQuestion = expired.takeIf { check == AgeCheck.Ask && !isAgePostponed })
+            ask(expired.takeIf { check == AgeCheck.Ask && !isAgePostponed })
             when (check) {
                 AgeCheck.Ask -> Unit
                 AgeCheck.Skip -> store.setLastAgeCheck(now)
@@ -110,7 +128,7 @@ class VideoCleanup(
      */
     suspend fun changePeriod(period: RetentionPeriod?, agreed: ExpiredVideos? = null): Int = mutex.withLock {
         require(agreed == null || agreed.period == period)
-        _state.value = CleanupState()
+        ask(null)
         if (period != null) store.setLastAgeCheck(clock.now())
         settings.setDeleteAfter(period)
         if (agreed == null) 0 else delete(agreed)
@@ -138,8 +156,59 @@ class VideoCleanup(
         return period.takeIf { expired.isNotEmpty() }
     }
 
-    private fun takeQuestion(): ExpiredVideos? =
-        _state.value.ageQuestion.also { _state.value = _state.value.copy(ageQuestion = null) }
+    /**
+     * Deletes the oldest videos until [wantedFreeBytes] should be free, if the user lets it, and
+     * returns how many. It relies on the file sizes: storage may report freed space late, and
+     * looking again after each video could delete far too many. Stops once [isNeeded] is false.
+     */
+    suspend fun makeRoom(wantedFreeBytes: Long, runningTripId: Long?, isNeeded: () -> Boolean): Int = mutex.withLock {
+        if (!mayMakeRoom()) return 0
+        var missing = wantedFreeBytes - repository.freeBytes()
+        val candidates =
+            clipsForSpace(repository.recordings.value.orEmpty(), runningTripId, clock.now(), inUse())
+        var deleted = 0
+        for (clip in candidates) {
+            if (missing <= 0 || !isNeeded() || !mayMakeRoom()) break
+            if (clip.id !in inUse() && repository.deleteUnlessKept(clip.id)) {
+                missing -= clip.sizeBytes
+                deleted++
+            }
+        }
+        deleted
+    }
+
+    /** Whether storage is full because the user keeps every video that is left. */
+    suspend fun isOnlyKeptLeft(): Boolean {
+        val clips = repository.recordings.value.orEmpty()
+        return mayMakeRoom() && clips.isNotEmpty() && clips.all { it.isKept }
+    }
+
+    suspend fun setWhenFull(whenFull: WhenFull) {
+        settings.setWhenFull(whenFull)
+        // Whoever chooses this knows about it.
+        confirmSpaceNews()
+    }
+
+    suspend fun confirmSpaceNews() {
+        store.setSpaceNews(SpaceNews.Answered)
+        _state.value = _state.value.copy(hasSpaceNews = false)
+    }
+
+    private suspend fun decideSpaceNews(hasVideos: Boolean) {
+        if (store.spaceNews() == SpaceNews.Undecided) {
+            store.setSpaceNews(if (hasVideos) SpaceNews.Unanswered else SpaceNews.Answered)
+        }
+        _state.value = _state.value.copy(hasSpaceNews = store.spaceNews() == SpaceNews.Unanswered)
+    }
+
+    private suspend fun mayMakeRoom() =
+        settings.settings.value.whenFull == WhenFull.DeleteOldest && store.spaceNews() == SpaceNews.Answered
+
+    private fun ask(question: ExpiredVideos?) {
+        _state.value = _state.value.copy(ageQuestion = question)
+    }
+
+    private fun takeQuestion(): ExpiredVideos? = _state.value.ageQuestion.also { ask(null) }
 
     /** Null while the videos are not loaded. */
     private fun find(period: RetentionPeriod, now: Instant): ExpiredVideos? {

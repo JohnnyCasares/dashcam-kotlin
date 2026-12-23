@@ -53,7 +53,7 @@ class RecordingAlertsTest {
         val silent = listOf(
             Notice.Saved(StopReason.User),
             Notice.NotSaved(StopReason.User),
-            Notice.StorageLowCannotStart,
+            Notice.StorageLowCannotStart(),
             Notice.StorageUnavailable,
         )
         (alerting + silent).forEach { end(it) }

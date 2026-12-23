@@ -10,7 +10,9 @@ import kotlinx.datetime.TimeZone
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
@@ -267,6 +269,157 @@ class VideoCleanupTest {
         assertNull(cleanup.periodPassedBy(clip("a", 6.days).copy(isKept = true)))
         settings.settings.value = AppSettings()
         assertNull(cleanup.periodPassedBy(clip("a", 8.days)))
+    }
+
+    // Space
+
+    private fun fourVideos(free: Long) {
+        videos(clip("d", 1.days), clip("c", 2.days), clip("b", 3.days), clip("a", 4.days))
+        repository.free = free
+    }
+
+    private suspend fun VideoCleanup.makeRoom(wanted: Long, isNeeded: () -> Boolean = { true }) =
+        makeRoom(wanted, runningTripId = null, isNeeded)
+
+    @Test
+    fun deletesNoMoreThanIsMissing() = runTest {
+        fourVideos(free = 1_000)
+        assertEquals(2, cleanup().makeRoom(3_000))
+        assertEquals(listOf("a", "b"), repository.deleted)
+        assertEquals(0, cleanup().makeRoom(3_000))
+        assertEquals(1, cleanup().makeRoom(3_001))
+        assertEquals(listOf("a", "b", "c"), repository.deleted)
+    }
+
+    @Test
+    fun spaceThatIsReportedLateDoesNotCostMoreVideos() = runTest {
+        fourVideos(free = 1_000)
+        repository.deletingFreesSpace = false
+        assertEquals(2, cleanup().makeRoom(3_000))
+    }
+
+    @Test
+    fun aVideoThatCannotBeDeletedIsReplacedByTheNext() = runTest {
+        fourVideos(free = 0)
+        repository.undeletable += "a"
+        assertEquals(2, cleanup().makeRoom(2_000))
+        assertEquals(listOf("b", "c"), repository.deleted)
+    }
+
+    @Test
+    fun keptVideosAndVideosInUseNeverGoForSpace() = runTest {
+        fourVideos(free = 0)
+        repository.recordings.value = repository.recordings.value?.map { it.copy(isKept = it.id == "a") }
+        val cleanup = cleanup()
+        cleanup.setInUse(VideoHolder.Player, setOf("b"))
+        assertFalse(cleanup.isOnlyKeptLeft())
+        assertEquals(2, cleanup.makeRoom(1_000_000))
+        assertEquals(listOf("c", "d"), repository.deleted)
+        assertFalse(cleanup.isOnlyKeptLeft())
+        cleanup.setInUse(VideoHolder.Player, emptySet())
+        cleanup.makeRoom(1_000_000)
+        assertTrue(cleanup.isOnlyKeptLeft())
+        assertEquals(0, cleanup.makeRoom(1_000_000))
+    }
+
+    @Test
+    fun makingRoomEndsWithItsReason() = runTest {
+        fourVideos(free = 0)
+        assertEquals(1, cleanup().makeRoom(1_000_000) { repository.deleted.isEmpty() })
+        assertEquals(listOf("a"), repository.deleted)
+    }
+
+    @Test
+    fun choosingToStopEndsMakingRoomAtOnce() = runTest {
+        fourVideos(free = 0)
+        val gate = CompletableDeferred<Unit>()
+        repository.deleteGate = gate
+        val cleanup = cleanup()
+        backgroundScope.launch { cleanup.makeRoom(1_000_000) }
+        runCurrent()
+        cleanup.setWhenFull(WhenFull.StopRecording)
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("a"), repository.deleted)
+        assertEquals(0, cleanup.makeRoom(1_000_000))
+        assertFalse(cleanup.isOnlyKeptLeft())
+    }
+
+    @Test
+    fun ageAndSpaceNeverDeleteAtTheSameTime() = runTest {
+        setUp()
+        repository.free = 0
+        repository.deletingFreesSpace = false
+        val gate = CompletableDeferred<Unit>()
+        repository.deleteGate = gate
+        val cleanup = cleanup()
+        backgroundScope.launch { cleanup.runByAge() }
+        backgroundScope.launch { cleanup.makeRoom(1) }
+        runCurrent()
+        assertEquals(listOf("older"), repository.deleted)
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("older", "old", "new"), repository.deleted)
+    }
+
+    // The news about making room
+
+    @Test
+    fun nothingGoesForSpaceUntilTheNewsIsAnswered() = runTest {
+        fourVideos(free = 0)
+        store.spaceNews = SpaceNews.Undecided
+        val cleanup = cleanup()
+        assertEquals(0, cleanup.makeRoom(1_000))
+        cleanup.setAppVisible(true)
+        runCurrent()
+        assertTrue(cleanup.state.value.hasSpaceNews)
+        assertEquals(0, cleanup.makeRoom(1_000))
+
+        val nextLaunch = cleanup()
+        assertEquals(0, nextLaunch.makeRoom(1_000))
+        nextLaunch.setAppVisible(true)
+        runCurrent()
+        assertTrue(nextLaunch.state.value.hasSpaceNews)
+        nextLaunch.confirmSpaceNews()
+        assertFalse(nextLaunch.state.value.hasSpaceNews)
+        assertEquals(1, nextLaunch.makeRoom(1_000))
+    }
+
+    @Test
+    fun withoutVideosThereIsNoNews() = runTest {
+        videos()
+        store.spaceNews = SpaceNews.Undecided
+        val cleanup = cleanup()
+        cleanup.setAppVisible(true)
+        runCurrent()
+        assertFalse(cleanup.state.value.hasSpaceNews)
+        assertEquals(SpaceNews.Answered, store.spaceNews)
+    }
+
+    @Test
+    fun choosingWhatHappensAnswersTheNews() = runTest {
+        fourVideos(free = 0)
+        store.spaceNews = SpaceNews.Unanswered
+        val cleanup = cleanup()
+        cleanup.setAppVisible(true)
+        runCurrent()
+        cleanup.setWhenFull(WhenFull.DeleteOldest)
+        assertFalse(cleanup.state.value.hasSpaceNews)
+        assertEquals(1, cleanup.makeRoom(1_000))
+    }
+
+    @Test
+    fun theNewsAndTheAgeQuestionDoNotReplaceEachOther() = runTest {
+        setUp(lastRun = 8.days)
+        store.spaceNews = SpaceNews.Undecided
+        val cleanup = cleanup()
+        cleanup.setAppVisible(true)
+        runCurrent()
+        assertTrue(cleanup.state.value.hasSpaceNews)
+        assertEquals(2, cleanup.state.value.ageQuestion?.ids?.size)
+        cleanup.confirmSpaceNews()
+        assertEquals(2, cleanup.state.value.ageQuestion?.ids?.size)
+        assertEquals(emptyList(), repository.deleted)
     }
 
     // Visibility

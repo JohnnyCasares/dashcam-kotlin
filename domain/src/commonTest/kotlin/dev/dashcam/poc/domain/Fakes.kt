@@ -71,6 +71,9 @@ class FakeRecordingRepository(private val calls: MutableList<String> = mutableLi
     var deleteGate: CompletableDeferred<Unit>? = null
 
     val deleted = mutableListOf<String>()
+
+    /** False: like storage that reports freed space late. */
+    var deletingFreesSpace = true
     val undeletable = mutableSetOf<String>()
 
     var draftCount = 0
@@ -118,6 +121,7 @@ class FakeRecordingRepository(private val calls: MutableList<String> = mutableLi
         val clip = recordings.value?.find { it.id == id }
         if (clip == null || clip.isKept || id in undeletable) return false
         deleted += id
+        if (deletingFreesSpace) free += clip.sizeBytes
         recordings.value = recordings.value?.filter { it.id != id }
         deleteGate?.await()
         return true
@@ -128,11 +132,18 @@ class FakeRecordingRepository(private val calls: MutableList<String> = mutableLi
 
 class FakeCleanupStore : CleanupStore {
     var lastAgeCheck: Instant? = null
+    var spaceNews = SpaceNews.Answered
 
     override suspend fun lastAgeCheck() = lastAgeCheck
 
     override suspend fun setLastAgeCheck(time: Instant) {
         lastAgeCheck = time
+    }
+
+    override suspend fun spaceNews() = spaceNews
+
+    override suspend fun setSpaceNews(news: SpaceNews) {
+        spaceNews = news
     }
 }
 
@@ -142,6 +153,10 @@ class FakeSettingsRepository(
 ) : SettingsRepository {
     override suspend fun setDeleteAfter(period: RetentionPeriod?) {
         settings.value = settings.value.copy(deleteAfter = period)
+    }
+
+    override suspend fun setWhenFull(whenFull: WhenFull) {
+        settings.value = settings.value.copy(whenFull = whenFull)
     }
 
     override suspend fun setVideoQuality(quality: VideoQuality) = error("not expected")

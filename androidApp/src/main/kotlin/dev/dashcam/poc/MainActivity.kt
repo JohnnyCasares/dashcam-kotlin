@@ -53,6 +53,8 @@ class MainActivity : ComponentActivity() {
         return RecordingLimits(
             minFreeToStart = intent.getLongExtra(EXTRA_MIN_FREE_START, limits.minFreeToStart),
             minFreeToContinue = intent.getLongExtra(EXTRA_MIN_FREE_CONTINUE, limits.minFreeToContinue),
+            cleanBelow = intent.getLongExtra(EXTRA_CLEAN_BELOW, limits.cleanBelow),
+            cleanUntil = intent.getLongExtra(EXTRA_CLEAN_UNTIL, limits.cleanUntil),
         )
     }
 
@@ -77,6 +79,8 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_MIN_FREE_START = "min_free_start"
         const val EXTRA_MIN_FREE_CONTINUE = "min_free_continue"
         const val EXTRA_CLIP_SECONDS = "clip_seconds"
+        const val EXTRA_CLEAN_BELOW = "clean_below"
+        const val EXTRA_CLEAN_UNTIL = "clean_until"
         const val EXTRA_CLOCK_OFFSET = "clock_offset_ms"
         const val EXTRA_FAIL_SWITCH = "fail_switch"
 

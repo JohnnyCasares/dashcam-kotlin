@@ -7,8 +7,10 @@ import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.Notice
 import dev.dashcam.poc.domain.RetentionPeriod
 import dev.dashcam.poc.domain.RetentionUnit
+import dev.dashcam.poc.domain.SpaceReport
 import dev.dashcam.poc.domain.StopReason
 import dev.dashcam.poc.domain.VideoQuality
+import dev.dashcam.poc.domain.WhenFull
 
 object Strings {
     const val START_RECORDING = "Start recording"
@@ -72,6 +74,11 @@ object Strings {
     const val CLIP_LENGTH_TEXT = "Long recordings are saved as several files, without gaps."
     const val DELETE_OLD = "Delete old videos"
     const val DELETE_OLD_TEXT = "Checked when you open the app and while recording. Kept videos are never deleted."
+    const val WHEN_FULL = "When storage is full"
+    const val SPACE_NEWS = "New: when storage runs low, the oldest videos are deleted. " +
+        "Keep the ones you need, or change this in Settings."
+    const val OK = "OK"
+    private const val ONLY_KEPT_LEFT = "Storage is full, and only kept videos are left."
     const val NEVER = "Never"
     const val DELETE_AFTER = "Older than"
     const val SAVE = "Save"
@@ -114,6 +121,16 @@ object Strings {
 
     fun clipLengthName(length: ClipLength) =
         length.duration?.let { "${it.inWholeMinutes} min" } ?: "Do not split"
+
+    fun whenFullName(whenFull: WhenFull) = when (whenFull) {
+        WhenFull.DeleteOldest -> "Delete the oldest videos"
+        WhenFull.StopRecording -> "Stop recording"
+    }
+
+    fun whenFullText(whenFull: WhenFull) = when (whenFull) {
+        WhenFull.DeleteOldest -> "Recording goes on. Kept videos are never deleted."
+        WhenFull.StopRecording -> "Nothing is deleted. Recording stops and is saved."
+    }
 
     fun unitName(unit: RetentionUnit) = when (unit) {
         RetentionUnit.Days -> "Days"
@@ -187,16 +204,34 @@ object Strings {
         CameraProblem.Timeout, CameraProblem.Unknown -> "The camera stopped working"
     }
 
-    fun notice(notice: Notice) = when (notice) {
+    fun notice(notice: Notice): String = when (notice) {
+        is Notice.Saved -> outcome(notice) + madeRoom(notice.space)
+        is Notice.NotSaved -> outcome(notice) + madeRoom(notice.space)
+        is Notice.SavedLater -> outcome(notice) + madeRoom(notice.space)
+        is Notice.StorageLowCannotStart -> outcome(notice) + madeRoom(notice.space)
+        Notice.StorageUnavailable -> outcome(notice)
+    }
+
+    private fun madeRoom(space: SpaceReport) = when (space.deletedVideos) {
+        0 -> ""
+        1 -> " The oldest video was deleted to make room."
+        else -> " ${space.deletedVideos} of the oldest videos were deleted to make room."
+    }
+
+    private fun outcome(notice: Notice) = when (notice) {
         is Notice.Saved -> when (notice.reason) {
-            StopReason.User -> "Video saved"
+            StopReason.User -> if (notice.space.deletedVideos == 0) "Video saved" else "Video saved."
             StopReason.Background -> "Recording stopped when you left the app. Video saved."
-            StopReason.LowStorage -> "Storage is almost full. Recording stopped and saved."
+            StopReason.LowStorage ->
+                if (notice.space.isOnlyKeptLeft) "$ONLY_KEPT_LEFT Recording stopped and saved."
+                else "Storage is almost full. Recording stopped and saved."
             StopReason.CameraLost, StopReason.Error -> "Recording stopped unexpectedly. Video saved."
         }
         is Notice.NotSaved -> "Recording stopped before any video was captured."
         is Notice.SavedLater -> "The video is safe but not in the gallery yet. Open Gallery to try again."
-        Notice.StorageLowCannotStart -> "Not enough free space. Delete some videos to record."
+        is Notice.StorageLowCannotStart ->
+            if (notice.space.isOnlyKeptLeft) "$ONLY_KEPT_LEFT Delete some to record."
+            else "Not enough free space. Delete some videos to record."
         Notice.StorageUnavailable -> STORAGE_UNAVAILABLE
     }
 }

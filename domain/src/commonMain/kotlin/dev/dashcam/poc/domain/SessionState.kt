@@ -34,10 +34,18 @@ enum class StopReason { User, Background, LowStorage, CameraLost, Error }
 
 enum class CameraProblem { InUse, Disabled, NoCamera, FrontCamera, Timeout, Unknown }
 
+/** What low storage did to the videos. */
+data class SpaceReport(
+    /** Older videos that were deleted to make room for this trip. */
+    val deletedVideos: Int = 0,
+    val isOnlyKeptLeft: Boolean = false,
+)
+
 sealed interface Notice {
-    data class Saved(val reason: StopReason) : Notice
+    data class Saved(val reason: StopReason, val space: SpaceReport = SpaceReport()) : Notice
+
     /** There was no footage to keep. */
-    data class NotSaved(val reason: StopReason) : Notice
+    data class NotSaved(val reason: StopReason, val space: SpaceReport = SpaceReport()) : Notice
 
     /** The footage is safe but not among the videos yet. Becomes [Saved] or [NotSaved] once that is known. */
     data class SavedLater(
@@ -45,7 +53,9 @@ sealed interface Notice {
         val reason: StopReason,
         /** Other clips of the trip are among the videos already. */
         val isPartlySaved: Boolean = false,
+        val space: SpaceReport = SpaceReport(),
     ) : Notice
-    data object StorageLowCannotStart : Notice
+
+    data class StorageLowCannotStart(val space: SpaceReport = SpaceReport()) : Notice
     data object StorageUnavailable : Notice
 }

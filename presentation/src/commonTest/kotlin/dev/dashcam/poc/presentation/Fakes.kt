@@ -20,7 +20,9 @@ import dev.dashcam.poc.domain.RecordingDraft
 import dev.dashcam.poc.domain.RecordingRepository
 import dev.dashcam.poc.domain.RetentionPeriod
 import dev.dashcam.poc.domain.SettingsRepository
+import dev.dashcam.poc.domain.SpaceNews
 import dev.dashcam.poc.domain.VideoCleanup
+import dev.dashcam.poc.domain.WhenFull
 import dev.dashcam.poc.domain.VideoQuality
 import dev.dashcam.poc.domain.VideoRecorder
 import dev.dashcam.poc.domain.Zoom
@@ -176,6 +178,10 @@ class FakeSettingsRepository : SettingsRepository {
         settings.value = settings.value.copy(deleteAfter = period)
     }
 
+    override suspend fun setWhenFull(whenFull: WhenFull) {
+        settings.value = settings.value.copy(whenFull = whenFull)
+    }
+
     override suspend fun setZoom(zoom: Zoom) {
         savedZooms += zoom
         settings.value = settings.value.copy(zoom = zoom)
@@ -184,11 +190,18 @@ class FakeSettingsRepository : SettingsRepository {
 
 class FakeCleanupStore : CleanupStore {
     var lastAgeCheck: Instant? = null
+    var spaceNews = SpaceNews.Answered
 
     override suspend fun lastAgeCheck() = lastAgeCheck
 
     override suspend fun setLastAgeCheck(time: Instant) {
         lastAgeCheck = time
+    }
+
+    override suspend fun spaceNews() = spaceNews
+
+    override suspend fun setSpaceNews(news: SpaceNews) {
+        spaceNews = news
     }
 }
 
