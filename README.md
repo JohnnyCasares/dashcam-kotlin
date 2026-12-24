@@ -57,7 +57,7 @@ side, but only one of them can use the camera at a time.
 - **What is stored:** time, position, speed and accuracy, about once a second while you drive, only while you record. It is
   one [GPX](https://www.topografix.com/gpx.asp) file per trip in the app's private storage, where neither other apps nor a
   computer can read it. It is not part of backups, and the app has no internet permission, so it cannot send it anywhere.
-- **Sharing a log shows where you drove and when, also places like your home.** "Share trip log" on the page of a trip
+- **Sharing a log shows where you drove, when and how fast, also places like your home.** "Share trip log" on the page of a trip
   makes a copy for the app that you choose.
 - **Deleting:** "Delete trip log" on the page of a trip keeps the videos. Without that, the log goes with the last video of
   its trip, whoever deletes it. Turning the setting off keeps the logs you have.

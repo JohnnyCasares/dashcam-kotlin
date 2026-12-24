@@ -9,11 +9,11 @@ Extends the earlier plans; what is not mentioned stays. A **trip log** is the ro
 | Settings, **Log trips** | Off by default. Turning it on first explains what is stored and where; only then does Android ask for the location, "while using the app" |
 | Permission refused | The switch stays off. A line says why, with a button to the phone's settings if Android no longer asks. Coming back with the permission turns it on |
 | Only the approximate location allowed | On, with a warning: Android then gives only an area of a few kilometres, so there is no route, distance or speed. A button asks for the precise one, or opens the phone's settings if Android no longer asks |
-| Recording | A small sign shows the state: logging, looking for a signal, only approximate, location turned off on the phone, or not allowed |
+| Recording | A small sign shows the state: logging, looking for a signal, only approximate, location turned off on the phone, not allowed, or not available on this phone |
 | Turned off during a recording | Logging stops at once. What was logged stays until it is deleted |
 | Turned on during a recording | Logging starts at once |
 | Trip page | Route as a line without a map, distance, duration, average and top speed, start and end; miles where road signs use them. Nothing at all if there is no log |
-| **Share trip log** | Says first that the file shows where the user drove, also places like home. Then Android's own share sheet with a GPX file |
+| **Share trip log** | Says first that the file shows where, when and how fast the user drove, also places like home. Then Android's own share sheet with a GPX file |
 | **Delete trip log** | Asks first. The videos stay |
 | Log of the running trip | Shown and updated, but shared or deleted only when the recording has ended |
 
@@ -21,7 +21,7 @@ A trip of one clip opens the player from the gallery. If it has a log, it opens 
 
 ## 2. Rules
 
-1. **A recording never depends on the log.** `RecordingSession` does not know about it. A separate class watches the session, and every error in it ends in a gap in the log.
+1. **A recording never depends on the log.** `RecordingSession` does not know about it. A separate class watches the session, and every error in it ends in a gap in the log, or at worst in the end of the log of this trip.
 2. **Only while recording**, never otherwise, and never with Android's background location permission.
 3. **Private.** The log lies in the app's internal storage, which other apps and a USB connection cannot reach, and which is never part of a backup or a move to a new phone. No coordinates in log messages, notifications, videos or file names. The app never sends the log anywhere; only the user can share it.
 4. No Google Play services. Android's own `LocationManager`.
@@ -56,14 +56,14 @@ From the official pages on [service types](https://developer.android.com/develop
 - Points are written every 5 seconds, so a killed app loses at most that much. No `fsync`, because that could hold up the video; losing power can cost about half a minute.
 - About 250 bytes a point, so less than 1 MB an hour.
 
-**Which points.** Android is asked for one a second. While standing, one in ten seconds is stored. Refused are positions without sense, older than ten seconds, or not newer than the last. A pause of more than 30 seconds starts a new segment.
+**Which points.** Android is asked for one a second. While standing, one in ten seconds is stored. Refused are positions without sense, older than ten seconds, or not newer than the last. A speed or accuracy without sense is left out, and the position stays. A pause of more than 30 seconds starts a new segment.
 
 ## 6. The maths
 
 - **Distance** counts only positions of 50 m accuracy or better, and only once the phone has moved farther than both positions can be wrong, at least 10 m, so standing still adds nothing. A jump that would need more than 90 m/s is ignored, unless the next position confirms it; then it starts anew from there. Distance across a gap is not guessed, so it is a little too low after a tunnel, and the page says that there were gaps.
 - **Average speed** is the distance divided by the logged time without gaps, with stops.
 - **Top speed** comes from the measured speeds. Two positions in a row must have it, so that one wrong value does not count.
-- Times come from the phone's clock as it was when logging began, so they match the videos and never run backwards. They are absolute, so midnight and time zones change nothing.
+- Times come from the phone's clock as it was at the first position of the trip, so they match the videos and never run backwards, even if the clock is changed meanwhile. They are absolute, so midnight and time zones change nothing.
 
 ## 7. When a log is deleted
 
@@ -96,3 +96,7 @@ On the emulator, with a simulated route:
 | 109 | Portrait, landscape and 200 % text |
 | 110 | The type `location` on the newest Android, where the rules of section 3 are enforced |
 | 111 | `checkRelease`: exactly three new permissions, nothing new open to other apps |
+| 112 | Update from 6.0: the videos stay, the log is off |
+| 113 | A write fails while a position arrives, and an error inside the log: the recording goes on, on an Android older than 15 |
+
+`checkReleaseCalls` and `checkDebugCalls` search the finished app for calls to list methods that Android has only since version 15. Such code passes every test on a computer.

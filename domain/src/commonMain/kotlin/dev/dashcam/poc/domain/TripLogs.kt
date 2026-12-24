@@ -21,7 +21,7 @@ class TripLogs(
     private val repository: RecordingRepository,
     private val session: StateFlow<SessionState>,
     scope: CoroutineScope,
-    private val onProblem: (Exception) -> Unit,
+    private val onProblem: (Throwable) -> Unit,
 ) {
     /** The trips that have one; null until known. */
     val trips: StateFlow<Set<Long>?> get() = store.trips
@@ -73,7 +73,8 @@ class TripLogs(
             action()
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // Would otherwise end the app, and a recording with it.
             onProblem(e)
         }
     }

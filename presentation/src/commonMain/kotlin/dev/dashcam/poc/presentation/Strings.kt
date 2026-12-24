@@ -107,7 +107,7 @@ object Strings {
     const val SHARE_LOG = "Share trip log"
     const val SHARE_LOG_TITLE = "Share this trip log?"
     const val SHARE_LOG_DETAILS =
-        "The file shows where you drove and when, also places like your home. Whoever gets it can see that."
+        "The file shows where you drove, when and how fast, also places like your home. Whoever gets it can see that."
     const val DELETE_LOG = "Delete trip log"
     const val DELETE_LOG_TITLE = "Delete this trip log?"
     const val DELETE_LOG_DETAILS = "The videos stay. This can't be undone."
@@ -149,6 +149,7 @@ object Strings {
         TripLogState.Approximate -> "Trip log: only the approximate location"
         TripLogState.TurnedOff -> "Trip log: location is turned off"
         TripLogState.NotAllowed -> "Trip log: location is not allowed"
+        TripLogState.Unavailable -> "Trip log: not available"
     }
 
     fun tripLogProblem(problem: TripLogProblem) = when (problem) {

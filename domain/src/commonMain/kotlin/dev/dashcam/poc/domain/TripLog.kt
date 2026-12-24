@@ -9,8 +9,11 @@ interface LocationSource {
     /** The switch for the whole phone. */
     fun isTurnedOn(): Boolean
 
-    /** Positions, about one a second, for as long as this is collected. Fails without the permission. */
-    fun updates(isPrecise: Boolean): Flow<LocationUpdate>
+    /**
+     * Positions, about one a second, for as long as this is collected. Fails without the permission. The
+     * times within one trip go on evenly, also when the phone's clock is changed.
+     */
+    fun updates(tripId: Long, isPrecise: Boolean): Flow<LocationUpdate>
 }
 
 sealed interface LocationUpdate {
@@ -19,6 +22,9 @@ sealed interface LocationUpdate {
 
     /** The user has turned the location of the whole phone on or off. */
     data class Switched(val isOn: Boolean) : LocationUpdate
+
+    /** The last update: this phone cannot say where it is. */
+    data object Unavailable : LocationUpdate
 }
 
 /** At most one log per trip, stored on this phone only. */
@@ -73,4 +79,7 @@ enum class TripLogState {
     /** The location of the whole phone is turned off. */
     TurnedOff,
     NotAllowed,
+
+    /** This phone cannot do it, or the log has failed. */
+    Unavailable,
 }

@@ -26,7 +26,7 @@ class TripLoggerTest {
     private val permissions = FakePermissionGateway(access(PermissionStatus.Granted, PermissionStatus.Granted))
     private val source = FakeLocationSource()
     private val store = FakeTripLogStore()
-    private val problems = mutableListOf<Exception>()
+    private val problems = mutableListOf<Throwable>()
     private lateinit var logger: TripLogger
 
     private fun access(location: PermissionStatus, precise: PermissionStatus) = PermissionState(
@@ -274,6 +274,52 @@ class TripLoggerTest {
         store.error = null
         advanceTimeBy(6.seconds)
         assertEquals(listOf(listOf(1L, 7L)), logged())
+    }
+
+    @Test
+    fun anErrorEndsOnlyTheLogOfThisTrip() = loggerTest {
+        start()
+        position(1)
+        store.error = Error("no such method")
+        advanceTimeBy(6.seconds)
+        assertEquals(TripLogState.Unavailable, logger.state.value)
+        assertFalse(source.isCollected)
+        assertEquals("no such method", problems.last().message)
+        session.value = SessionState(Phase.Ready)
+        runCurrent()
+        assertEquals(TripLogState.Off, logger.state.value)
+        store.error = null
+        start()
+        position(20)
+        assertEquals(TripLogState.Logging, logger.state.value)
+        advanceTimeBy(6.seconds)
+        assertEquals(listOf(listOf(20L)), logged())
+    }
+
+    @Test
+    fun aPhoneWithoutLocationIsNotAskedAgain() = loggerTest {
+        start()
+        source.end()
+        runCurrent()
+        assertEquals(TripLogState.Unavailable, logger.state.value)
+        advanceTimeBy(120.seconds)
+        assertEquals(1, source.requests.size)
+        assertEquals(TripLogState.Unavailable, logger.state.value)
+        assertTrue(problems.isEmpty())
+    }
+
+    @Test
+    fun speedAndAccuracyWithoutSenseAreLeftOut() = loggerTest {
+        start()
+        position(1, speed = Float.NaN, accuracy = Float.NaN)
+        position(2, speed = Float.POSITIVE_INFINITY, accuracy = Float.NEGATIVE_INFINITY)
+        position(3, speed = -1f, accuracy = -1f)
+        position(4, speed = 5f, accuracy = 0f)
+        advanceTimeBy(6.seconds)
+        val points = store.logs[TRIP]!!.segments.single()
+        assertEquals(listOf(null, null, null, 5f), points.map { it.speed })
+        assertEquals(listOf(null, null, null, 0f), points.map { it.accuracy })
+        assertEquals(4, Gpx.parse(Gpx.write(TripTrack(listOf(points)))).segments.single().size)
     }
 
     @Test

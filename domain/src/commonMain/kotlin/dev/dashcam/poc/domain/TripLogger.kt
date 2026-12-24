@@ -31,7 +31,7 @@ class TripLogger(
     private val source: LocationSource,
     private val store: TripLogStore,
     scope: CoroutineScope,
-    private val onProblem: (Exception) -> Unit,
+    private val onProblem: (Throwable) -> Unit,
 ) {
     private enum class Access { None, Approximate, Precise }
 
@@ -58,7 +58,7 @@ class TripLogger(
             ) { tripId, isWanted, access -> if (tripId == null || !isWanted) null else Task(tripId, access) }
                 .distinctUntilChanged()
                 .collectLatest { task ->
-                    if (task == null) _state.value = TripLogState.Off else log(task)
+                    if (task == null) _state.value = TripLogState.Off else logSafely(task)
                 }
         }
     }
@@ -79,6 +79,18 @@ class TripLogger(
 
     private fun needsLocation(settings: AppSettings, access: Access) = settings.logTrips && access != Access.None
 
+    /** Whatever is thrown here would otherwise end the app, and the recording with it. */
+    private suspend fun logSafely(task: Task) {
+        try {
+            log(task)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            _state.value = TripLogState.Unavailable
+            onProblem(e)
+        }
+    }
+
     private suspend fun log(task: Task) {
         if (task.access == Access.None) {
             _state.value = TripLogState.NotAllowed
@@ -87,35 +99,36 @@ class TripLogger(
         val points = PendingPoints(task.tripId)
         try {
             coroutineScope {
-                launch {
+                val writing = launch {
                     while (true) {
                         delay(WRITE_INTERVAL)
                         points.write()
                     }
                 }
-                while (true) {
-                    collect(points, isPrecise = task.access == Access.Precise)
-                    delay(RETRY_INTERVAL)
-                }
+                while (collect(points, task)) delay(RETRY_INTERVAL)
+                writing.cancel()
             }
         } finally {
             points.write()
         }
     }
 
-    /** Until the phone fails. */
-    private suspend fun collect(points: PendingPoints, isPrecise: Boolean) {
+    /** Until the phone fails. False if there is no use in trying again. */
+    private suspend fun collect(points: PendingPoints, task: Task): Boolean {
+        val isPrecise = task.access == Access.Precise
+        var isAvailable = true
         val waiting = if (isPrecise) TripLogState.Searching else TripLogState.Approximate
         _state.value = waiting
         try {
             coroutineScope {
                 var signalLoss: Job? = null
-                source.updates(isPrecise).collect { update ->
+                source.updates(task.tripId, isPrecise).collect { update ->
                     when (update) {
                         is LocationUpdate.Switched -> {
                             signalLoss?.cancel()
                             _state.value = if (update.isOn) waiting else TripLogState.TurnedOff
                         }
+                        LocationUpdate.Unavailable -> isAvailable = false
                         is LocationUpdate.Position -> {
                             if (update.age > MAX_AGE || !points.add(update.point)) return@collect
                             if (!isPrecise) {
@@ -138,7 +151,8 @@ class TripLogger(
         } catch (e: Exception) {
             onProblem(e)
         }
-        _state.value = waiting
+        _state.value = if (isAvailable) waiting else TripLogState.Unavailable
+        return isAvailable
     }
 
     /** What is not in the file yet. Used on one thread; only the writing happens elsewhere. */
@@ -151,8 +165,9 @@ class TripLogger(
         private var lastAdded: TrackPoint? = null
 
         /** False if the position makes no sense. */
-        fun add(point: TrackPoint): Boolean {
+        fun add(position: TrackPoint): Boolean {
             val last = lastSeen
+            val point = position.copy(speed = sensible(position.speed), accuracy = sensible(position.accuracy))
             if (!isPlausible(point) || last != null && point.timeMs <= last.timeMs) return false
             lastSeen = point
             val isNewSegment = last == null || point.timeMs - last.timeMs > MAX_PAUSE_MS
@@ -188,7 +203,7 @@ class TripLogger(
             } catch (e: Exception) {
                 onProblem(e)
                 // Positions can have come in meanwhile.
-                if (isContinued) written.last() += segments.removeFirst()
+                if (isContinued) written.last() += segments.removeAt(0)
                 segments.addAll(0, written)
                 isContinued = wasContinued
             }
@@ -200,6 +215,9 @@ class TripLogger(
         abs(point.latitude) <= 90 && abs(point.longitude) <= 180 &&
             // In the sea, and what some phones say when they know nothing.
             !(point.latitude == 0.0 && point.longitude == 0.0)
+
+    /** Null for what cannot be measured, and so must not be stored. */
+    private fun sensible(measured: Float?): Float? = measured?.takeIf { it.isFinite() && it >= 0 }
 
     private companion object {
         val WRITE_INTERVAL = 5.seconds

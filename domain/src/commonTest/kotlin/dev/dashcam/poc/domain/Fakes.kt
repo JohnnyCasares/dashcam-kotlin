@@ -214,7 +214,7 @@ class FakeLocationSource : LocationSource {
 
     override fun isTurnedOn() = true
 
-    override fun updates(isPrecise: Boolean): Flow<LocationUpdate> = flow {
+    override fun updates(tripId: Long, isPrecise: Boolean): Flow<LocationUpdate> = flow {
         requests += isPrecise
         error?.let { throw it }
         channel = Channel(Channel.UNLIMITED)
@@ -224,6 +224,12 @@ class FakeLocationSource : LocationSource {
         } finally {
             isCollected = false
         }
+    }
+
+    /** This phone has nothing to ask. */
+    fun end() {
+        channel.trySend(LocationUpdate.Unavailable).getOrThrow()
+        channel.close()
     }
 
     fun emit(update: LocationUpdate) {
@@ -240,7 +246,7 @@ class FakeLocationSource : LocationSource {
 class FakeTripLogStore : TripLogStore {
     override val trips = MutableStateFlow<Set<Long>?>(null)
     val logs = mutableMapOf<Long, TripTrack>()
-    var error: Exception? = null
+    var error: Throwable? = null
     var appendGate: CompletableDeferred<Unit>? = null
     var appendCount = 0
 

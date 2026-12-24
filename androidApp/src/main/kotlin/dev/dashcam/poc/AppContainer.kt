@@ -110,7 +110,7 @@ class AppContainer(context: Context, limits: RecordingLimits, splitOverrides: Sp
     }
 
     /** Neither this nor anything else in the system's log says where the phone is. */
-    private fun logTripLogProblem(problem: Exception) {
+    private fun logTripLogProblem(problem: Throwable) {
         Log.w(TAG, "The trip log has a problem: ${problem::class.simpleName}")
     }
 

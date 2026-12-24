@@ -1,5 +1,8 @@
 import com.android.build.api.artifact.SingleArtifact
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.Properties
+import java.util.zip.ZipFile
 import javax.xml.parsers.DocumentBuilderFactory
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier
@@ -143,10 +146,80 @@ abstract class CheckRelease : DefaultTask() {
     }
 }
 
+/**
+ * Java 21 gave its lists methods like removeFirst, and Android has them only since version 15. Kotlin prefers
+ * them to its own functions of the same name, so harmless code compiles, passes every test on a computer, and
+ * ends the app on older phones.
+ */
+abstract class CheckCalls : DefaultTask() {
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val apks: DirectoryProperty
+
+    @TaskAction
+    fun check() {
+        val files = apks.get().asFile.walk().filter { it.extension == "apk" }.toList()
+        val methods = files.flatMap { apk ->
+            ZipFile(apk).use { zip ->
+                zip.entries().asSequence().filter { it.name.endsWith(".dex") }
+                    .flatMap { methodsIn(zip.getInputStream(it).readBytes()) }.toList()
+            }
+        }
+        if (methods.isEmpty()) throw GradleException("There is no code to check in ${apks.get()}")
+        val missing = methods.filter { (type, name) -> isNewInAndroid15(type, name) }.distinct()
+        if (missing.isNotEmpty()) throw GradleException("Older phones do not have ${missing.map { (type, name) -> "$type.$name" }}")
+    }
+
+    private fun isNewInAndroid15(type: String, name: String): Boolean {
+        if (!type.startsWith("Ljava/util/")) return false
+        // Those for both ends of a list are old in the classes that were made for that.
+        val isOld = type.endsWith("Deque;") || type == "Ljava/util/LinkedList;"
+        return if (name == "reversed") type != "Ljava/util/Comparator;" else name in ENDS && !isOld
+    }
+
+    /** Every method that the code defines or calls, as class and name. See the "Dalvik executable format". */
+    private fun methodsIn(dex: ByteArray): Sequence<Pair<String, String>> {
+        val data = ByteBuffer.wrap(dex).order(ByteOrder.LITTLE_ENDIAN)
+        fun string(index: Int): String {
+            var start = data.getInt(data.getInt(STRINGS) + 4 * index)
+            // First its length, in as many bytes as needed.
+            while (dex[start] < 0) start++
+            start++
+            val end = (start until dex.size).first { dex[it] == 0.toByte() }
+            return String(dex, start, end - start)
+        }
+        fun type(index: Int) = string(data.getInt(data.getInt(TYPES) + 4 * index))
+        val methods = data.getInt(METHODS)
+        return (0 until data.getInt(METHOD_COUNT)).asSequence().map {
+            val method = methods + 8 * it
+            type(data.getShort(method).toInt() and 0xffff) to string(data.getInt(method + 4))
+        }
+    }
+
+    private companion object {
+        val ENDS = setOf("removeFirst", "removeLast", "getFirst", "getLast", "addFirst", "addLast")
+        const val STRINGS = 0x3c
+        const val TYPES = 0x44
+        const val METHOD_COUNT = 0x58
+        const val METHODS = 0x5c
+    }
+}
+
 /** Packaging comes before every way to install or share a release. */
 val RELEASE_TASKS = setOf("packageRelease", "assembleRelease", "installRelease", "packageReleaseBundle", "bundleRelease")
 
 androidComponents {
+    onVariants { variant ->
+        val name = variant.name.replaceFirstChar(Char::uppercase)
+        val checkCalls = tasks.register<CheckCalls>("check${name}Calls") {
+            group = "verification"
+            description = "Checks that the app calls nothing that older phones do not have."
+            apks.set(variant.artifacts.get(SingleArtifact.APK))
+        }
+        tasks.configureEach {
+            if (this.name == "assemble$name" || this.name == "install$name") dependsOn(checkCalls)
+        }
+    }
     onVariants(selector().withBuildType("release")) { variant ->
         val classpath = variant.runtimeConfiguration.incoming.resolutionResult
         val components = provider { classpath.allComponents.map { it.id } }

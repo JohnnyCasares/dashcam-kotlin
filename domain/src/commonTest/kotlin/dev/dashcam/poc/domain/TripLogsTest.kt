@@ -18,7 +18,7 @@ class TripLogsTest {
     }
     private val sharing = FakeTripLogSharing()
     private val session = MutableStateFlow(SessionState())
-    private val problems = mutableListOf<Exception>()
+    private val problems = mutableListOf<Throwable>()
 
     private fun clip(id: String, trip: Long, isKept: Boolean = false) = recording(id).copy(tripId = trip, isKept = isKept)
 

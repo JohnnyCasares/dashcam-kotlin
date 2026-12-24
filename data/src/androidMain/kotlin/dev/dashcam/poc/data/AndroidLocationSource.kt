@@ -20,18 +20,22 @@ import kotlin.time.Duration.Companion.milliseconds
 /** Android's own service, so that this works on phones without Google's. */
 class AndroidLocationSource(context: Context) : LocationSource {
     private val manager = context.getSystemService(LocationManager::class.java)
+    private val clock = TripClock(System::currentTimeMillis, SystemClock::elapsedRealtime)
 
     override fun isTurnedOn(): Boolean = manager.isLocationEnabled
 
     /** Without the permission Android throws, which ends the flow. */
     @SuppressLint("MissingPermission")
-    override fun updates(isPrecise: Boolean): Flow<LocationUpdate> = callbackFlow {
+    override fun updates(tripId: Long, isPrecise: Boolean): Flow<LocationUpdate> = callbackFlow {
         val provider = if (isPrecise) LocationManager.GPS_PROVIDER else approximateProvider()
-        // Read once: positions stay in order even if the phone's clock is changed meanwhile.
-        val startOfPhoneMs = System.currentTimeMillis() - SystemClock.elapsedRealtime()
+        if (provider == null || provider !in manager.allProviders) {
+            trySend(LocationUpdate.Unavailable)
+            close()
+            return@callbackFlow
+        }
         val listener = object : LocationListener {
             override fun onLocationChanged(location: Location) {
-                trySend(location.toUpdate(startOfPhoneMs))
+                trySend(location.toUpdate(tripId))
             }
 
             override fun onProviderEnabled(provider: String) {
@@ -51,17 +55,17 @@ class AndroidLocationSource(context: Context) : LocationSource {
     }
 
     /** Before Android 12, GPS is only for apps that may know the precise position. */
-    private fun approximateProvider(): String = when {
+    private fun approximateProvider(): String? = when {
         LocationManager.NETWORK_PROVIDER in manager.allProviders -> LocationManager.NETWORK_PROVIDER
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> LocationManager.FUSED_PROVIDER
-        else -> throw IllegalStateException("This phone has no approximate location")
+        else -> null
     }
 
-    private fun Location.toUpdate(startOfPhoneMs: Long): LocationUpdate {
+    private fun Location.toUpdate(tripId: Long): LocationUpdate {
         val sinceStartMs = elapsedRealtimeNanos / 1_000_000
         return LocationUpdate.Position(
             TrackPoint(
-                timeMs = startOfPhoneMs + sinceStartMs,
+                timeMs = clock.timeOf(sinceStartMs, tripId),
                 latitude = latitude,
                 longitude = longitude,
                 speed = if (hasSpeed()) speed else null,
