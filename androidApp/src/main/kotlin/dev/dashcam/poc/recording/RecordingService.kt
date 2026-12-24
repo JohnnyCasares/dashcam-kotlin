@@ -19,19 +19,21 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
- * Keeps the process, the camera and the microphone available while the app is not visible. It
+ * Keeps the process, the camera, the microphone and, for the trip log, the location available while the app is not visible. It
  * decides nothing about recording: [ServiceBackgroundCapture] starts and stops it.
  */
 class RecordingService : Service() {
     private val scope = CoroutineScope(Dispatchers.Main.immediate)
     private var container: AppContainer? = null
     private var wakeLock: PowerManager.WakeLock? = null
-    private var notificationUpdates: Job? = null
+    private var updates: Job? = null
     private var notification: Notification? = null
+    private var withAudio = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -74,8 +76,9 @@ class RecordingService : Service() {
         }
         val initial = container.notifications.recording(sound, System.currentTimeMillis())
         notification = initial
+        this.withAudio = withAudio
         val isForeground = try {
-            enterForeground(initial, withAudio)
+            enterForeground(initial, withAudio, container.dependencies.tripLogger.needsLocation.value)
             isInForeground()
         } catch (e: RuntimeException) {
             Log.w(TAG, "Cannot run in the foreground", e)
@@ -83,21 +86,46 @@ class RecordingService : Service() {
         }
         if (isForeground) {
             holdWakeLock()
-            if (notificationUpdates == null) notificationUpdates = scope.launch { updateNotification(container) }
+            if (updates == null) {
+                updates = scope.launch {
+                    launch { updateNotification(container) }
+                    updateLocationAccess(container)
+                }
+            }
         }
         container.backgroundCapture.onServiceStarted(token, isForeground)
     }
 
-    private fun enterForeground(notification: Notification, withAudio: Boolean) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val microphone = if (withAudio) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
-            startForeground(
-                RecordingNotifications.RECORDING_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or microphone,
-            )
-        } else {
+    /** A recording goes on without the location if Android refuses it. */
+    private fun enterForeground(notification: Notification, withAudio: Boolean, withLocation: Boolean) {
+        // Android 9 knows no types, and Android 10 only takes them from the manifest.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             startForeground(RecordingNotifications.RECORDING_ID, notification)
+            return
+        }
+        val types = ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
+            if (withAudio) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+        if (withLocation) {
+            try {
+                val withThat = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+                startForeground(RecordingNotifications.RECORDING_ID, notification, withThat)
+                return
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "Cannot use the location in the background", e)
+            }
+        }
+        startForeground(RecordingNotifications.RECORDING_ID, notification, types)
+    }
+
+    /** The user can turn the trip log on and off while recording. */
+    private suspend fun updateLocationAccess(container: AppContainer) {
+        container.dependencies.tripLogger.needsLocation.drop(1).collect { withLocation ->
+            try {
+                notification?.let { enterForeground(it, withAudio, withLocation) }
+            } catch (e: RuntimeException) {
+                // The service keeps the types it has, which are all that the recording needs.
+                Log.w(TAG, "Cannot change the use of the location", e)
+            }
         }
     }
 

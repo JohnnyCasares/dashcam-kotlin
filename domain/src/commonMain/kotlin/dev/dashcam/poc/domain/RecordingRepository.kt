@@ -17,6 +17,9 @@ interface RecordingRepository {
      */
     suspend fun refresh()
 
+    /** Of all videos, also of those not finished or saved yet. Throws if storage is unavailable. */
+    suspend fun tripIds(): Set<Long>
+
     /** Throws if storage is unavailable. */
     suspend fun createDraft(): RecordingDraft
 

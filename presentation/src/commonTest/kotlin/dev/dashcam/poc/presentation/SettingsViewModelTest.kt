@@ -1,6 +1,7 @@
 package dev.dashcam.poc.presentation
 
 import dev.dashcam.poc.domain.AppPermission
+import dev.dashcam.poc.domain.AppSettings
 import dev.dashcam.poc.domain.CameraMode
 import dev.dashcam.poc.domain.ClipLength
 import dev.dashcam.poc.domain.DualLayout
@@ -24,6 +25,8 @@ import dev.dashcam.poc.presentation.settings.QualitySupport
 import dev.dashcam.poc.presentation.settings.RetentionChoice
 import dev.dashcam.poc.presentation.settings.SettingsViewModel
 import dev.dashcam.poc.presentation.settings.SoundUiState
+import dev.dashcam.poc.presentation.settings.TripLogProblem
+import dev.dashcam.poc.presentation.settings.TripLogSettingUiState
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -49,6 +52,7 @@ class SettingsViewModelTest {
     private val cleanupStore = FakeCleanupStore()
     private val capabilities = FakeCameraCapabilities()
     private val permissions = FakePermissionGateway(permissions())
+    private val location = FakeLocationSource()
     private val dispatcher = UnconfinedTestDispatcher()
 
     @BeforeTest
@@ -76,6 +80,8 @@ class SettingsViewModelTest {
                 capabilities,
                 permissions,
                 RecordingLimits(minFreeToContinue = 1_000_000_000),
+                tripLogger(session, settings, permissions, test.backgroundScope, location),
+                tripLogs(repository, session.state, test.backgroundScope),
             ),
         )
         val state get() = viewModel.uiState.value
@@ -84,6 +90,92 @@ class SettingsViewModelTest {
     }
 
     private fun settingsTest(block: Harness.() -> Unit) = runTest(dispatcher) { Harness(this).block() }
+
+    private fun Harness.tripLog(isOn: Boolean, problem: TripLogProblem? = null, needsPhoneSettings: Boolean = false) =
+        assertEquals(TripLogSettingUiState(isOn, isExplained = false, problem, needsPhoneSettings), state.tripLog)
+
+    @Test
+    fun theTripLogIsOffAndIsExplainedBeforeAnythingIsAsked() = settingsTest {
+        tripLog(isOn = false)
+        viewModel.setLogTrips(true)
+        assertTrue(state.tripLog.isExplained)
+        assertFalse(state.tripLog.isOn)
+        viewModel.cancelLogTrips()
+        tripLog(isOn = false)
+        assertTrue(permissions.requests.isEmpty())
+    }
+
+    @Test
+    fun agreeingAsksForTheLocationAndTurnsTheLogOn() = settingsTest {
+        permissions.answer = permissions(location = Granted)
+        viewModel.setLogTrips(true)
+        viewModel.confirmLogTrips()
+        assertEquals(listOf(setOf(AppPermission.Location)), permissions.requests)
+        tripLog(isOn = true)
+        assertTrue(settings.settings.value.logTrips)
+        viewModel.setLogTrips(false)
+        tripLog(isOn = false)
+        viewModel.setLogTrips(true)
+        viewModel.confirmLogTrips()
+        assertEquals(1, permissions.requests.size, "Allowed already")
+        tripLog(isOn = true)
+    }
+
+    @Test
+    fun aRefusalKeepsTheLogOffAndCanBeReconsidered() = settingsTest {
+        viewModel.setLogTrips(true)
+        viewModel.confirmLogTrips()
+        tripLog(isOn = false, TripLogProblem.Refused)
+        permissions.answer = permissions(location = PermanentlyDenied)
+        viewModel.allowLocation()
+        assertEquals(0, permissions.settingsOpened)
+        tripLog(isOn = false, TripLogProblem.Refused, needsPhoneSettings = true)
+        viewModel.allowLocation()
+        assertEquals(1, permissions.settingsOpened)
+        viewModel.refresh()
+        tripLog(isOn = false, TripLogProblem.Refused, needsPhoneSettings = true)
+        viewModel.allowLocation()
+        permissions.state = permissions(location = Granted)
+        viewModel.refresh()
+        tripLog(isOn = true)
+    }
+
+    @Test
+    fun allowingTheLocationLaterTurnsNothingOnByItself() = settingsTest {
+        permissions.state = permissions(location = Granted)
+        viewModel.refresh()
+        tripLog(isOn = false)
+    }
+
+    @Test
+    fun theApproximateLocationIsAcceptedAndSaid() = settingsTest {
+        permissions.answer = permissions(location = Granted, preciseLocation = Denied)
+        viewModel.setLogTrips(true)
+        viewModel.confirmLogTrips()
+        tripLog(isOn = true, TripLogProblem.Approximate)
+        permissions.answer = permissions(location = Granted, preciseLocation = PermanentlyDenied)
+        viewModel.allowLocation()
+        tripLog(isOn = true, TripLogProblem.Approximate, needsPhoneSettings = true)
+        viewModel.allowLocation()
+        assertEquals(1, permissions.settingsOpened)
+        permissions.state = permissions(location = Granted)
+        viewModel.refresh()
+        tripLog(isOn = true)
+    }
+
+    @Test
+    fun whatStopsTheLogLaterIsSaid() = settingsTest {
+        settings.settings.value = AppSettings(logTrips = true)
+        viewModel.refresh()
+        tripLog(isOn = true, TripLogProblem.NotAllowed)
+        permissions.state = permissions(location = Granted)
+        location.isOn = false
+        viewModel.refresh()
+        tripLog(isOn = true, TripLogProblem.TurnedOff)
+        location.isOn = true
+        viewModel.refresh()
+        tripLog(isOn = true)
+    }
 
     @Test
     fun selectingAQualityStoresIt() = settingsTest {

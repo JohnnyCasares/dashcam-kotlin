@@ -22,12 +22,14 @@ the shared code already compiles for iOS, but there is no iOS app yet.
   Phones with a separate wide-angle lens get a **Wide** button, which works between recordings.
 - **Front and rear camera together** in one video, on phones that can run both at once: the front camera in a
   corner of the road picture, or both next to each other. Experimental; other phones show the option greyed out.
+- **Trip log**, off until you turn it on in Settings: while you record, the app saves where the phone is and how fast it
+  moves. The trip then shows its route as a line, distance, duration, average and top speed. More [below](#trip-log).
 - When nothing is being recorded, leaving the app releases the camera.
 
 The design and the reasons behind it are in [docs/PLAN.md](docs/PLAN.md) and, for background
 recording and settings, [docs/PLAN-V2.md](docs/PLAN-V2.md), which wins where they differ. Zoom and
 recording with both cameras are in [docs/PLAN-V3.md](docs/PLAN-V3.md), clips, trips and clean-up in
-[docs/PLAN-V5.md](docs/PLAN-V5.md).
+[docs/PLAN-V5.md](docs/PLAN-V5.md), and the trip log in [docs/PLAN-V7.md](docs/PLAN-V7.md).
 
 ## Download
 
@@ -48,12 +50,25 @@ side, but only one of them can use the camera at a time.
 3. Copy the folders `recordings` and `recordings-kept`. The second one, with the videos you locked, exists since 5.0.
 4. Play one or two of the copies. Only then uninstall DashCam.
 
+## Trip log
+
+- **Off by default.** Turn it on or off under Settings, Log trips, also during a recording. Android then asks for the
+  location "while using the app"; the app never asks for it in the background. The camera and the recording do not need it.
+- **What is stored:** time, position, speed and accuracy, about once a second while you drive, only while you record. It is
+  one [GPX](https://www.topografix.com/gpx.asp) file per trip in the app's private storage, where neither other apps nor a
+  computer can read it. It is not part of backups, and the app has no internet permission, so it cannot send it anywhere.
+- **Sharing a log shows where you drove and when, also places like your home.** "Share trip log" on the page of a trip
+  makes a copy for the app that you choose.
+- **Deleting:** "Delete trip log" on the page of a trip keeps the videos. Without that, the log goes with the last video of
+  its trip, whoever deletes it. Turning the setting off keeps the logs you have.
+- It uses more battery, because the phone's GPS runs all the time.
+
 ## Modules
 
 | Module | Contents | May depend on |
 |---|---|---|
 | `:domain` | Recording rules (`RecordingSession`), settings, and the interfaces they need. Plain Kotlin. | nothing |
-| `:data` | Android implementations: CameraX, files, stored settings, permissions. | `:domain` |
+| `:data` | Android implementations: CameraX, location, files, stored settings, permissions. | `:domain` |
 | `:presentation` | Shared Compose screens and ViewModels. | `:domain` |
 | `:androidApp` | Entry point; creates and connects everything; foreground service, notifications, camera preview and player views. | all |
 
@@ -109,4 +124,10 @@ you keep in `recordings-kept` next to it. Both are reachable over USB or `adb pu
 - If all clips that may be deleted are too small to be worth it, recording stops when storage runs low.
 - If the app is killed, the last seconds of the video can be missing, or a clip that had just begun cannot be played.
 - Turning the phone during a recording does not change the orientation of that video.
+- The trip log needs a view of the sky. Without a signal, as in a tunnel, it has gaps, and the distance is a little too low.
+  With only the approximate location allowed there is no route, distance or speed.
+- If you withdraw the location permission during a recording, or change it from precise to approximate, Android ends the
+  app. The video and the log are recovered at the next launch. The switch in the app has no such effect.
+- The trip log was tested only on an emulator with simulated routes, so its accuracy and battery use on a real phone are
+  unknown.
 - Tested on one phone only (POCO X3 NFC, Android 15).

@@ -11,9 +11,12 @@ import dev.dashcam.poc.domain.Sound
 import dev.dashcam.poc.domain.SpaceObstacle
 import dev.dashcam.poc.domain.SpaceReport
 import dev.dashcam.poc.domain.StopReason
+import dev.dashcam.poc.domain.TripLogState
 import dev.dashcam.poc.domain.VideoQuality
 import dev.dashcam.poc.domain.WhenFull
+import dev.dashcam.poc.presentation.gallery.TripLogFailure
 import dev.dashcam.poc.presentation.record.RecordHint
+import dev.dashcam.poc.presentation.settings.TripLogProblem
 
 object Strings {
     const val START_RECORDING = "Start recording"
@@ -80,6 +83,35 @@ object Strings {
     const val SOUND = "Sound"
     const val RECORD_SOUND_TEXT = "Can be changed at any time, also while recording."
     const val MICROPHONE_NOT_ALLOWED = "Colmena may not use the microphone, so videos have no sound."
+    const val TRIP_LOG = "Trip log"
+    const val LOG_TRIPS = "Log trips"
+    const val LOG_TRIPS_TEXT =
+        "Saves where you drive and how fast while you record. Stays on this phone. Uses more battery."
+    const val LOG_TRIPS_TITLE = "Log your trips?"
+    const val LOG_TRIPS_DETAILS =
+        "While you record, Colmena saves where the phone is, when, and how fast it moves. The log stays on this " +
+            "phone until you delete it or the last video of its trip is gone. Android will ask you to allow the " +
+            "location; choose the precise one to get a route."
+    const val ALLOW_PRECISE = "Allow precise location"
+    const val DISTANCE = "Distance"
+    const val DURATION = "Duration"
+    const val AVERAGE_SPEED = "Average"
+    const val TOP_SPEED = "Top speed"
+    const val START = "Start"
+    const val END = "End"
+    const val ROUTE = "Route of this trip"
+    const val NO_ROUTE = "No route: the phone did not move, or its position was not precise enough."
+    const val LOG_HAS_GAPS = "There were gaps without a position. They are not part of the distance."
+    const val LOG_IS_RUNNING = "You can share or delete the log when the recording has ended."
+    const val SHARE = "Share"
+    const val SHARE_LOG = "Share trip log"
+    const val SHARE_LOG_TITLE = "Share this trip log?"
+    const val SHARE_LOG_DETAILS =
+        "The file shows where you drove and when, also places like your home. Whoever gets it can see that."
+    const val DELETE_LOG = "Delete trip log"
+    const val DELETE_LOG_TITLE = "Delete this trip log?"
+    const val DELETE_LOG_DETAILS = "The videos stay. This can't be undone."
+    const val LOG_GOES_TOO = "The trip log is deleted too."
     const val CLIP_LENGTH = "Clip length"
     const val CLIP_LENGTH_TEXT = "Long recordings are saved as several files, without gaps."
     const val DELETE_OLD = "Delete old videos"
@@ -107,6 +139,30 @@ object Strings {
     fun hint(hint: RecordHint) = when (hint) {
         RecordHint.LensLocked -> LENS_LOCKED
         RecordHint.SoundFromNext -> SOUND_FROM_NEXT
+    }
+
+    /** Null while there is nothing to tell. */
+    fun tripLogState(state: TripLogState) = when (state) {
+        TripLogState.Off -> null
+        TripLogState.Logging -> "Logging trip"
+        TripLogState.Searching -> "Trip log: looking for a signal"
+        TripLogState.Approximate -> "Trip log: only the approximate location"
+        TripLogState.TurnedOff -> "Trip log: location is turned off"
+        TripLogState.NotAllowed -> "Trip log: location is not allowed"
+    }
+
+    fun tripLogProblem(problem: TripLogProblem) = when (problem) {
+        TripLogProblem.Refused -> "Not turned on, because Colmena may not use the location."
+        TripLogProblem.NotAllowed -> "Colmena may not use the location, so nothing is logged."
+        TripLogProblem.Approximate ->
+            "Only the approximate location is allowed, so there is no route, distance or speed."
+        TripLogProblem.TurnedOff -> "The location of this phone is turned off, so nothing is logged."
+    }
+
+    fun tripLogFailure(failure: TripLogFailure) = when (failure) {
+        TripLogFailure.Unreadable -> "This log can't be read."
+        TripLogFailure.Share -> "Couldn't share the log. Try again."
+        TripLogFailure.Delete -> "Couldn't delete the log. Try again."
     }
 
     fun zoomLabel(ratio: String) = "${ratio}x"

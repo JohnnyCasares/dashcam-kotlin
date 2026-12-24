@@ -17,6 +17,7 @@ import dev.dashcam.poc.domain.RecordingSession
 import dev.dashcam.poc.domain.Sound
 import dev.dashcam.poc.domain.StopReason
 import dev.dashcam.poc.domain.Zoom
+import dev.dashcam.poc.domain.TripLogState
 import dev.dashcam.poc.presentation.record.RecordHint
 import dev.dashcam.poc.presentation.record.RecordUiState
 import dev.dashcam.poc.presentation.record.RecordUiState.NeedsPermission
@@ -62,7 +63,9 @@ class RecordViewModelTest {
             settings.settings,
             test.backgroundScope,
         )
-        val viewModel = RecordViewModel(session, permissions, settings)
+        val location = FakeLocationSource()
+        private val tripLogger = tripLogger(session, settings, permissions, test.backgroundScope, location)
+        val viewModel = RecordViewModel(session, permissions, settings, tripLogger)
         val state get() = viewModel.uiState.value
         val camera get() = assertIs<RecordUiState.Camera>(state)
 
@@ -113,7 +116,10 @@ class RecordViewModelTest {
 
         permissions.answer = permissions()
         act { requestPermissions() }
-        assertEquals(listOf(AppPermission.entries.toSet()), permissions.requests)
+        assertEquals(
+            listOf(setOf(AppPermission.Camera, AppPermission.Microphone, AppPermission.Notifications)),
+            permissions.requests,
+        )
         assertTrue(recorder.isOpen)
         assertEquals(Phase.Ready, camera.phase)
 
@@ -431,6 +437,24 @@ class RecordViewModelTest {
             assertTrue(camera.wantsSound)
             assertEquals(Sound.On, camera.sound)
         }
+
+    @Test
+    fun theTripLogIsShownWhileRecording() = viewModelTest(permissions(location = Granted)) {
+        settings.settings.value = AppSettings(logTrips = true)
+        open()
+        assertEquals(TripLogState.Off, camera.tripLog)
+        act { onRecordButton() }
+        assertEquals(TripLogState.Searching, camera.tripLog)
+        act { onRecordButton() }
+        assertEquals(TripLogState.Off, camera.tripLog)
+    }
+
+    @Test
+    fun theLocationIsNeverAskedForWithTheCamera() = viewModelTest(permissions(Denied, Denied)) {
+        settings.settings.value = AppSettings(logTrips = true)
+        act { requestPermissions() }
+        assertFalse(AppPermission.Location in permissions.requests.single())
+    }
 
     @Test
     fun theMicrophoneIsNotAskedForWithSoundOff() = viewModelTest(permissions(Denied, Denied)) {

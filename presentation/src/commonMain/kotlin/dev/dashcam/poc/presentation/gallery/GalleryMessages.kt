@@ -61,14 +61,18 @@ internal fun BoxScope.GalleryMessages(state: GalleryUiState, viewModel: GalleryV
             is DeleteRequest.Clip -> listOf(request.clip)
             is DeleteRequest.WholeTrip -> request.clips
         }
-        DeleteDialog(request, extension?.deletionNote(clips), viewModel::confirmDelete, viewModel::cancelDelete)
+        val notes = listOfNotNull(
+            Strings.LOG_GOES_TOO.takeIf { state.deletesLog(request) },
+            extension?.deletionNote(clips),
+        )
+        DeleteDialog(request, notes, viewModel::confirmDelete, viewModel::cancelDelete)
     }
 }
 
-private fun withNote(text: String, note: String?) = if (note == null) text else "$text\n\n$note"
+private fun withNotes(text: String, notes: List<String>) = (listOf(text) + notes).joinToString("\n\n")
 
 @Composable
-private fun DeleteDialog(request: DeleteRequest, note: String?, onConfirm: () -> Unit, onCancel: () -> Unit) {
+private fun DeleteDialog(request: DeleteRequest, notes: List<String>, onConfirm: () -> Unit, onCancel: () -> Unit) {
     when (request) {
         is DeleteRequest.Clip -> {
             val clip = request.clip
@@ -78,7 +82,7 @@ private fun DeleteDialog(request: DeleteRequest, note: String?, onConfirm: () ->
             )
             ConfirmDialog(
                 title = if (clip.isKept) Strings.DELETE_KEPT_TITLE else Strings.DELETE_TITLE,
-                text = withNote(details, note),
+                text = withNotes(details, notes),
                 confirm = Strings.DELETE,
                 onConfirm = onConfirm,
                 onCancel = onCancel,
@@ -86,7 +90,7 @@ private fun DeleteDialog(request: DeleteRequest, note: String?, onConfirm: () ->
         }
         is DeleteRequest.WholeTrip -> ConfirmDialog(
             title = Strings.DELETE_TRIP_TITLE,
-            text = withNote(Strings.deleteTripDetails(request.clips.size, request.keptCount), note),
+            text = withNotes(Strings.deleteTripDetails(request.clips.size, request.keptCount), notes),
             confirm = Strings.DELETE,
             onConfirm = onConfirm,
             onCancel = onCancel,

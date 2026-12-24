@@ -30,8 +30,8 @@ android {
         applicationId = APPLICATION_ID
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 9
-        versionName = "6.0"
+        versionCode = 10
+        versionName = "6.1"
     }
 
     buildTypes {
@@ -167,10 +167,14 @@ androidComponents {
             )
             allowedPermissions.set(
                 listOf(
+                    // For the trip log, which is off until the user turns it on. Never in the background.
+                    "android.permission.ACCESS_COARSE_LOCATION",
+                    "android.permission.ACCESS_FINE_LOCATION",
                     "android.permission.ACCESS_NETWORK_STATE", // of the video player
                     "android.permission.CAMERA",
                     "android.permission.FOREGROUND_SERVICE",
                     "android.permission.FOREGROUND_SERVICE_CAMERA",
+                    "android.permission.FOREGROUND_SERVICE_LOCATION",
                     "android.permission.FOREGROUND_SERVICE_MICROPHONE",
                     "android.permission.POST_NOTIFICATIONS",
                     "android.permission.RECORD_AUDIO",

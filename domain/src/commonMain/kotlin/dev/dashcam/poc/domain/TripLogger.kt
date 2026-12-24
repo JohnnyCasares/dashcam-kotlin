@@ -1,0 +1,215 @@
+package dev.dashcam.poc.domain
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.abs
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * Logs where the phone is while a trip is recorded, if the user wants that. It only watches the
+ * recording, which knows nothing of it: whatever goes wrong here is a gap in the log and nothing else.
+ */
+class TripLogger(
+    session: StateFlow<SessionState>,
+    settings: StateFlow<AppSettings>,
+    private val permissions: PermissionGateway,
+    private val source: LocationSource,
+    private val store: TripLogStore,
+    scope: CoroutineScope,
+    private val onProblem: (Exception) -> Unit,
+) {
+    private enum class Access { None, Approximate, Precise }
+
+    private data class Task(val tripId: Long, val access: Access)
+
+    private val access = MutableStateFlow(currentAccess())
+
+    private val _state = MutableStateFlow(TripLogState.Off)
+    val state: StateFlow<TripLogState> = _state.asStateFlow()
+
+    /** The switch for the whole phone. */
+    val isPhoneLocationOn: Boolean get() = source.isTurnedOn()
+
+    /** Whether a recording has to be able to log, also in the background. */
+    val needsLocation: StateFlow<Boolean> = combine(settings, access, ::needsLocation)
+        .stateIn(scope, SharingStarted.Eagerly, needsLocation(settings.value, access.value))
+
+    init {
+        scope.launch {
+            combine(
+                session.map { state -> state.currentTripId.takeIf { state.phase is Phase.Recording } }.distinctUntilChanged(),
+                settings.map { it.logTrips }.distinctUntilChanged(),
+                access,
+            ) { tripId, isWanted, access -> if (tripId == null || !isWanted) null else Task(tripId, access) }
+                .distinctUntilChanged()
+                .collectLatest { task ->
+                    if (task == null) _state.value = TripLogState.Off else log(task)
+                }
+        }
+    }
+
+    /** Call after a request for the permission, and when the user may have changed it elsewhere. */
+    fun refreshAccess() {
+        access.value = currentAccess()
+    }
+
+    private fun currentAccess(): Access {
+        val permissions = permissions.current()
+        return when {
+            permissions.location != PermissionStatus.Granted -> Access.None
+            permissions.preciseLocation != PermissionStatus.Granted -> Access.Approximate
+            else -> Access.Precise
+        }
+    }
+
+    private fun needsLocation(settings: AppSettings, access: Access) = settings.logTrips && access != Access.None
+
+    private suspend fun log(task: Task) {
+        if (task.access == Access.None) {
+            _state.value = TripLogState.NotAllowed
+            return
+        }
+        val points = PendingPoints(task.tripId)
+        try {
+            coroutineScope {
+                launch {
+                    while (true) {
+                        delay(WRITE_INTERVAL)
+                        points.write()
+                    }
+                }
+                while (true) {
+                    collect(points, isPrecise = task.access == Access.Precise)
+                    delay(RETRY_INTERVAL)
+                }
+            }
+        } finally {
+            points.write()
+        }
+    }
+
+    /** Until the phone fails. */
+    private suspend fun collect(points: PendingPoints, isPrecise: Boolean) {
+        val waiting = if (isPrecise) TripLogState.Searching else TripLogState.Approximate
+        _state.value = waiting
+        try {
+            coroutineScope {
+                var signalLoss: Job? = null
+                source.updates(isPrecise).collect { update ->
+                    when (update) {
+                        is LocationUpdate.Switched -> {
+                            signalLoss?.cancel()
+                            _state.value = if (update.isOn) waiting else TripLogState.TurnedOff
+                        }
+                        is LocationUpdate.Position -> {
+                            if (update.age > MAX_AGE || !points.add(update.point)) return@collect
+                            if (!isPrecise) {
+                                _state.value = TripLogState.Approximate
+                            } else if (update.point.isUsable) {
+                                _state.value = TripLogState.Logging
+                                signalLoss?.cancel()
+                                signalLoss = launch {
+                                    delay(SIGNAL_LOSS)
+                                    _state.value = TripLogState.Searching
+                                }
+                            }
+                        }
+                    }
+                }
+                signalLoss?.cancel()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            onProblem(e)
+        }
+        _state.value = waiting
+    }
+
+    /** What is not in the file yet. Used on one thread; only the writing happens elsewhere. */
+    private inner class PendingPoints(private val tripId: Long) {
+        private val segments = mutableListOf<MutableList<TrackPoint>>()
+
+        /** The first segment goes on where the file ends. */
+        private var isContinued = false
+        private var lastSeen: TrackPoint? = null
+        private var lastAdded: TrackPoint? = null
+
+        /** False if the position makes no sense. */
+        fun add(point: TrackPoint): Boolean {
+            val last = lastSeen
+            if (!isPlausible(point) || last != null && point.timeMs <= last.timeMs) return false
+            lastSeen = point
+            val isNewSegment = last == null || point.timeMs - last.timeMs > MAX_PAUSE_MS
+            if (!isNewSegment && !isWorthAdding(point)) return true
+            lastAdded = point
+            if (isNewSegment) {
+                segments += mutableListOf(point)
+            } else if (segments.isEmpty()) {
+                segments += mutableListOf(point)
+                isContinued = true
+            } else {
+                segments.last() += point
+            }
+            return true
+        }
+
+        /** While the car stands, one in a while is enough. */
+        private fun isWorthAdding(point: TrackPoint): Boolean {
+            val added = lastAdded ?: return true
+            val isStanding = point.speed != null && point.speed < STANDING_SPEED
+            return !isStanding || point.timeMs - added.timeMs >= STANDING_INTERVAL_MS
+        }
+
+        /** Finished once begun, so that nothing is written twice. After a failure the next call tries again. */
+        suspend fun write() = withContext(NonCancellable) {
+            if (segments.isEmpty()) return@withContext
+            val written = segments.toList()
+            val wasContinued = isContinued
+            segments.clear()
+            isContinued = false
+            try {
+                store.append(tripId, TripTrack(written), wasContinued)
+            } catch (e: Exception) {
+                onProblem(e)
+                // Positions can have come in meanwhile.
+                if (isContinued) written.last() += segments.removeFirst()
+                segments.addAll(0, written)
+                isContinued = wasContinued
+            }
+        }
+    }
+
+    private fun isPlausible(point: TrackPoint): Boolean =
+        // Not a number is never in a range.
+        abs(point.latitude) <= 90 && abs(point.longitude) <= 180 &&
+            // In the sea, and what some phones say when they know nothing.
+            !(point.latitude == 0.0 && point.longitude == 0.0)
+
+    private companion object {
+        val WRITE_INTERVAL = 5.seconds
+        val RETRY_INTERVAL = 30.seconds
+        val SIGNAL_LOSS = 10.seconds
+        val MAX_AGE = 10.seconds
+        const val MAX_PAUSE_MS = 30_000
+        const val STANDING_INTERVAL_MS = 10_000
+
+        /** Metres per second. */
+        const val STANDING_SPEED = 1f
+    }
+}

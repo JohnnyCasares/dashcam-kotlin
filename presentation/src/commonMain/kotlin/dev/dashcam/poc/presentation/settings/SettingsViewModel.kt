@@ -87,6 +87,7 @@ data class SettingsUiState(
     val cameras: CamerasUiState,
     val qualities: List<QualityOption>,
     val sound: SoundUiState,
+    val tripLog: TripLogSettingUiState,
     val clipLength: ClipLength,
     val retention: RetentionUiState,
     val whenFull: WhenFull,
@@ -102,6 +103,7 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
         val supportsBoth: Boolean? = null,
         val supportedQualities: Map<CameraMode, Set<VideoQuality>> = emptyMap(),
         val freeBytes: Long? = null,
+        val isLocationOn: Boolean = true,
     ) {
         /** All of them until the phone has answered. */
         fun qualities(mode: CameraMode) = supportedQualities[mode] ?: VideoQuality.entries.toSet()
@@ -117,13 +119,21 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
 
     private val permissions = dependencies.permissions
     private val soundSwitch = SoundSwitch(dependencies.settings, permissions)
+    private val tripLogSwitch = TripLogSwitch(dependencies.settings, permissions, dependencies.tripLogger)
     private val phone = MutableStateFlow(PhoneState(permissions.current()))
     private val retention = MutableStateFlow(RetentionEdit())
     private var retentionCheck: Job? = null
     private var canAsk = true
 
     val uiState: StateFlow<SettingsUiState> =
-        combine(dependencies.settings.settings, dependencies.session.state, phone, retention, ::toUiState).stateIn(
+        combine(
+            dependencies.settings.settings,
+            dependencies.session.state,
+            phone,
+            retention,
+            tripLogSwitch.progress,
+            ::toUiState,
+        ).stateIn(
             viewModelScope,
             SharingStarted.Eagerly,
             toUiState(
@@ -131,14 +141,18 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
                 dependencies.session.state.value,
                 phone.value,
                 retention.value,
+                tripLogSwitch.progress.value,
             ),
         )
 
     /** Call whenever the page appears: space and permissions change outside the app. */
     fun refresh() {
         canAsk = true
-        phone.update { it.copy(permissions = permissions.current()) }
+        phone.update {
+            it.copy(permissions = permissions.current(), isLocationOn = dependencies.tripLogger.isPhoneLocationOn)
+        }
         viewModelScope.launch { soundSwitch.onReturn() }
+        viewModelScope.launch { tripLogSwitch.onReturn() }
         viewModelScope.launch {
             val freeBytes = try {
                 dependencies.repository.freeBytes()
@@ -172,6 +186,24 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
     fun setSound(isOn: Boolean) {
         viewModelScope.launch {
             soundSwitch.set(isOn)
+            phone.update { it.copy(permissions = permissions.current()) }
+        }
+    }
+
+    /** Turning it on first explains what it does. */
+    fun setLogTrips(isOn: Boolean) {
+        viewModelScope.launch { tripLogSwitch.set(isOn) }
+    }
+
+    fun confirmLogTrips() = changeLocationAccess { tripLogSwitch.confirm() }
+
+    fun cancelLogTrips() = tripLogSwitch.cancel()
+
+    fun allowLocation() = changeLocationAccess { tripLogSwitch.allowAccess() }
+
+    private fun changeLocationAccess(action: suspend () -> Unit) {
+        viewModelScope.launch {
+            action()
             phone.update { it.copy(permissions = permissions.current()) }
         }
     }
@@ -268,6 +300,7 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
         session: SessionState,
         phone: PhoneState,
         retention: RetentionEdit,
+        tripLog: TripLogSwitch.Progress,
     ): SettingsUiState {
         // A choice from another phone, restored here, means the rear camera, and is shown as that.
         val mode = if (phone.supportsBoth == false) CameraMode.RearOnly else settings.cameraMode
@@ -292,6 +325,7 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
                 appliesToNextRecording =
                     settings.recordSound && (session.phase as? Phase.Recording)?.sound == Sound.Off,
             ),
+            tripLog = TripLogSwitch.toUiState(settings, tripLog, phone.permissions, phone.isLocationOn),
             clipLength = settings.clipLength,
             retention = toUiState(settings.deleteAfter, retention),
             whenFull = settings.whenFull,

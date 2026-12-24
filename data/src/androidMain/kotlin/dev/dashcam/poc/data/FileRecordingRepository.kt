@@ -56,6 +56,10 @@ class FileRecordingRepository(
         }
     }
 
+    override suspend fun tripIds(): Set<Long> = withContext(io) {
+        mutex.withLock { clipNames().mapTo(mutableSetOf()) { it.tripStartEpochMs } }
+    }
+
     override suspend fun createDraft(): RecordingDraft = withContext(io) {
         mutex.withLock {
             val startEpochMs = unusedStart()
@@ -234,10 +238,13 @@ class FileRecordingRepository(
 
     /** Now, or as soon after as no other clip or trip claims; the clock may have been set back. */
     private fun unusedStart(): Long {
-        val names = files.openDrafts + (files.listPending() + files.listFinished()).map { it.name }
-        val used = names.mapNotNull(ClipName::parse).flatMapTo(mutableSetOf()) { listOf(it.startEpochMs, it.tripStartEpochMs) }
+        val used = clipNames().flatMapTo(mutableSetOf()) { listOf(it.startEpochMs, it.tripStartEpochMs) }
         return generateSequence(now()) { it + 1 }.first { it !in used }
     }
+
+    /** Finished, waiting to be saved, and still being written. */
+    private fun clipNames(): List<ClipName> =
+        (files.openDrafts + (files.listPending() + files.listFinished()).map { it.name }).mapNotNull(ClipName::parse)
 
     /**
      * A readable file without any duration has no playable footage, so it counts as unreadable.

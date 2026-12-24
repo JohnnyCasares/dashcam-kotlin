@@ -4,6 +4,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlin.time.Duration
 import kotlin.time.Instant
@@ -94,6 +96,15 @@ class FakeRecordingRepository(private val calls: MutableList<String> = mutableLi
         return free
     }
 
+    /** Of videos that are not in the list. */
+    var unlistedTrips = emptySet<Long>()
+    var tripIdsError: Exception? = null
+
+    override suspend fun tripIds(): Set<Long> {
+        tripIdsError?.let { throw it }
+        return recordings.value.orEmpty().mapTo(mutableSetOf()) { it.tripId } + unlistedTrips
+    }
+
     override suspend fun createDraft(): RecordingDraft {
         draftGate?.await()
         draftError?.let { throw it }
@@ -166,6 +177,7 @@ class FakeSettingsRepository(
     }
 
     override suspend fun setRecordSound(recordSound: Boolean) = error("not expected")
+    override suspend fun setLogTrips(logTrips: Boolean) = error("not expected")
     override suspend fun setVideoQuality(quality: VideoQuality) = error("not expected")
     override suspend fun setZoom(zoom: Zoom) = error("not expected")
     override suspend fun setCameraMode(mode: CameraMode) = error("not expected")
@@ -193,6 +205,96 @@ class FakeBackgroundCapture(private val calls: MutableList<String> = mutableList
         calls += "release"
     }
 }
+
+class FakeLocationSource : LocationSource {
+    var error: Exception? = null
+    val requests = mutableListOf<Boolean>()
+    var isCollected = false
+    private var channel = Channel<LocationUpdate>(Channel.UNLIMITED)
+
+    override fun isTurnedOn() = true
+
+    override fun updates(isPrecise: Boolean): Flow<LocationUpdate> = flow {
+        requests += isPrecise
+        error?.let { throw it }
+        channel = Channel(Channel.UNLIMITED)
+        isCollected = true
+        try {
+            emitAll(channel.receiveAsFlow())
+        } finally {
+            isCollected = false
+        }
+    }
+
+    fun emit(update: LocationUpdate) {
+        channel.trySend(update).getOrThrow()
+    }
+
+    /** Ends as if the phone had failed. */
+    fun fail(cause: Exception) {
+        channel.close(cause)
+    }
+}
+
+/** Keeps the logs in memory, with the same rules. */
+class FakeTripLogStore : TripLogStore {
+    override val trips = MutableStateFlow<Set<Long>?>(null)
+    val logs = mutableMapOf<Long, TripTrack>()
+    var error: Exception? = null
+    var appendGate: CompletableDeferred<Unit>? = null
+    var appendCount = 0
+
+    override suspend fun load() {
+        trips.value = logs.keys.toSet()
+    }
+
+    override suspend fun append(tripId: Long, track: TripTrack, isContinued: Boolean) {
+        appendCount++
+        appendGate?.await()
+        error?.let { throw it }
+        val before = logs[tripId]?.segments.orEmpty()
+        logs[tripId] = TripTrack(
+            if (isContinued && before.isNotEmpty()) {
+                before.dropLast(1) + listOf(before.last() + track.segments.first()) + track.segments.drop(1)
+            } else {
+                before + track.segments.map { it.toList() }
+            },
+        )
+        load()
+    }
+
+    override suspend fun read(tripId: Long) = logs[tripId]
+
+    override suspend fun delete(tripId: Long): Boolean {
+        logs -= tripId
+        load()
+        return true
+    }
+}
+
+class FakeTripLogSharing : TripLogSharing {
+    var clearCount = 0
+
+    override suspend fun share(track: TripTrack) = error("not expected")
+
+    override suspend fun clear() {
+        clearCount++
+    }
+}
+
+class FakePermissionGateway(var state: PermissionState) : PermissionGateway {
+    override fun current() = state
+    override suspend fun request(permissions: Set<AppPermission>) = error("not expected")
+    override fun openAppSettings() = error("not expected")
+}
+
+fun point(
+    timeMs: Long,
+    latitude: Double = 25.0,
+    longitude: Double = -80.0,
+    speed: Float? = 20f,
+    accuracy: Float? = 5f,
+) = TrackPoint(timeMs, latitude, longitude, speed, accuracy)
 
 /** Of the trip that [FakeRecordingRepository] creates drafts for. */
 const val TRIP = 1L

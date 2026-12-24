@@ -6,11 +6,13 @@ import dev.dashcam.poc.domain.BackgroundCapture
 import dev.dashcam.poc.domain.CameraCapabilities
 import dev.dashcam.poc.domain.CameraConfig
 import dev.dashcam.poc.domain.CameraMode
-import dev.dashcam.poc.domain.ClipLength
 import dev.dashcam.poc.domain.CleanupStore
+import dev.dashcam.poc.domain.ClipLength
 import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.FinishCause
 import dev.dashcam.poc.domain.LateCommit
+import dev.dashcam.poc.domain.LocationSource
+import dev.dashcam.poc.domain.LocationUpdate
 import dev.dashcam.poc.domain.PermissionGateway
 import dev.dashcam.poc.domain.PermissionState
 import dev.dashcam.poc.domain.PermissionStatus
@@ -19,25 +21,34 @@ import dev.dashcam.poc.domain.RecorderEvent
 import dev.dashcam.poc.domain.Recording
 import dev.dashcam.poc.domain.RecordingDraft
 import dev.dashcam.poc.domain.RecordingRepository
+import dev.dashcam.poc.domain.RecordingSession
 import dev.dashcam.poc.domain.RetentionPeriod
+import dev.dashcam.poc.domain.SessionState
 import dev.dashcam.poc.domain.SettingsRepository
 import dev.dashcam.poc.domain.SpaceNews
+import dev.dashcam.poc.domain.TripLogSharing
+import dev.dashcam.poc.domain.TripLogStore
+import dev.dashcam.poc.domain.TripLogger
+import dev.dashcam.poc.domain.TripLogs
+import dev.dashcam.poc.domain.TripTrack
 import dev.dashcam.poc.domain.VideoCleanup
-import dev.dashcam.poc.domain.WhenFull
 import dev.dashcam.poc.domain.VideoQuality
 import dev.dashcam.poc.domain.VideoRecorder
+import dev.dashcam.poc.domain.WhenFull
 import dev.dashcam.poc.domain.Zoom
 import dev.dashcam.poc.domain.ZoomCapabilities
+import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.datetime.TimeZone
-import kotlin.time.Clock
-import kotlin.time.Duration
-import kotlin.time.Instant
 
 /** A camera that works at once. */
 class FakeVideoRecorder : VideoRecorder {
@@ -128,6 +139,7 @@ class FakeRecordingRepository : RecordingRepository {
         return true
     }
 
+    override suspend fun tripIds() = stored.mapTo(mutableSetOf()) { it.tripId }
     override suspend fun createDraft() = RecordingDraft("draft", tripId = 1)
     override suspend fun commit(draft: RecordingDraft) = recording(draft.id)
     override suspend fun discard(draft: RecordingDraft) = Unit
@@ -158,7 +170,72 @@ fun permissions(
     camera: PermissionStatus = PermissionStatus.Granted,
     microphone: PermissionStatus = PermissionStatus.Granted,
     notifications: PermissionStatus = PermissionStatus.Granted,
-) = PermissionState(camera, microphone, notifications)
+    location: PermissionStatus = PermissionStatus.Denied,
+    preciseLocation: PermissionStatus = location,
+) = PermissionState(camera, microphone, notifications, location, preciseLocation)
+
+class FakeLocationSource : LocationSource {
+    var isOn = true
+    val updates = MutableSharedFlow<LocationUpdate>()
+    override fun isTurnedOn() = isOn
+    override fun updates(isPrecise: Boolean): Flow<LocationUpdate> = updates
+}
+
+/** Keeps the logs in memory. */
+class FakeTripLogStore : TripLogStore {
+    val logs = mutableMapOf<Long, TripTrack>()
+    override val trips = MutableStateFlow<Set<Long>?>(null)
+    var readError: Exception? = null
+    var deleteSucceeds = true
+
+    override suspend fun load() {
+        trips.value = logs.keys.toSet()
+    }
+
+    override suspend fun append(tripId: Long, track: TripTrack, isContinued: Boolean) {
+        logs[tripId] = track
+        load()
+    }
+
+    override suspend fun read(tripId: Long): TripTrack? {
+        readError?.let { throw it }
+        return logs[tripId]
+    }
+
+    override suspend fun delete(tripId: Long): Boolean {
+        if (deleteSucceeds) logs -= tripId
+        load()
+        return deleteSucceeds
+    }
+}
+
+class FakeTripLogSharing : TripLogSharing {
+    var error: Exception? = null
+    val shared = mutableListOf<TripTrack>()
+
+    override suspend fun share(track: TripTrack) {
+        error?.let { throw it }
+        shared += track
+    }
+
+    override suspend fun clear() = Unit
+}
+
+fun tripLogger(
+    session: RecordingSession,
+    settings: SettingsRepository,
+    permissions: PermissionGateway,
+    scope: CoroutineScope,
+    source: LocationSource = FakeLocationSource(),
+) = TripLogger(session.state, settings.settings, permissions, source, FakeTripLogStore(), scope) { throw it }
+
+fun tripLogs(
+    repository: RecordingRepository,
+    session: StateFlow<SessionState>,
+    scope: CoroutineScope,
+    store: TripLogStore = FakeTripLogStore(),
+    sharing: TripLogSharing = FakeTripLogSharing(),
+) = TripLogs(store, sharing, repository, session, scope) { throw it }
 
 object FakeBackgroundCapture : BackgroundCapture {
     override suspend fun acquire(withAudio: Boolean) = true
@@ -196,6 +273,10 @@ class FakeSettingsRepository : SettingsRepository {
 
     override suspend fun setRecordSound(recordSound: Boolean) {
         settings.value = settings.value.copy(recordSound = recordSound)
+    }
+
+    override suspend fun setLogTrips(logTrips: Boolean) {
+        settings.value = settings.value.copy(logTrips = logTrips)
     }
 
     override suspend fun setZoom(zoom: Zoom) {

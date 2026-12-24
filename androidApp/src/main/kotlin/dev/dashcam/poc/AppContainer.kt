@@ -3,11 +3,14 @@ package dev.dashcam.poc
 import android.content.Context
 import android.os.Environment
 import android.util.Log
+import dev.dashcam.poc.data.AndroidLocationSource
 import dev.dashcam.poc.data.AndroidPermissionGateway
+import dev.dashcam.poc.data.AndroidTripLogSharing
 import dev.dashcam.poc.data.AndroidVideoInspector
 import dev.dashcam.poc.data.CameraXVideoRecorder
 import dev.dashcam.poc.data.DurationCache
 import dev.dashcam.poc.data.FileRecordingRepository
+import dev.dashcam.poc.data.FileTripLogStore
 import dev.dashcam.poc.data.PreferencesCleanupStore
 import dev.dashcam.poc.data.PreferencesSettingsRepository
 import dev.dashcam.poc.data.RecordingFiles
@@ -16,6 +19,8 @@ import dev.dashcam.poc.domain.Phase
 import dev.dashcam.poc.domain.RecordingLimits
 import dev.dashcam.poc.domain.RecordingSession
 import dev.dashcam.poc.domain.SessionState
+import dev.dashcam.poc.domain.TripLogger
+import dev.dashcam.poc.domain.TripLogs
 import dev.dashcam.poc.domain.VideoCleanup
 import dev.dashcam.poc.presentation.AppDependencies
 import dev.dashcam.poc.recording.RecordingAlerts
@@ -60,6 +65,18 @@ class AppContainer(context: Context, limits: RecordingLimits, splitOverrides: Sp
 
     val alerts = RecordingAlerts(session.state, notifications, scope)
     val permissions = AndroidPermissionGateway(context)
+    private val tripLogStore = FileTripLogStore(File(context.noBackupFilesDir, "trip-logs"))
+    private val tripLogger = TripLogger(
+        session.state,
+        settings.settings,
+        permissions,
+        AndroidLocationSource(context),
+        tripLogStore,
+        scope,
+        ::logTripLogProblem,
+    )
+    private val tripLogs =
+        TripLogs(tripLogStore, AndroidTripLogSharing(context), repository, session.state, scope, ::logTripLogProblem)
     val dependencies = AppDependencies(
         session,
         repository,
@@ -68,13 +85,16 @@ class AppContainer(context: Context, limits: RecordingLimits, splitOverrides: Sp
         recorder,
         permissions,
         limits,
+        tripLogger,
+        tripLogs,
         extension,
     )
     val platformViews = AndroidPlatformViews(recorder.previewStream, recorder.displayRotation, files)
 
     init {
-        extension?.start(repository, session.state)
+        extension?.start(repository, session.state, tripLogs.finished)
         scope.launch { logSession() }
+        scope.launch { tripLogger.state.collect { Log.i(TAG, "tripLog=$it") } }
         scope.launch { loadRecordings() }
     }
 
@@ -87,6 +107,11 @@ class AppContainer(context: Context, limits: RecordingLimits, splitOverrides: Sp
             // Shown to the user when they open the gallery, which refreshes again.
             Log.w(TAG, "Cannot read the recordings", e)
         }
+    }
+
+    /** Neither this nor anything else in the system's log says where the phone is. */
+    private fun logTripLogProblem(problem: Exception) {
+        Log.w(TAG, "The trip log has a problem: ${problem::class.simpleName}")
     }
 
     private suspend fun logSession() {

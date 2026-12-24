@@ -57,6 +57,19 @@ class FormatTest {
     }
 
     @Test
+    fun distancesAndSpeedsFollowTheRoadSigns() {
+        assertEquals("0 m", formatDistance(0.0, usesMiles = false))
+        assertEquals("999 m", formatDistance(999.9, usesMiles = false))
+        assertEquals("1.0 km", formatDistance(1_000.0, usesMiles = false))
+        assertEquals("123.4 km", formatDistance(123_456.0, usesMiles = false))
+        assertEquals("0.5 mi", formatDistance(850.0, usesMiles = true))
+        assertEquals("10.0 mi", formatDistance(16_100.0, usesMiles = true))
+        assertEquals("72 km/h", formatSpeed(20.0, usesMiles = false))
+        assertEquals("45 mph", formatSpeed(20.0, usesMiles = true))
+        assertEquals(listOf(true, true, false, false), listOf("US", "gb", "DE", "").map(::usesMiles))
+    }
+
+    @Test
     fun zoom() {
         val expected = mapOf(1f to "1", 0.6f to "0.6", 2.3f to "2.3", 2.4f to "2.4", 2.99f to "2.9", 10f to "10")
         assertEquals(expected.values.toList(), expected.keys.map(::formatZoom))

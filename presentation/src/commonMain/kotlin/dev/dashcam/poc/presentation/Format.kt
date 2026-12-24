@@ -1,5 +1,6 @@
 package dev.dashcam.poc.presentation
 
+import kotlin.math.roundToInt
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.TimeZoneContext
@@ -81,6 +82,32 @@ fun formatZoom(ratio: Float): String {
     val tenths = (ratio * 10 + ZOOM_TOLERANCE).toInt()
     return if (tenths % 10 == 0) "${tenths / 10}" else "${tenths / 10}.${tenths % 10}"
 }
+
+/** Where road signs do. [region]: two letters, as in "US". */
+fun usesMiles(region: String): Boolean = region.uppercase() in setOf("US", "GB", "LR", "MM")
+
+/** "850 m" and "12.3 km", or "0.5 mi". */
+fun formatDistance(meters: Double, usesMiles: Boolean): String = when {
+    usesMiles -> "${oneDecimal(meters / METERS_PER_MILE)} mi"
+    meters < 1_000 -> "${meters.toInt()} m"
+    else -> "${oneDecimal(meters / 1_000)} km"
+}
+
+/** "72 km/h" or "45 mph". */
+fun formatSpeed(metersPerSecond: Double, usesMiles: Boolean): String = if (usesMiles) {
+    "${(metersPerSecond * SECONDS_PER_HOUR / METERS_PER_MILE).roundToInt()} mph"
+} else {
+    "${(metersPerSecond * SECONDS_PER_HOUR / 1_000).roundToInt()} km/h"
+}
+
+/** Rounded down. */
+private fun oneDecimal(value: Double): String {
+    val tenths = (value * 10).toLong()
+    return "${tenths / 10}.${tenths % 10}"
+}
+
+private const val METERS_PER_MILE = 1_609.344
+private const val SECONDS_PER_HOUR = 3_600
 
 /** 2.3f is stored as slightly less than 2.3. */
 private const val ZOOM_TOLERANCE = 0.001f

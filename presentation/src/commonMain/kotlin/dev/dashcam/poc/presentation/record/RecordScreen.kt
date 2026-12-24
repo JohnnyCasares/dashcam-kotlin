@@ -43,6 +43,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dashcam.poc.domain.Phase
 import dev.dashcam.poc.domain.Sound
+import dev.dashcam.poc.domain.TripLogState
 import dev.dashcam.poc.domain.isBusy
 import dev.dashcam.poc.presentation.CenteredMessage
 import dev.dashcam.poc.presentation.DashCamColors
@@ -279,7 +280,23 @@ private fun StatusLabels(state: RecordUiState.Camera, onAllowSound: () -> Unit) 
         if (phase is Phase.Recording && !phase.continuesInBackground) {
             Label(Strings.KEEP_APP_OPEN, color = DashCamColors.Warning)
         }
+        Strings.tripLogState(state.tripLog)?.let { TripLogSign(it, state.tripLog) }
     }
+}
+
+/** Small, because it is only there to know that it works. */
+@Composable
+private fun TripLogSign(text: String, state: TripLogState) {
+    val isGoingWell = state == TripLogState.Logging || state == TripLogState.Searching
+    Text(
+        text,
+        color = if (isGoingWell) DashCamColors.Text else DashCamColors.Warning,
+        style = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier
+            .clip(PanelShape)
+            .background(DashCamColors.Overlay)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    )
 }
 
 @Composable

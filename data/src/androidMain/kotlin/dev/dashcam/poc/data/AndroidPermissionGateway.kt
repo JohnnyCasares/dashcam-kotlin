@@ -21,6 +21,7 @@ class AndroidPermissionGateway(private val context: Context) : PermissionGateway
     private var launcher: ActivityResultLauncher<Array<String>>? = null
     private var pendingRequest: CompletableDeferred<Unit>? = null
     private val requestedBefore = mutableSetOf<String>()
+    private var wasLocationAllowed = false
 
     /** Call from onCreate; Android requires registration before the activity starts. */
     fun attach(activity: ComponentActivity) {
@@ -28,7 +29,9 @@ class AndroidPermissionGateway(private val context: Context) : PermissionGateway
         launcher = activity.registerForActivityResult(
             ActivityResultContracts.RequestMultiplePermissions(),
         ) { results ->
-            requestedBefore += results.keys
+            // Whoever chooses the approximate location in the first dialog was not asked about the precise one yet.
+            val isFirstChoice = !wasLocationAllowed && isLocationAllowed()
+            requestedBefore += if (isFirstChoice) results.keys - Manifest.permission.ACCESS_FINE_LOCATION else results.keys
             completeRequest()
         }
     }
@@ -44,15 +47,18 @@ class AndroidPermissionGateway(private val context: Context) : PermissionGateway
     override fun current() = PermissionState(
         camera = status(Manifest.permission.CAMERA),
         microphone = status(Manifest.permission.RECORD_AUDIO),
-        notifications = AppPermission.Notifications.androidName?.let(::status) ?: PermissionStatus.Granted,
+        notifications = AppPermission.Notifications.androidNames.firstOrNull()?.let(::status) ?: PermissionStatus.Granted,
+        location = status(Manifest.permission.ACCESS_COARSE_LOCATION),
+        preciseLocation = status(Manifest.permission.ACCESS_FINE_LOCATION),
     )
 
     override suspend fun request(permissions: Set<AppPermission>): PermissionState {
-        val names = permissions.mapNotNull { it.androidName }
+        val names = permissions.flatMap { it.androidNames }
         val launcher = launcher ?: return current()
         if (names.isEmpty()) return current()
         val request = pendingRequest ?: CompletableDeferred<Unit>().also {
             pendingRequest = it
+            wasLocationAllowed = isLocationAllowed()
             launcher.launch(names.toTypedArray())
         }
         request.await()
@@ -68,18 +74,23 @@ class AndroidPermissionGateway(private val context: Context) : PermissionGateway
         )
     }
 
-    /** Null if this Android version needs no permission for it. */
-    private val AppPermission.androidName: String?
+    /** Empty if this Android version needs no permission for it. */
+    private val AppPermission.androidNames: List<String>
         get() = when (this) {
-            AppPermission.Camera -> Manifest.permission.CAMERA
-            AppPermission.Microphone -> Manifest.permission.RECORD_AUDIO
+            AppPermission.Camera -> listOf(Manifest.permission.CAMERA)
+            AppPermission.Microphone -> listOf(Manifest.permission.RECORD_AUDIO)
             AppPermission.Notifications ->
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    Manifest.permission.POST_NOTIFICATIONS
+                    listOf(Manifest.permission.POST_NOTIFICATIONS)
                 } else {
-                    null
+                    emptyList()
                 }
+            // Android asks for the precise one only together with the other, and the user picks one.
+            AppPermission.Location ->
+                listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
         }
+
+    private fun isLocationAllowed() = status(Manifest.permission.ACCESS_COARSE_LOCATION) == PermissionStatus.Granted
 
     private fun completeRequest() {
         pendingRequest?.complete(Unit)

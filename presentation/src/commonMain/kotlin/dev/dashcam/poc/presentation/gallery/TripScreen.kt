@@ -23,12 +23,17 @@ import dev.dashcam.poc.presentation.Strings
 import dev.dashcam.poc.presentation.TopBar
 import dev.dashcam.poc.presentation.formatDate
 import dev.dashcam.poc.presentation.formatTime
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.delay
+
+private val RUNNING_LOG_INTERVAL = 10.seconds
 
 /** The clips of one trip. Closes itself once none is left. */
 @Composable
 fun TripScreen(
     tripId: Long,
     viewModel: GalleryViewModel,
+    logViewModel: TripLogViewModel,
     platformViews: PlatformViews,
     extension: AppExtension?,
     onOpenExtension: () -> Unit,
@@ -43,6 +48,18 @@ fun TripScreen(
     // Restored without the gallery, which would have loaded the videos.
     LaunchedEffect(viewModel) { if (state.trips == null) viewModel.refresh() }
     platformViews.BackHandler(enabled = true, onBack)
+
+    val isRunning = tripId == state.runningTripId
+    val hasLog = tripId in state.loggedTrips
+    val log by logViewModel.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(tripId, hasLog, isRunning) {
+        if (!hasLog) return@LaunchedEffect
+        logViewModel.load(tripId)
+        while (isRunning) {
+            delay(RUNNING_LOG_INTERVAL)
+            logViewModel.load(tripId)
+        }
+    }
 
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
         Column {
@@ -63,6 +80,9 @@ fun TripScreen(
                     if (trip != null && extension != null) {
                         item(span = { GridItemSpan(maxLineSpan) }) { extension.TripLine(trip, onOpenExtension) }
                     }
+                    if (trip != null && hasLog && log.tripId == tripId) {
+                        item(span = { GridItemSpan(maxLineSpan) }) { TripLogCard(log, isRunning, logViewModel) }
+                    }
                     items(trip?.clips.orEmpty(), key = { it.id }) { clip ->
                         ClipCard(
                             clip,
@@ -71,7 +91,7 @@ fun TripScreen(
                             onOpen = { onOpenClip(clip) },
                         )
                     }
-                    if (trip != null && trip.id == state.runningTripId) {
+                    if (trip != null && isRunning) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
                             Box(Modifier.padding(horizontal = 4.dp)) { RecordingNow() }
                         }

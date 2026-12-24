@@ -75,6 +75,17 @@ fun SettingsScreen(
         )
     }
 
+    if (state.tripLog.isExplained) {
+        ConfirmDialog(
+            title = Strings.LOG_TRIPS_TITLE,
+            text = Strings.LOG_TRIPS_DETAILS,
+            confirm = Strings.TURN_ON,
+            isDestructive = false,
+            onConfirm = viewModel::confirmLogTrips,
+            onCancel = viewModel::cancelLogTrips,
+        )
+    }
+
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         TopBar(title = Strings.SETTINGS, onBack = onBack)
         recordingBar()
@@ -97,6 +108,7 @@ fun SettingsScreen(
             }
             camerasSection(state, viewModel)
             soundSection(state.sound, viewModel::setSound)
+            tripLogSection(state.tripLog, viewModel)
             videosSection(state, viewModel)
             if (state.notificationsOff) {
                 item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle(Strings.NOTIFICATION_SECTION) }
@@ -116,26 +128,66 @@ private fun LazyGridScope.soundSection(sound: SoundUiState, onChange: (Boolean) 
 @Composable
 private fun SoundCard(sound: SoundUiState, onChange: (Boolean) -> Unit) {
     val isBlocked = sound.isOn && !sound.isMicrophoneAllowed
+    SwitchCard(
+        title = Strings.RECORD_SOUND,
+        isOn = sound.isOn,
+        onChange = onChange,
+        button = Strings.ALLOW_ACCESS.takeIf { isBlocked },
+        onButton = { onChange(true) },
+    ) {
+        Detail(Strings.RECORD_SOUND_TEXT)
+        if (isBlocked) Warning(Strings.MICROPHONE_NOT_ALLOWED)
+        if (sound.appliesToNextRecording) Warning(Strings.SOUND_FROM_NEXT)
+    }
+}
+
+private fun LazyGridScope.tripLogSection(tripLog: TripLogSettingUiState, viewModel: SettingsViewModel) {
+    item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle(Strings.TRIP_LOG) }
+    item(span = { GridItemSpan(maxLineSpan) }) {
+        SwitchCard(
+            title = Strings.LOG_TRIPS,
+            isOn = tripLog.isOn,
+            onChange = viewModel::setLogTrips,
+            button = when {
+                tripLog.problem == null || tripLog.problem == TripLogProblem.TurnedOff -> null
+                tripLog.needsPhoneSettings -> Strings.OPEN_SETTINGS
+                tripLog.problem == TripLogProblem.Approximate -> Strings.ALLOW_PRECISE
+                else -> Strings.ALLOW_ACCESS
+            },
+            onButton = viewModel::allowLocation,
+        ) {
+            Detail(Strings.LOG_TRIPS_TEXT)
+            tripLog.problem?.let { Warning(Strings.tripLogProblem(it)) }
+        }
+    }
+}
+
+/** The whole card is the switch, except for the [button], if there is one. */
+@Composable
+private fun SwitchCard(
+    title: String,
+    isOn: Boolean,
+    onChange: (Boolean) -> Unit,
+    button: String?,
+    onButton: () -> Unit,
+    details: @Composable () -> Unit,
+) {
     Column(Modifier.fillMaxWidth().clip(PanelShape).background(DashCamColors.Surface)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
-                .toggleable(value = sound.isOn, role = Role.Switch, onValueChange = onChange)
+                .toggleable(value = isOn, role = Role.Switch, onValueChange = onChange)
                 .padding(16.dp),
         ) {
             Column(Modifier.weight(1f)) {
-                Text(Strings.RECORD_SOUND, color = DashCamColors.Text, style = MaterialTheme.typography.titleMedium)
-                Detail(Strings.RECORD_SOUND_TEXT)
-                if (isBlocked) Warning(Strings.MICROPHONE_NOT_ALLOWED)
-                if (sound.appliesToNextRecording) Warning(Strings.SOUND_FROM_NEXT)
+                Text(title, color = DashCamColors.Text, style = MaterialTheme.typography.titleMedium)
+                details()
             }
-            Switch(checked = sound.isOn, onCheckedChange = null)
+            Switch(checked = isOn, onCheckedChange = null)
         }
-        if (isBlocked) {
-            TextButton({ onChange(true) }, Modifier.padding(start = 4.dp, bottom = 4.dp).heightIn(min = 48.dp)) {
-                Text(Strings.ALLOW_ACCESS)
-            }
+        if (button != null) {
+            TextButton(onButton, Modifier.padding(start = 4.dp, bottom = 4.dp).heightIn(min = 48.dp)) { Text(button) }
         }
     }
 }

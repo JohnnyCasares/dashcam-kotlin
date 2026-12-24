@@ -1,6 +1,7 @@
 package dev.dashcam.poc.presentation
 
 import androidx.compose.runtime.Composable
+import dev.dashcam.poc.domain.FinishedTripLogs
 import dev.dashcam.poc.domain.Recording
 import dev.dashcam.poc.domain.RecordingRepository
 import dev.dashcam.poc.domain.SessionState
@@ -16,7 +17,7 @@ interface AppExtension {
     val permissionNote: String
 
     /** Called once, before anything else. Must return quickly: the app is being opened to record. */
-    fun start(repository: RecordingRepository, session: StateFlow<SessionState>)
+    fun start(repository: RecordingRepository, session: StateFlow<SessionState>, tripLogs: FinishedTripLogs)
 
     fun onGalleryOpened()
 

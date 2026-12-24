@@ -79,6 +79,21 @@ class FileRecordingRepositoryTest {
     }
 
     @Test
+    fun tripsWithAnyVideoAreKnownEvenIfItIsNotSavedYet() = runTest {
+        fun clip(start: Long, trip: Long) = ClipName(start, trip).toFileName()
+        val repository = repository()
+        assertEquals(emptySet(), repository.tripIds())
+        files.unkept(clip(2, trip = 1)).writeText("10")
+        files.kept(clip(5, trip = 4)).writeText("10")
+        files.pending(clip(8, trip = 7)).writeText("10")
+        files.openDrafts += clip(9, trip = 9)
+        files.unkept("holiday.mp4").writeText("10")
+        assertEquals(setOf(1L, 4L, 7L, 9L), repository.tripIds())
+        storage = null
+        assertFailsWith<IOException> { repository.tripIds() }
+    }
+
+    @Test
     fun listIsNullUntilRefreshedThenNewestFirst() = runTest {
         files.finished(name(2_000)).writeText("20")
         files.finished(name(3_000)).writeText("30")

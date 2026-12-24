@@ -73,9 +73,11 @@ fun GalleryScreen(
                 else -> CardGrid {
                     items(trips, key = { it.id }) { trip ->
                         val isRunning = trip.id == state.runningTripId
-                        TripCard(trip, isRunning, viewModel, extension, onOpenExtension) {
+                        // The trip screen also shows what a single clip does not: that it goes on, and the log.
+                        val hasMore = isRunning || trip.id in state.loggedTrips
+                        TripCard(trip, isRunning, hasMore, viewModel, extension, onOpenExtension) {
                             val single = trip.clips.singleOrNull()
-                            if (single == null || isRunning) onOpenTrip(trip) else onOpenClip(single)
+                            if (single == null || hasMore) onOpenTrip(trip) else onOpenClip(single)
                         }
                     }
                 }
@@ -101,6 +103,7 @@ internal fun CardGrid(content: LazyGridScope.() -> Unit) {
 private fun TripCard(
     trip: Trip,
     isRunning: Boolean,
+    hasMore: Boolean,
     viewModel: GalleryViewModel,
     extension: AppExtension?,
     onOpenExtension: () -> Unit,
@@ -115,7 +118,7 @@ private fun TripCard(
         sizeBytes = trip.sizeBytes,
         loadThumbnail = viewModel::thumbnail,
         onOpen = onOpen,
-        isOpenable = trip.durationMs != null || single == null || isRunning,
+        isOpenable = trip.durationMs != null || single == null || hasMore,
         details = {
             if (single == null) {
                 Text(

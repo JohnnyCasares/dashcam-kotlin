@@ -55,6 +55,8 @@ data class AppSettings(
     val deleteAfter: RetentionPeriod? = null,
     val whenFull: WhenFull = WhenFull.DeleteOldest,
     val recordSound: Boolean = true,
+    /** Where a trip went is private, so the user has to ask for it. */
+    val logTrips: Boolean = false,
 )
 
 interface SettingsRepository {
@@ -76,6 +78,8 @@ interface SettingsRepository {
     suspend fun setWhenFull(whenFull: WhenFull)
 
     suspend fun setRecordSound(recordSound: Boolean)
+
+    suspend fun setLogTrips(logTrips: Boolean)
 }
 
 interface CameraCapabilities {

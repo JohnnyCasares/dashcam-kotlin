@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the copy of a trip log that the user is sharing; see AndroidTripLogSharing. -->
+<paths>
+    <cache-path
+        name="trip-logs"
+        path="shared-trip-logs/" />
+</paths>

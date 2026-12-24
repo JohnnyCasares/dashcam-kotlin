@@ -47,6 +47,15 @@ class PreferencesSettingsRepositoryTest {
     }
 
     @Test
+    fun tripsAreLoggedOnlyOnRequestAndThatSurvivesARestart() = runTest {
+        val repository = PreferencesSettingsRepository(preferences)
+        assertFalse(repository.settings.value.logTrips)
+        repository.setLogTrips(true)
+        assertTrue(repository.settings.value.logTrips)
+        assertTrue(PreferencesSettingsRepository(preferences).settings.value.logTrips)
+    }
+
+    @Test
     fun storedKeysNeverChange() {
         assertEquals(listOf("high", "standard", "space_saver"), VideoQuality.entries.map { it.key })
     }

@@ -15,6 +15,8 @@ import dev.dashcam.poc.domain.SessionState
 import dev.dashcam.poc.domain.SettingsRepository
 import dev.dashcam.poc.domain.Sound
 import dev.dashcam.poc.domain.StopReason
+import dev.dashcam.poc.domain.TripLogState
+import dev.dashcam.poc.domain.TripLogger
 import dev.dashcam.poc.domain.Zoom
 import dev.dashcam.poc.domain.ZoomState
 import dev.dashcam.poc.domain.isBusy
@@ -47,6 +49,7 @@ sealed interface RecordUiState {
         val hint: RecordHint?,
         /** Both cameras are in use, so using one may solve a problem. */
         val canUseRearOnly: Boolean,
+        val tripLog: TripLogState,
     ) : RecordUiState
 }
 
@@ -57,6 +60,7 @@ class RecordViewModel(
     private val session: RecordingSession,
     private val permissions: PermissionGateway,
     private val settings: SettingsRepository,
+    private val tripLogger: TripLogger,
 ) : ViewModel() {
 
     private val permissionState = MutableStateFlow(permissions.current())
@@ -69,10 +73,16 @@ class RecordViewModel(
     private var hasPinched = false
 
     val uiState: StateFlow<RecordUiState> =
-        combine(session.state, permissionState, hint, settings.settings, ::toUiState).stateIn(
+        combine(session.state, permissionState, hint, settings.settings, tripLogger.state, ::toUiState).stateIn(
             viewModelScope,
             SharingStarted.Eagerly,
-            toUiState(session.state.value, permissionState.value, hint.value, settings.settings.value),
+            toUiState(
+                session.state.value,
+                permissionState.value,
+                hint.value,
+                settings.settings.value,
+                tripLogger.state.value,
+            ),
         )
 
     init {
@@ -112,14 +122,14 @@ class RecordViewModel(
     /** The user can change permissions in the system settings and come back. */
     fun refreshPermissions() {
         onPermissions(permissions.current())
+        tripLogger.refreshAccess()
         viewModelScope.launch { soundSwitch.onReturn() }
     }
 
-    /** Everything at once, so that nothing has to be asked while driving. */
+    /** What every recording needs at once, so that nothing has to be asked while driving. */
     fun requestPermissions() {
-        val microphone = setOf(AppPermission.Microphone)
-        val isUnneeded = !settings.settings.value.recordSound
-        request(if (isUnneeded) AppPermission.entries.toSet() - microphone else AppPermission.entries.toSet())
+        val needed = setOf(AppPermission.Camera, AppPermission.Notifications)
+        request(if (settings.settings.value.recordSound) needed + AppPermission.Microphone else needed)
     }
 
     fun openSettings() = permissions.openAppSettings()
@@ -218,6 +228,7 @@ class RecordViewModel(
         permissions: PermissionState,
         hint: RecordHint?,
         settings: AppSettings,
+        tripLog: TripLogState,
     ): RecordUiState =
         if (permissions.camera == PermissionStatus.Granted) {
             RecordUiState.Camera(
@@ -229,6 +240,7 @@ class RecordViewModel(
                 zoom = session.zoom,
                 hint = hint,
                 canUseRearOnly = settings.cameraMode == CameraMode.FrontAndRear,
+                tripLog = tripLog,
             )
         } else {
             RecordUiState.NeedsPermission(

@@ -7,7 +7,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 
-/** For decisions that cannot be undone. */
+/** [isDestructive]: the decision cannot be undone. */
 @Composable
 fun ConfirmDialog(
     title: String,
@@ -15,6 +15,7 @@ fun ConfirmDialog(
     confirm: String,
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
+    isDestructive: Boolean = true,
 ) {
     AlertDialog(
         onDismissRequest = onCancel,
@@ -23,10 +24,14 @@ fun ConfirmDialog(
         confirmButton = {
             Button(
                 onClick = onConfirm,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = DashCamColors.Record,
-                    contentColor = DashCamColors.Text,
-                ),
+                colors = if (isDestructive) {
+                    ButtonDefaults.buttonColors(
+                        containerColor = DashCamColors.Record,
+                        contentColor = DashCamColors.Text,
+                    )
+                } else {
+                    ButtonDefaults.buttonColors()
+                },
             ) { Text(confirm) }
         },
         dismissButton = { TextButton(onCancel) { Text(Strings.CANCEL) } },

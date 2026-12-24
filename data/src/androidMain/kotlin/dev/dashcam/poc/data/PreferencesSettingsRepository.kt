@@ -69,6 +69,11 @@ class PreferencesSettingsRepository(private val preferences: SharedPreferences) 
         _settings.value = _settings.value.copy(recordSound = recordSound)
     }
 
+    override suspend fun setLogTrips(logTrips: Boolean) {
+        preferences.edit().putBoolean(LOG_TRIPS, logTrips).apply()
+        _settings.value = _settings.value.copy(logTrips = logTrips)
+    }
+
     private fun read(): AppSettings {
         val defaults = AppSettings()
         val storedKey = preferences.getString(VIDEO_QUALITY, null)
@@ -89,6 +94,7 @@ class PreferencesSettingsRepository(private val preferences: SharedPreferences) 
                 else -> WhenFull.StopRecording
             },
             recordSound = preferences.getBoolean(RECORD_SOUND, defaults.recordSound),
+            logTrips = preferences.getBoolean(LOG_TRIPS, defaults.logTrips),
         )
     }
 
@@ -110,6 +116,7 @@ class PreferencesSettingsRepository(private val preferences: SharedPreferences) 
         const val VIDEO_QUALITY = "video_quality"
         const val ZOOM = "zoom"
         const val RECORD_SOUND = "record_sound"
+        const val LOG_TRIPS = "log_trips"
         const val CAMERA_MODE = "camera_mode"
         const val DUAL_LAYOUT = "dual_layout"
         const val CLIP_LENGTH = "clip_length"

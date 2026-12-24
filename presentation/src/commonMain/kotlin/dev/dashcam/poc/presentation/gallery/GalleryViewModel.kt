@@ -40,6 +40,8 @@ data class GalleryUiState(
     val trips: List<Trip>? = null,
     /** The trip being recorded; it is listed once it has a finished clip. */
     val runningTripId: Long? = null,
+    /** The trips that have a log. */
+    val loggedTrips: Set<Long> = emptySet(),
     val storageUnavailable: Boolean = false,
     val deleteRequest: DeleteRequest? = null,
     val failedDeletions: Int = 0,
@@ -49,6 +51,17 @@ data class GalleryUiState(
     val lastVideoMissing: Boolean = false,
 ) {
     fun clip(id: String): Recording? = trips?.firstNotNullOfOrNull { trip -> trip.clips.find { it.id == id } }
+
+    /** Whether a trip log is deleted with these videos, because no other video of its trip is left. */
+    fun deletesLog(request: DeleteRequest): Boolean {
+        val deleted = when (request) {
+            is DeleteRequest.Clip -> listOf(request.clip)
+            is DeleteRequest.WholeTrip -> request.clips
+        }
+        val tripId = deleted.first().tripId
+        val left = trips?.find { it.id == tripId }?.clips.orEmpty().map { it.id } - deleted.map { it.id }.toSet()
+        return tripId in loggedTrips && tripId != runningTripId && left.isEmpty()
+    }
 
     /** The clip and those after it, without any that cannot be played. */
     fun playlistFrom(clipId: String): List<String> {
@@ -61,6 +74,7 @@ class GalleryViewModel(
     private val repository: RecordingRepository,
     private val cleanup: VideoCleanup,
     session: StateFlow<SessionState>,
+    loggedTrips: StateFlow<Set<Long>?>,
     /** The user has deleted this video, and it is gone. */
     private val onDeleted: (Recording) -> Unit,
 ) : ViewModel() {
@@ -71,12 +85,19 @@ class GalleryViewModel(
         combine(
             repository.recordings.map { recordings -> recordings?.let(::tripsOf) },
             session.map { it.currentTripId }.distinctUntilChanged(),
+            loggedTrips.map { it.orEmpty() },
             screenState,
-        ) { trips, runningTripId, state -> state.copy(trips = trips, runningTripId = runningTripId) }
+        ) { trips, runningTripId, logged, state ->
+            state.copy(trips = trips, runningTripId = runningTripId, loggedTrips = logged)
+        }
             .stateIn(
                 viewModelScope,
                 SharingStarted.Eagerly,
-                GalleryUiState(repository.recordings.value?.let(::tripsOf), session.value.currentTripId),
+                GalleryUiState(
+                    repository.recordings.value?.let(::tripsOf),
+                    session.value.currentTripId,
+                    loggedTrips.value.orEmpty(),
+                ),
             )
 
     init {
