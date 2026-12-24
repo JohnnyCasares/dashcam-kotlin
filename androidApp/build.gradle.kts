@@ -217,7 +217,7 @@ androidComponents {
             apks.set(variant.artifacts.get(SingleArtifact.APK))
         }
         tasks.configureEach {
-            if (this.name == "assemble$name" || this.name == "install$name") dependsOn(checkCalls)
+            if (this.name in setOf("assemble$name", "bundle$name", "install$name")) dependsOn(checkCalls)
         }
     }
     onVariants(selector().withBuildType("release")) { variant ->
