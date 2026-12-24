@@ -49,6 +49,8 @@ class FileRecordingRepositoryTest {
     private val files = RecordingFiles { storage }
     private val inspector = FakeInspector()
     private var clock = 1_000_000L
+    private var sinceStart = 5_000L
+    private val tripClock = TripClock({ clock++ }, { sinceStart })
 
     private val cacheFile = File(root, "durations")
     private val finishedDirectory = File(root, "recordings")
@@ -59,7 +61,7 @@ class FileRecordingRepositoryTest {
         files,
         inspector,
         DurationCache(cacheFile),
-        { clock++ },
+        tripClock,
         UnconfinedTestDispatcher(testScheduler),
     )
 
@@ -91,6 +93,18 @@ class FileRecordingRepositoryTest {
         assertEquals(setOf(1L, 4L, 7L, 9L), repository.tripIds())
         storage = null
         assertFailsWith<IOException> { repository.tripIds() }
+    }
+
+    @Test
+    fun theTimeOfATripCountsFromTheNameOfItsFirstVideo() = runTest {
+        val repository = repository()
+        files.unkept(name(1_000_000)).also { it.parentFile?.mkdirs() }.writeText("10")
+        val draft = repository.createDraft()
+        // That name was taken, so the video and the log are both a little later.
+        assertEquals(1_000_001, draft.tripId)
+        clock -= 900_000
+        sinceStart += 10_000
+        assertEquals(1_010_001, tripClock.startOfPhoneMs(draft.tripId)!! + sinceStart)
     }
 
     @Test

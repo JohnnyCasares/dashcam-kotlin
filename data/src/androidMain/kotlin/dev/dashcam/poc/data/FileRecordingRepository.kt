@@ -25,7 +25,7 @@ class FileRecordingRepository(
     private val files: RecordingFiles,
     private val inspector: VideoInspector,
     private val durations: DurationCache,
-    private val now: () -> Long = System::currentTimeMillis,
+    private val clock: TripClock = TripClock(),
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : RecordingRepository {
 
@@ -65,6 +65,7 @@ class FileRecordingRepository(
             val startEpochMs = unusedStart()
             val id = ClipName(startEpochMs).toFileName()
             files.openDrafts += id
+            clock.start(startEpochMs)
             RecordingDraft(id, tripId = startEpochMs)
         }
     }
@@ -239,7 +240,7 @@ class FileRecordingRepository(
     /** Now, or as soon after as no other clip or trip claims; the clock may have been set back. */
     private fun unusedStart(): Long {
         val used = clipNames().flatMapTo(mutableSetOf()) { listOf(it.startEpochMs, it.tripStartEpochMs) }
-        return generateSequence(now()) { it + 1 }.first { it !in used }
+        return generateSequence(clock.now()) { it + 1 }.first { it !in used }
     }
 
     /** Finished, waiting to be saved, and still being written. */

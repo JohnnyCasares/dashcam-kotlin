@@ -18,9 +18,8 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlin.time.Duration.Companion.milliseconds
 
 /** Android's own service, so that this works on phones without Google's. */
-class AndroidLocationSource(context: Context) : LocationSource {
+class AndroidLocationSource(context: Context, private val clock: TripClock) : LocationSource {
     private val manager = context.getSystemService(LocationManager::class.java)
-    private val clock = TripClock(System::currentTimeMillis, SystemClock::elapsedRealtime)
 
     override fun isTurnedOn(): Boolean = manager.isLocationEnabled
 
@@ -28,14 +27,15 @@ class AndroidLocationSource(context: Context) : LocationSource {
     @SuppressLint("MissingPermission")
     override fun updates(tripId: Long, isPrecise: Boolean): Flow<LocationUpdate> = callbackFlow {
         val provider = if (isPrecise) LocationManager.GPS_PROVIDER else approximateProvider()
-        if (provider == null || provider !in manager.allProviders) {
+        val startOfPhoneMs = clock.startOfPhoneMs(tripId)
+        if (startOfPhoneMs == null || provider == null || provider !in manager.allProviders) {
             trySend(LocationUpdate.Unavailable)
             close()
             return@callbackFlow
         }
         val listener = object : LocationListener {
             override fun onLocationChanged(location: Location) {
-                trySend(location.toUpdate(tripId))
+                trySend(location.toUpdate(startOfPhoneMs))
             }
 
             override fun onProviderEnabled(provider: String) {
@@ -61,11 +61,11 @@ class AndroidLocationSource(context: Context) : LocationSource {
         else -> null
     }
 
-    private fun Location.toUpdate(tripId: Long): LocationUpdate {
+    private fun Location.toUpdate(startOfPhoneMs: Long): LocationUpdate {
         val sinceStartMs = elapsedRealtimeNanos / 1_000_000
         return LocationUpdate.Position(
             TrackPoint(
-                timeMs = clock.timeOf(sinceStartMs, tripId),
+                timeMs = startOfPhoneMs + sinceStartMs,
                 latitude = latitude,
                 longitude = longitude,
                 speed = if (hasSpeed()) speed else null,

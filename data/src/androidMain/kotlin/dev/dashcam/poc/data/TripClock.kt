@@ -1,19 +1,29 @@
 package dev.dashcam.poc.data
 
-/**
- * Tells the time from how long the phone has been running, so that it never jumps within a trip. The
- * phone's clock is read once a trip: it can be wrong, and be put right while the trip lasts.
- */
-internal class TripClock(private val nowMs: () -> Long, private val sinceStartMs: () -> Long) {
-    private var tripId: Long? = null
-    private var startOfPhoneMs = 0L
+import android.os.SystemClock
 
-    /** When the phone had been running for [sinceStartMs]. */
-    fun timeOf(sinceStartMs: Long, tripId: Long): Long {
-        if (this.tripId != tripId) {
-            this.tripId = tripId
-            startOfPhoneMs = nowMs() - this.sinceStartMs()
-        }
-        return startOfPhoneMs + sinceStartMs
+/**
+ * The time of a trip, for its videos and its log. The phone's clock can be wrong, and be put right while the trip
+ * lasts, so it is read only once, for the name of the first video. From there on, how long the phone has been
+ * running tells the time.
+ */
+class TripClock(
+    private val nowMs: () -> Long = System::currentTimeMillis,
+    private val sinceStartMs: () -> Long = SystemClock::elapsedRealtime,
+) {
+    private class Trip(val id: Long, val startOfPhoneMs: Long)
+
+    /** Written and read on different threads. */
+    @Volatile
+    private var trip: Trip? = null
+
+    fun now(): Long = nowMs()
+
+    /** The trip begins now. Its id is the time that its first video is named after. */
+    fun start(tripId: Long) {
+        trip = Trip(tripId, tripId - sinceStartMs())
     }
+
+    /** When the phone was started, in the time of this trip. Null unless it is the latest one. */
+    fun startOfPhoneMs(tripId: Long): Long? = trip?.takeIf { it.id == tripId }?.startOfPhoneMs
 }

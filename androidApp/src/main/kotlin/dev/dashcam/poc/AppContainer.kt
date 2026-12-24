@@ -15,6 +15,7 @@ import dev.dashcam.poc.data.PreferencesCleanupStore
 import dev.dashcam.poc.data.PreferencesSettingsRepository
 import dev.dashcam.poc.data.RecordingFiles
 import dev.dashcam.poc.data.SplitOverrides
+import dev.dashcam.poc.data.TripClock
 import dev.dashcam.poc.domain.Phase
 import dev.dashcam.poc.domain.RecordingLimits
 import dev.dashcam.poc.domain.RecordingSession
@@ -40,10 +41,12 @@ import kotlin.time.Clock
 class AppContainer(context: Context, limits: RecordingLimits, splitOverrides: SplitOverrides, cleanupClock: Clock) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val files = RecordingFiles { context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) }
+    private val tripClock = TripClock()
     private val repository = FileRecordingRepository(
         files,
         AndroidVideoInspector(),
         DurationCache(File(context.cacheDir, "durations")),
+        tripClock,
     )
     private val recorder = CameraXVideoRecorder(context, files, scope, splitOverrides)
     private val preferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -70,7 +73,7 @@ class AppContainer(context: Context, limits: RecordingLimits, splitOverrides: Sp
         session.state,
         settings.settings,
         permissions,
-        AndroidLocationSource(context),
+        AndroidLocationSource(context, tripClock),
         tripLogStore,
         scope,
         ::logTripLogProblem,
