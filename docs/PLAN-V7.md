@@ -63,7 +63,7 @@ From the official pages on [service types](https://developer.android.com/develop
 - **Distance** counts only positions of 50 m accuracy or better, and only once the phone has moved farther than both positions can be wrong, at least 10 m, so standing still adds nothing. A jump that would need more than 90 m/s is ignored, unless the next position confirms it; then it starts anew from there. Distance across a gap is not guessed, so it is a little too low after a tunnel, and the page says that there were gaps.
 - **Average speed** is the distance divided by the logged time without gaps, with stops.
 - **Top speed** comes from the measured speeds. Two positions in a row must have it, so that one wrong value does not count.
-- Times come from the phone's clock as it was at the first position of the trip, so they match the videos and never run backwards, even if the clock is changed meanwhile. They are absolute, so midnight and time zones change nothing.
+- Times come from the phone's clock as it was when the trip started, the same that names its first video. So they match the videos and never run backwards, even if the clock is changed meanwhile. They are absolute, so midnight and time zones change nothing.
 
 ## 7. When a log is deleted
 

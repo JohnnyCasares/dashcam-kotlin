@@ -1,13 +1,9 @@
 package dev.dashcam.poc.domain
 
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -18,7 +14,7 @@ import kotlinx.coroutines.launch
 class TripLogs(
     private val store: TripLogStore,
     private val sharing: TripLogSharing,
-    private val repository: RecordingRepository,
+    repository: RecordingRepository,
     private val session: StateFlow<SessionState>,
     scope: CoroutineScope,
     private val onProblem: (Throwable) -> Unit,
@@ -36,15 +32,9 @@ class TripLogs(
 
     init {
         scope.launch {
-            attempt { sharing.clear() }
-            attempt { store.load() }
-            combine(
-                repository.recordings.filterNotNull(),
-                store.trips.filterNotNull(),
-                session.map { it.currentTripId }.distinctUntilChanged(),
-            ) { _, logged, _ -> logged }.collect { logged ->
-                if (logged.isNotEmpty()) attempt { deleteWithoutVideos(logged) }
-            }
+            attempt(onProblem) { sharing.clear() }
+            attempt(onProblem) { store.load() }
+            store.followVideos(repository, session, onProblem) { delete(it) }
         }
     }
 
@@ -56,26 +46,7 @@ class TripLogs(
 
     /** False if it is still there. */
     suspend fun delete(tripId: Long): Boolean {
-        attempt { sharing.clear() }
+        attempt(onProblem) { sharing.clear() }
         return store.delete(tripId)
-    }
-
-    private suspend fun deleteWithoutVideos(logged: Set<Long>) {
-        // Asks the storage, because the list does not show videos that could not be saved yet.
-        val withVideos = repository.tripIds()
-        for (tripId in logged - withVideos) {
-            if (tripId != session.value.currentTripId) delete(tripId)
-        }
-    }
-
-    private suspend fun attempt(action: suspend () -> Unit) {
-        try {
-            action()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Throwable) {
-            // Would otherwise end the app, and a recording with it.
-            onProblem(e)
-        }
     }
 }

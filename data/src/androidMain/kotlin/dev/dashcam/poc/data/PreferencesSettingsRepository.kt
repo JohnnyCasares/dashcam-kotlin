@@ -74,6 +74,11 @@ class PreferencesSettingsRepository(private val preferences: SharedPreferences) 
         _settings.value = _settings.value.copy(logTrips = logTrips)
     }
 
+    override suspend fun setLogPhone(logPhone: Boolean) {
+        preferences.edit().putBoolean(LOG_PHONE, logPhone).apply()
+        _settings.value = _settings.value.copy(logPhone = logPhone)
+    }
+
     private fun read(): AppSettings {
         val defaults = AppSettings()
         val storedKey = preferences.getString(VIDEO_QUALITY, null)
@@ -95,6 +100,7 @@ class PreferencesSettingsRepository(private val preferences: SharedPreferences) 
             },
             recordSound = preferences.getBoolean(RECORD_SOUND, defaults.recordSound),
             logTrips = preferences.getBoolean(LOG_TRIPS, defaults.logTrips),
+            logPhone = preferences.getBoolean(LOG_PHONE, defaults.logPhone),
         )
     }
 
@@ -117,6 +123,7 @@ class PreferencesSettingsRepository(private val preferences: SharedPreferences) 
         const val ZOOM = "zoom"
         const val RECORD_SOUND = "record_sound"
         const val LOG_TRIPS = "log_trips"
+        const val LOG_PHONE = "log_phone"
         const val CAMERA_MODE = "camera_mode"
         const val DUAL_LAYOUT = "dual_layout"
         const val CLIP_LENGTH = "clip_length"

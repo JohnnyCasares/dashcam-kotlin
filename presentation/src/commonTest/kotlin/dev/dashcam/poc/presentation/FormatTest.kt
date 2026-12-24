@@ -74,4 +74,17 @@ class FormatTest {
         val expected = mapOf(1f to "1", 0.6f to "0.6", 2.3f to "2.3", 2.4f to "2.4", 2.99f to "2.9", 10f to "10")
         assertEquals(expected.values.toList(), expected.keys.map(::formatZoom))
     }
+
+    @Test
+    fun temperaturesAreInTheUnitOfTheCountry() {
+        assertEquals("38 °C", formatTemperature(38.4, usesFahrenheit("DE")))
+        assertEquals("101 °F", formatTemperature(38.4, usesFahrenheit("us")))
+    }
+
+    @Test
+    fun aChartNeverMakesASmallChangeLookLarge() {
+        assertEquals(76..86, chartRange(listOf(80.0, 81.0), leastSpan = 10))
+        assertEquals(30..40, chartRange(listOf(30.4, 39.1), leastSpan = 4))
+        assertEquals(28..32, chartRange(listOf(30.0), leastSpan = 4))
+    }
 }

@@ -41,6 +41,8 @@ import dev.dashcam.poc.domain.CameraCapabilities
 import dev.dashcam.poc.domain.CameraConfig
 import dev.dashcam.poc.domain.CameraMode
 import dev.dashcam.poc.domain.CameraProblem
+import dev.dashcam.poc.domain.ClipFigures
+import dev.dashcam.poc.domain.ClipMonitor
 import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.FinishCause
 import dev.dashcam.poc.domain.RecorderEvent
@@ -52,11 +54,14 @@ import dev.dashcam.poc.domain.ZoomCapabilities
 import dev.dashcam.poc.domain.closestIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
@@ -72,7 +77,7 @@ class CameraXVideoRecorder(
     private val files: RecordingFiles,
     private val scope: CoroutineScope,
     private val overrides: SplitOverrides = SplitOverrides(),
-) : VideoRecorder, CameraCapabilities {
+) : VideoRecorder, CameraCapabilities, ClipMonitor {
 
     /** Belongs to this class instead of an Activity: the domain decides when the camera runs. */
     private class CameraLifecycle : LifecycleOwner {
@@ -114,6 +119,13 @@ class CameraXVideoRecorder(
 
     private val channel = Channel<RecorderEvent>(Channel.UNLIMITED)
     override val events: Flow<RecorderEvent> = channel.receiveAsFlow()
+
+    /** Never holds the recording up: what nobody has taken in time is dropped. */
+    private val _finishedClips = MutableSharedFlow<ClipFigures>(
+        extraBufferCapacity = 16,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    override val finishedClips: Flow<ClipFigures> = _finishedClips.asSharedFlow()
 
     private val _previewStream = MutableStateFlow<PreviewStream?>(null)
 
@@ -388,7 +400,7 @@ class CameraXVideoRecorder(
             )
             .setTargetVideoEncodingBitRate(quality.videoBitsPerSecond)
             .setMuxerFactory {
-                clipLength?.let { length -> SplittingMuxer(length, files, overrides.failingSwitch, ::emit) }
+                clipLength?.let { length -> SplittingMuxer(length, files, overrides.failingSwitch, ::emit, _finishedClips::tryEmit) }
                     ?: Media3MuxerImpl()
             }
             .build()

@@ -62,7 +62,9 @@ internal fun BoxScope.GalleryMessages(state: GalleryUiState, viewModel: GalleryV
             is DeleteRequest.WholeTrip -> request.clips
         }
         val notes = listOfNotNull(
-            Strings.LOG_GOES_TOO.takeIf { state.deletesLog(request) },
+            clips.first().tripId.takeIf { state.deletesLogs(request) }?.let {
+                Strings.logsGoToo(tripLog = it in state.loggedTrips, phoneLog = it in state.phoneLoggedTrips)
+            },
             extension?.deletionNote(clips),
         )
         DeleteDialog(request, notes, viewModel::confirmDelete, viewModel::cancelDelete)

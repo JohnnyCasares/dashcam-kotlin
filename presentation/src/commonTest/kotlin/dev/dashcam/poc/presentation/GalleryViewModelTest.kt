@@ -34,6 +34,7 @@ class GalleryViewModelTest {
     private val second = recording("second", createdAtEpochMs = 2, durationMs = null, sizeBytes = 200)
     private val settings = FakeSettingsRepository()
     private val loggedTrips = MutableStateFlow<Set<Long>?>(null)
+    private val phoneLoggedTrips = MutableStateFlow<Set<Long>?>(null)
     private val reported = mutableListOf<Recording>()
     private val session = MutableStateFlow(SessionState())
     private val repository = FakeRecordingRepository().apply { stored = listOf(second, first) }
@@ -45,7 +46,7 @@ class GalleryViewModelTest {
     fun tearDown() = Dispatchers.resetMain()
 
     private fun galleryTest(block: suspend TestScope.(GalleryViewModel) -> Unit) = runTest {
-        block(GalleryViewModel(repository, videoCleanup(repository, settings, backgroundScope), session, loggedTrips, reported::add))
+        block(GalleryViewModel(repository, videoCleanup(repository, settings, backgroundScope), session, loggedTrips, phoneLoggedTrips, reported::add))
     }
 
     private fun GalleryViewModel.clips() = uiState.value.trips?.flatMap { it.clips }
@@ -217,24 +218,30 @@ class GalleryViewModelTest {
     }
 
     @Test
-    fun saysWhenTheTripLogGoesToo() = galleryTest { viewModel ->
-        fun deletesLog() = viewModel.uiState.value.let { it.deletesLog(it.deleteRequest!!) }
+    fun saysWhenTheLogsGoToo() = galleryTest { viewModel ->
+        fun deletesLogs() = viewModel.uiState.value.let { it.deletesLogs(it.deleteRequest!!) }
         repository.stored = tripClips
         viewModel.refresh()
         val trip = viewModel.uiState.value.trips!!.single()
         viewModel.askToDelete(trip)
-        assertFalse(deletesLog(), "There is no log")
+        assertFalse(deletesLogs(), "There is no log")
         loggedTrips.value = setOf(trip.id)
         assertEquals(setOf(trip.id), viewModel.uiState.value.loggedTrips)
-        assertFalse(deletesLog(), "The kept clip stays, and with it the log")
+        assertFalse(deletesLogs(), "The kept clip stays, and with it the log")
         repository.setKept("b", false)
         viewModel.askToDelete(viewModel.uiState.value.trips!!.single())
-        assertTrue(deletesLog())
+        assertTrue(deletesLogs())
         viewModel.askToDelete(tripClips.first())
-        assertFalse(deletesLog())
+        assertFalse(deletesLogs())
         session.value = SessionState(currentTripId = trip.id)
         viewModel.askToDelete(viewModel.uiState.value.trips!!.single())
-        assertFalse(deletesLog(), "The trip goes on")
+        assertFalse(deletesLogs(), "The trip goes on")
+        session.value = SessionState()
+        loggedTrips.value = emptySet()
+        assertFalse(deletesLogs())
+        phoneLoggedTrips.value = setOf(trip.id)
+        assertTrue(viewModel.uiState.value.hasLog(trip.id))
+        assertTrue(deletesLogs(), "The other kind of log")
     }
 
     @Test

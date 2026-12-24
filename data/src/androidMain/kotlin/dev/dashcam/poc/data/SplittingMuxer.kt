@@ -4,10 +4,12 @@ import android.annotation.SuppressLint
 import android.media.MediaCodec
 import android.media.MediaFormat
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.util.Log
 import androidx.camera.video.internal.muxer.Media3MuxerImpl
 import androidx.camera.video.internal.muxer.Muxer
 import androidx.camera.video.internal.muxer.MuxerException
+import dev.dashcam.poc.domain.ClipFigures
 import dev.dashcam.poc.domain.RecorderEvent
 import dev.dashcam.poc.domain.RecordingDraft
 import java.io.File
@@ -31,12 +33,14 @@ internal class SplittingMuxer(
     private val files: RecordingFiles,
     private val failingSwitch: Int?,
     private val emit: (RecorderEvent) -> Unit,
+    private val onMeasured: (ClipFigures) -> Unit,
 ) : Muxer {
 
-    private class MuxerWriter(val clip: RecordingDraft, val muxer: Muxer) : ClipWriter {
+    private inner class MuxerWriter(val clip: RecordingDraft, val muxer: Muxer) : ClipWriter {
         override fun write(sample: ClipSample, timeUs: Long) {
             val info = MediaCodec.BufferInfo().apply { set(sample.offset, sample.size, timeUs, sample.flags) }
             muxer.writeSampleData(sample.track, sample.data, info)
+            if (sample.track == videoTrack) meter.picture(clip, sample.timeUs)
         }
 
         override fun close() {
@@ -50,6 +54,7 @@ internal class SplittingMuxer(
 
     private lateinit var first: MuxerWriter
     private lateinit var clips: TripClips
+    private lateinit var meter: ClipMeter
 
     /** What CameraX did to the first file, to be repeated for every other one. */
     private val setup = mutableListOf<(Muxer) -> Unit>()
@@ -62,6 +67,7 @@ internal class SplittingMuxer(
 
     override fun setOutput(path: String, format: Int) {
         clips = TripClips(File(path).name, files, emit)
+        meter = ClipMeter(clips.first.tripId, SystemClock::elapsedRealtime, onMeasured)
         first = MuxerWriter(clips.first, Media3MuxerImpl())
         first.muxer.setOutput(path, format)
     }
@@ -114,6 +120,7 @@ internal class SplittingMuxer(
     override fun stop() {
         val running = splitter ?: return
         splitter = null
+        meter.finish()
         running.close()
     }
 

@@ -33,7 +33,8 @@ private val RUNNING_LOG_INTERVAL = 10.seconds
 fun TripScreen(
     tripId: Long,
     viewModel: GalleryViewModel,
-    logViewModel: TripLogViewModel,
+    tripLogViewModel: TripLogViewModel,
+    phoneLogViewModel: PhoneLogViewModel,
     platformViews: PlatformViews,
     extension: AppExtension?,
     onOpenExtension: () -> Unit,
@@ -50,16 +51,12 @@ fun TripScreen(
     platformViews.BackHandler(enabled = true, onBack)
 
     val isRunning = tripId == state.runningTripId
-    val hasLog = tripId in state.loggedTrips
-    val log by logViewModel.uiState.collectAsStateWithLifecycle()
-    LaunchedEffect(tripId, hasLog, isRunning) {
-        if (!hasLog) return@LaunchedEffect
-        logViewModel.load(tripId)
-        while (isRunning) {
-            delay(RUNNING_LOG_INTERVAL)
-            logViewModel.load(tripId)
-        }
-    }
+    val hasTripLog = tripId in state.loggedTrips
+    val tripLog by tripLogViewModel.uiState.collectAsStateWithLifecycle()
+    KeepLoaded(tripLogViewModel, tripId, hasTripLog, isRunning)
+    val hasPhoneLog = tripId in state.phoneLoggedTrips
+    val phoneLog by phoneLogViewModel.uiState.collectAsStateWithLifecycle()
+    KeepLoaded(phoneLogViewModel, tripId, hasPhoneLog, isRunning)
 
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
         Column {
@@ -80,8 +77,11 @@ fun TripScreen(
                     if (trip != null && extension != null) {
                         item(span = { GridItemSpan(maxLineSpan) }) { extension.TripLine(trip, onOpenExtension) }
                     }
-                    if (trip != null && hasLog && log.tripId == tripId) {
-                        item(span = { GridItemSpan(maxLineSpan) }) { TripLogCard(log, isRunning, logViewModel) }
+                    if (trip != null && hasTripLog && tripLog.tripId == tripId) {
+                        item(span = { GridItemSpan(maxLineSpan) }) { TripLogCard(tripLog, isRunning, tripLogViewModel) }
+                    }
+                    if (trip != null && hasPhoneLog && phoneLog.tripId == tripId) {
+                        item(span = { GridItemSpan(maxLineSpan) }) { PhoneLogCard(phoneLog, isRunning, phoneLogViewModel) }
                     }
                     items(trip?.clips.orEmpty(), key = { it.id }) { clip ->
                         ClipCard(
@@ -100,6 +100,18 @@ fun TripScreen(
             }
         }
         GalleryMessages(state, viewModel, extension)
+    }
+}
+
+@Composable
+private fun KeepLoaded(viewModel: LogViewModel<*>, tripId: Long, hasLog: Boolean, isRunning: Boolean) {
+    LaunchedEffect(viewModel, tripId, hasLog, isRunning) {
+        if (!hasLog) return@LaunchedEffect
+        viewModel.load(tripId)
+        while (isRunning) {
+            delay(RUNNING_LOG_INTERVAL)
+            viewModel.load(tripId)
+        }
     }
 }
 

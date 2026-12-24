@@ -28,13 +28,7 @@ sealed interface LocationUpdate {
 }
 
 /** At most one log per trip, stored on this phone only. */
-interface TripLogStore {
-    /** The trips that have a log; null until [load] has succeeded. */
-    val trips: StateFlow<Set<Long>?>
-
-    /** Throws if storage is unavailable. */
-    suspend fun load()
-
+interface TripLogStore : LogStore {
     /**
      * Adds to the end of the log, or begins it. [isContinued]: the first segment goes on where the last
      * one in the log ended. Throws if that is impossible; then nothing was added.
@@ -43,9 +37,6 @@ interface TripLogStore {
 
     /** Null if there is none. Throws if it cannot be read. */
     suspend fun read(tripId: Long): TripTrack?
-
-    /** False if it is still there. */
-    suspend fun delete(tripId: Long): Boolean
 }
 
 /** The logs of trips that have ended, to read only. */

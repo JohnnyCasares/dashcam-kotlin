@@ -4,6 +4,7 @@ import dev.dashcam.poc.domain.CameraMode
 import dev.dashcam.poc.domain.CameraProblem
 import dev.dashcam.poc.domain.ClipLength
 import dev.dashcam.poc.domain.DualLayout
+import dev.dashcam.poc.domain.HeatStatus
 import dev.dashcam.poc.domain.Notice
 import dev.dashcam.poc.domain.RetentionPeriod
 import dev.dashcam.poc.domain.RetentionUnit
@@ -14,9 +15,10 @@ import dev.dashcam.poc.domain.StopReason
 import dev.dashcam.poc.domain.TripLogState
 import dev.dashcam.poc.domain.VideoQuality
 import dev.dashcam.poc.domain.WhenFull
-import dev.dashcam.poc.presentation.gallery.TripLogFailure
+import dev.dashcam.poc.presentation.gallery.LogFailure
 import dev.dashcam.poc.presentation.record.RecordHint
 import dev.dashcam.poc.presentation.settings.TripLogProblem
+import kotlin.math.roundToInt
 
 object Strings {
     const val START_RECORDING = "Start recording"
@@ -111,7 +113,32 @@ object Strings {
     const val DELETE_LOG = "Delete trip log"
     const val DELETE_LOG_TITLE = "Delete this trip log?"
     const val DELETE_LOG_DETAILS = "The videos stay. This can't be undone."
-    const val LOG_GOES_TOO = "The trip log is deleted too."
+    const val PHONE_LOG = "Battery and heat"
+    const val LOG_PHONE = "Log battery and heat"
+    const val LOG_PHONE_TEXT =
+        "For trying the app out. Saves battery, temperature, free space and the gaps between clips about twice a minute " +
+            "while you record. No location. Stays on this phone."
+    const val BATTERY = "Battery"
+    const val BATTERY_USE = "Battery use"
+    const val TEMPERATURE = "Battery temperature"
+    const val HIGHEST_TEMPERATURE = "Highest temperature"
+    const val AVERAGE_TEMPERATURE = "Average temperature"
+    const val HEAT_WARNINGS = "Heat warning"
+    const val LONGEST_GAP = "Longest gap between clips"
+    const val NORMAL_GAP = "A gap of about 30 ms is normal: the time from one picture to the next."
+    const val WAS_CHARGING = "The phone was charging, so this trip tells nothing about battery use."
+    const val PHONE_LOG_ENDS_EARLY =
+        "This log ends early: it was turned off, or the app was closed during the recording."
+    const val PHONE_LOG_IS_ABOUT_THE_PHONE =
+        "Battery use is that of the whole phone, with the screen and other apps. Android does not tell what Colmena " +
+            "uses. The temperature is that of the battery."
+    const val SHARE_PHONE_LOG = "Share battery log"
+    const val SHARE_PHONE_LOG_TITLE = "Share this battery log?"
+    const val SHARE_PHONE_LOG_DETAILS =
+        "The file shows your phone model, the versions of Android and Colmena, when you recorded and with which " +
+            "settings, and how battery, temperature, space, screen and clips did. No location, picture or sound."
+    const val DELETE_PHONE_LOG = "Delete battery log"
+    const val DELETE_PHONE_LOG_TITLE = "Delete this battery log?"
     const val CLIP_LENGTH = "Clip length"
     const val CLIP_LENGTH_TEXT = "Long recordings are saved as several files, without gaps."
     const val DELETE_OLD = "Delete old videos"
@@ -160,11 +187,37 @@ object Strings {
         TripLogProblem.TurnedOff -> "The location of this phone is turned off, so nothing is logged."
     }
 
-    fun tripLogFailure(failure: TripLogFailure) = when (failure) {
-        TripLogFailure.Unreadable -> "This log can't be read."
-        TripLogFailure.Share -> "Couldn't share the log. Try again."
-        TripLogFailure.Delete -> "Couldn't delete the log. Try again."
+    fun logFailure(failure: LogFailure) = when (failure) {
+        LogFailure.Unreadable -> "This log can't be read."
+        LogFailure.Share -> "Couldn't share the log. Try again."
+        LogFailure.Delete -> "Couldn't delete the log. Try again."
     }
+
+    /** Null if no log goes. */
+    fun logsGoToo(tripLog: Boolean, phoneLog: Boolean) = when {
+        tripLog && phoneLog -> "The trip log and the battery log are deleted too."
+        tripLog -> "The trip log is deleted too."
+        phoneLog -> "The battery log is deleted too."
+        else -> null
+    }
+
+    fun fromTo(from: String, to: String) = "$from to $to"
+
+    fun percentPerHour(percent: Double) = "${percent.roundToInt()} % per hour"
+
+    fun milliseconds(ms: Long) = "$ms ms"
+
+    fun heatStatus(status: HeatStatus) = when (status) {
+        HeatStatus.None -> "None"
+        HeatStatus.Light -> "Light"
+        HeatStatus.Moderate -> "Moderate"
+        HeatStatus.Severe -> "Severe"
+        HeatStatus.Critical -> "Critical"
+        HeatStatus.Emergency -> "Emergency"
+        HeatStatus.Shutdown -> "Shutdown"
+    }
+
+    fun chart(title: String, from: Int, to: Int) = "$title over time, from $from to $to"
 
     fun zoomLabel(ratio: String) = "${ratio}x"
 

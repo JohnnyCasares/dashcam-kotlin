@@ -3,6 +3,7 @@ package dev.dashcam.poc.domain
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
@@ -178,6 +179,7 @@ class FakeSettingsRepository(
 
     override suspend fun setRecordSound(recordSound: Boolean) = error("not expected")
     override suspend fun setLogTrips(logTrips: Boolean) = error("not expected")
+    override suspend fun setLogPhone(logPhone: Boolean) = error("not expected")
     override suspend fun setVideoQuality(quality: VideoQuality) = error("not expected")
     override suspend fun setZoom(zoom: Zoom) = error("not expected")
     override suspend fun setCameraMode(mode: CameraMode) = error("not expected")
@@ -313,4 +315,71 @@ fun recording(id: String, createdAtEpochMs: Long = 0, durationMs: Long? = 1_000,
     durationMs = durationMs,
     sizeBytes = sizeBytes,
     isKept = false,
+)
+
+class FakePhoneMonitor : PhoneMonitor {
+    override val description = PhoneDescription("Test phone", "Android 16", "6.2")
+    var now = 0L
+    var figures = PhoneFigures(batteryPercent = 80, temperature = 30f, power = PowerSource.Battery, isCharging = false)
+    var error: Throwable? = null
+
+    /** When set, reading suspends until the test completes it. */
+    var gate: CompletableDeferred<Unit>? = null
+    var readCount = 0
+    private val changes = MutableSharedFlow<PhoneLogEvent>(extraBufferCapacity = 10)
+    val listeners get() = changes.subscriptionCount.value
+
+    override fun timeMs(tripId: Long) = now
+
+    override suspend fun read(): PhoneFigures {
+        readCount++
+        gate?.await()
+        error?.let { throw it }
+        return figures
+    }
+
+    override fun events(): Flow<PhoneLogEvent> = changes
+
+    fun report(event: PhoneLogEvent) = check(changes.tryEmit(event))
+}
+
+class FakeClipMonitor : ClipMonitor {
+    override val finishedClips = MutableSharedFlow<ClipFigures>(extraBufferCapacity = 10)
+}
+
+/** Keeps the logs in memory, with the same rules. */
+class FakePhoneLogStore : PhoneLogStore {
+    override val trips = MutableStateFlow<Set<Long>?>(null)
+    val logs = mutableMapOf<Long, String>()
+    var error: Throwable? = null
+
+    override suspend fun load() {
+        trips.value = logs.keys.toSet()
+    }
+
+    override suspend fun append(tripId: Long, head: String, rows: String) {
+        error?.let { throw it }
+        logs[tripId] = (logs[tripId] ?: head) + rows
+        load()
+    }
+
+    override suspend fun read(tripId: Long) = logs[tripId]
+
+    override suspend fun delete(tripId: Long): Boolean {
+        logs -= tripId
+        load()
+        return true
+    }
+}
+
+fun clipFigures(number: Int, tripId: Long = TRIP, gapBeforeMs: Long? = if (number == 1) null else 33) = ClipFigures(
+    tripId = tripId,
+    number = number,
+    startMs = (number - 1) * 60_000L,
+    lengthMs = 59_967,
+    clockMs = 59_970,
+    gapBeforeMs = gapBeforeMs,
+    pictures = 1_800,
+    longPauses = 0,
+    longestPauseMs = 34,
 )

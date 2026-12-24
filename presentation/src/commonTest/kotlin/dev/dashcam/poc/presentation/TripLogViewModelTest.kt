@@ -3,8 +3,8 @@ package dev.dashcam.poc.presentation
 import dev.dashcam.poc.domain.SessionState
 import dev.dashcam.poc.domain.TrackPoint
 import dev.dashcam.poc.domain.TripTrack
-import dev.dashcam.poc.presentation.gallery.TripLogFailure
-import dev.dashcam.poc.presentation.gallery.TripLogRequest
+import dev.dashcam.poc.presentation.gallery.LogFailure
+import dev.dashcam.poc.presentation.gallery.LogRequest
 import dev.dashcam.poc.presentation.gallery.TripLogViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -63,7 +63,7 @@ class TripLogViewModelTest {
         val state = viewModel.uiState.value
         assertEquals(2, state.tripId)
         assertNull(state.view)
-        assertEquals(TripLogFailure.Unreadable, state.failure)
+        assertEquals(LogFailure.Unreadable, state.failure)
         store.readError = null
         viewModel.load(1)
         assertNull(viewModel.uiState.value.failure)
@@ -72,11 +72,11 @@ class TripLogViewModelTest {
     @Test
     fun sharesOnlyAfterTheUserAgreed() = logTest { viewModel ->
         viewModel.load(1)
-        viewModel.ask(TripLogRequest.Share)
+        viewModel.ask(LogRequest.Share)
         viewModel.cancel()
         viewModel.confirm()
         assertTrue(sharing.shared.isEmpty())
-        viewModel.ask(TripLogRequest.Share)
+        viewModel.ask(LogRequest.Share)
         viewModel.confirm()
         assertEquals(listOf(track(seconds = 100)), sharing.shared)
         assertNull(viewModel.uiState.value.request)
@@ -86,20 +86,20 @@ class TripLogViewModelTest {
     fun failuresAreSaid() = logTest { viewModel ->
         viewModel.load(1)
         sharing.error = IllegalStateException("no space")
-        viewModel.ask(TripLogRequest.Share)
+        viewModel.ask(LogRequest.Share)
         viewModel.confirm()
-        assertEquals(TripLogFailure.Share, viewModel.uiState.value.failure)
+        assertEquals(LogFailure.Share, viewModel.uiState.value.failure)
         store.deleteSucceeds = false
-        viewModel.ask(TripLogRequest.Delete)
+        viewModel.ask(LogRequest.Delete)
         assertNull(viewModel.uiState.value.failure)
         viewModel.confirm()
-        assertEquals(TripLogFailure.Delete, viewModel.uiState.value.failure)
+        assertEquals(LogFailure.Delete, viewModel.uiState.value.failure)
     }
 
     @Test
     fun deletesTheLog() = logTest { viewModel ->
         viewModel.load(1)
-        viewModel.ask(TripLogRequest.Delete)
+        viewModel.ask(LogRequest.Delete)
         assertEquals(setOf(1L), store.logs.keys)
         viewModel.confirm()
         assertTrue(store.logs.isEmpty())

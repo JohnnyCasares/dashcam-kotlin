@@ -110,6 +110,12 @@ fun SettingsScreen(
             soundSection(state.sound, viewModel::setSound)
             tripLogSection(state.tripLog, viewModel)
             videosSection(state, viewModel)
+            item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle(Strings.PHONE_LOG) }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                SwitchCard(title = Strings.LOG_PHONE, isOn = state.logsPhone, onChange = viewModel::setLogPhone) {
+                    Detail(Strings.LOG_PHONE_TEXT)
+                }
+            }
             if (state.notificationsOff) {
                 item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle(Strings.NOTIFICATION_SECTION) }
                 item(span = { GridItemSpan(maxLineSpan) }) {
@@ -168,8 +174,8 @@ private fun SwitchCard(
     title: String,
     isOn: Boolean,
     onChange: (Boolean) -> Unit,
-    button: String?,
-    onButton: () -> Unit,
+    button: String? = null,
+    onButton: () -> Unit = {},
     details: @Composable () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().clip(PanelShape).background(DashCamColors.Surface)) {

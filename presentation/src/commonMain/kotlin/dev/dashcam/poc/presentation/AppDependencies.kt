@@ -2,6 +2,7 @@ package dev.dashcam.poc.presentation
 
 import dev.dashcam.poc.domain.CameraCapabilities
 import dev.dashcam.poc.domain.PermissionGateway
+import dev.dashcam.poc.domain.PhoneLogs
 import dev.dashcam.poc.domain.RecordingLimits
 import dev.dashcam.poc.domain.RecordingRepository
 import dev.dashcam.poc.domain.RecordingSession
@@ -21,5 +22,6 @@ class AppDependencies(
     val limits: RecordingLimits,
     val tripLogger: TripLogger,
     val tripLogs: TripLogs,
+    val phoneLogs: PhoneLogs,
     val extension: AppExtension? = null,
 )

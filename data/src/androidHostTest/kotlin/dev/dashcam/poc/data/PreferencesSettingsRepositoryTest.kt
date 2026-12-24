@@ -53,6 +53,10 @@ class PreferencesSettingsRepositoryTest {
         repository.setLogTrips(true)
         assertTrue(repository.settings.value.logTrips)
         assertTrue(PreferencesSettingsRepository(preferences).settings.value.logTrips)
+        assertFalse(repository.settings.value.logPhone)
+        repository.setLogPhone(true)
+        assertTrue(repository.settings.value.logPhone)
+        assertTrue(PreferencesSettingsRepository(preferences).settings.value.logPhone)
     }
 
     @Test

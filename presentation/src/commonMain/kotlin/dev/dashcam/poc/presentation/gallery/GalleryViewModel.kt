@@ -42,6 +42,8 @@ data class GalleryUiState(
     val runningTripId: Long? = null,
     /** The trips that have a log. */
     val loggedTrips: Set<Long> = emptySet(),
+    /** The trips that have a log of battery and heat. */
+    val phoneLoggedTrips: Set<Long> = emptySet(),
     val storageUnavailable: Boolean = false,
     val deleteRequest: DeleteRequest? = null,
     val failedDeletions: Int = 0,
@@ -52,15 +54,17 @@ data class GalleryUiState(
 ) {
     fun clip(id: String): Recording? = trips?.firstNotNullOfOrNull { trip -> trip.clips.find { it.id == id } }
 
-    /** Whether a trip log is deleted with these videos, because no other video of its trip is left. */
-    fun deletesLog(request: DeleteRequest): Boolean {
+    fun hasLog(tripId: Long) = tripId in loggedTrips || tripId in phoneLoggedTrips
+
+    /** Whether the logs of the trip are deleted with these videos, because no other video of it is left. */
+    fun deletesLogs(request: DeleteRequest): Boolean {
         val deleted = when (request) {
             is DeleteRequest.Clip -> listOf(request.clip)
             is DeleteRequest.WholeTrip -> request.clips
         }
         val tripId = deleted.first().tripId
         val left = trips?.find { it.id == tripId }?.clips.orEmpty().map { it.id } - deleted.map { it.id }.toSet()
-        return tripId in loggedTrips && tripId != runningTripId && left.isEmpty()
+        return hasLog(tripId) && tripId != runningTripId && left.isEmpty()
     }
 
     /** The clip and those after it, without any that cannot be played. */
@@ -75,6 +79,7 @@ class GalleryViewModel(
     private val cleanup: VideoCleanup,
     session: StateFlow<SessionState>,
     loggedTrips: StateFlow<Set<Long>?>,
+    phoneLoggedTrips: StateFlow<Set<Long>?>,
     /** The user has deleted this video, and it is gone. */
     private val onDeleted: (Recording) -> Unit,
 ) : ViewModel() {
@@ -86,9 +91,10 @@ class GalleryViewModel(
             repository.recordings.map { recordings -> recordings?.let(::tripsOf) },
             session.map { it.currentTripId }.distinctUntilChanged(),
             loggedTrips.map { it.orEmpty() },
+            phoneLoggedTrips.map { it.orEmpty() },
             screenState,
-        ) { trips, runningTripId, logged, state ->
-            state.copy(trips = trips, runningTripId = runningTripId, loggedTrips = logged)
+        ) { trips, runningTripId, logged, phoneLogged, state ->
+            state.copy(trips = trips, runningTripId = runningTripId, loggedTrips = logged, phoneLoggedTrips = phoneLogged)
         }
             .stateIn(
                 viewModelScope,
@@ -97,6 +103,7 @@ class GalleryViewModel(
                     repository.recordings.value?.let(::tripsOf),
                     session.value.currentTripId,
                     loggedTrips.value.orEmpty(),
+                    phoneLoggedTrips.value.orEmpty(),
                 ),
             )
 

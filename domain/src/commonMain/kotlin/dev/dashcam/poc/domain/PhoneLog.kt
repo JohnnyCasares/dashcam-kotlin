@@ -1,0 +1,131 @@
+package dev.dashcam.poc.domain
+
+import kotlinx.coroutines.flow.Flow
+
+/** [key] is what gets stored; it must never change. */
+enum class PowerSource(val key: String) {
+    Battery("battery"),
+    Mains("mains"),
+    Usb("usb"),
+    Wireless("wireless"),
+    Other("other"),
+}
+
+/** How hot Android says the phone is, coolest first. [key] is what gets stored; it must never change. */
+enum class HeatStatus(val key: String) {
+    None("none"),
+    Light("light"),
+    Moderate("moderate"),
+    Severe("severe"),
+    Critical("critical"),
+    Emergency("emergency"),
+    Shutdown("shutdown"),
+}
+
+/** How the phone is at one moment. Null is what it does not tell. All of it is about the whole phone, not the app. */
+data class PhoneFigures(
+    val batteryPercent: Int? = null,
+    val chargeMicroampereHours: Int? = null,
+    /** Sign and unit differ between phones. */
+    val currentMicroamperes: Int? = null,
+    val power: PowerSource? = null,
+    val isCharging: Boolean? = null,
+    /** Of the battery, in degrees Celsius. */
+    val temperature: Float? = null,
+    val heat: HeatStatus? = null,
+    /** 1 is where [HeatStatus.Severe] begins. */
+    val headroom: Float? = null,
+    /** The exception: what the app's own process has used since it was started. */
+    val appProcessorMs: Long? = null,
+    val freeStorageBytes: Long? = null,
+    val freeMemoryBytes: Long? = null,
+    val isScreenOn: Boolean? = null,
+)
+
+/** Measured from the pictures of one finished clip. */
+data class ClipFigures(
+    val tripId: Long,
+    /** Counts from 1 in each trip. */
+    val number: Int,
+    /** Of the first picture, from the start of the trip. */
+    val startMs: Long,
+    /** From the first picture to the last. */
+    val lengthMs: Long,
+    /** How long the same took by the phone's clock. */
+    val clockMs: Long,
+    /** From the last picture of the clip before to the first of this one; null for the first clip. */
+    val gapBeforeMs: Long?,
+    val pictures: Int,
+    /** How often it took more than 100 ms from one picture to the next. */
+    val longPauses: Int,
+    val longestPauseMs: Long,
+)
+
+/** Why a row was written. [key] is what gets stored; it must never change. */
+enum class PhoneLogEvent(val key: String) {
+    Start("start"),
+    Regular("regular"),
+    Clip("clip"),
+    ScreenOn("screen_on"),
+    ScreenOff("screen_off"),
+    ChargerOn("charger_on"),
+    ChargerOff("charger_off"),
+    Heat("heat"),
+    Stop("stop"),
+}
+
+data class PhoneLogRow(
+    /** In the time of the trip, which goes on evenly also when the phone's clock is changed. */
+    val timeMs: Long,
+    val event: PhoneLogEvent,
+    /** What the recording says about its length. */
+    val recordedMs: Long,
+    val sound: Sound?,
+    val logsTrip: Boolean,
+    val phone: PhoneFigures,
+    /** Only for [PhoneLogEvent.Clip]. */
+    val clip: ClipFigures? = null,
+)
+
+/** What stays the same during a recording. */
+data class RecordingSetup(val quality: VideoQuality, val cameraMode: CameraMode, val clipLength: ClipLength) {
+    constructor(settings: AppSettings) : this(settings.videoQuality, settings.cameraMode, settings.clipLength)
+}
+
+data class PhoneDescription(val model: String, val system: String, val appVersion: String)
+
+/** The phone's own figures. */
+interface PhoneMonitor {
+    val description: PhoneDescription
+
+    /** Now, in the time of this trip. */
+    fun timeMs(tripId: Long): Long
+
+    suspend fun read(): PhoneFigures
+
+    /** Screen, charger and heat, as they change, for as long as this is collected. */
+    fun events(): Flow<PhoneLogEvent>
+}
+
+interface ClipMonitor {
+    /** Every clip, once it is finished. Sent whether anybody listens or not. */
+    val finishedClips: Flow<ClipFigures>
+}
+
+/** At most one log per trip, stored on this phone only. */
+interface PhoneLogStore : LogStore {
+    /** Adds whole lines to the end of the log. [head] only begins a new one. Throws if that is impossible. */
+    suspend fun append(tripId: Long, head: String, rows: String)
+
+    /** Its whole lines. Null if there is none. Throws if it cannot be read. */
+    suspend fun read(tripId: Long): String?
+}
+
+/** Hands a copy of a log to another app that the user chooses. */
+interface PhoneLogSharing {
+    /** Throws if the copy cannot be made or no app can be asked. */
+    suspend fun share(tripId: Long, csv: String)
+
+    /** Deletes the copies. */
+    suspend fun clear()
+}

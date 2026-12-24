@@ -82,6 +82,7 @@ class SettingsViewModelTest {
                 RecordingLimits(minFreeToContinue = 1_000_000_000),
                 tripLogger(session, settings, permissions, test.backgroundScope, location),
                 tripLogs(repository, session.state, test.backgroundScope),
+                phoneLogs(repository, session.state, test.backgroundScope),
             ),
         )
         val state get() = viewModel.uiState.value
@@ -511,5 +512,16 @@ class SettingsViewModelTest {
         permissions.state = permissions(notifications = Granted)
         viewModel.refresh()
         assertFalse(state.notificationsOff)
+    }
+
+    @Test
+    fun batteryAndHeatAreLoggedOnlyOnRequestAndWithoutAnyPermission() = settingsTest {
+        assertFalse(state.logsPhone)
+        viewModel.setLogPhone(true)
+        assertTrue(state.logsPhone)
+        assertTrue(settings.settings.value.logPhone)
+        assertTrue(permissions.requests.isEmpty())
+        viewModel.setLogPhone(false)
+        assertFalse(state.logsPhone)
     }
 }

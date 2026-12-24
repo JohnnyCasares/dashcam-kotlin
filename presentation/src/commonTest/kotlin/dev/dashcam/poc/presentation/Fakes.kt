@@ -16,6 +16,9 @@ import dev.dashcam.poc.domain.LocationUpdate
 import dev.dashcam.poc.domain.PermissionGateway
 import dev.dashcam.poc.domain.PermissionState
 import dev.dashcam.poc.domain.PermissionStatus
+import dev.dashcam.poc.domain.PhoneLogSharing
+import dev.dashcam.poc.domain.PhoneLogStore
+import dev.dashcam.poc.domain.PhoneLogs
 import dev.dashcam.poc.domain.RecordedSound
 import dev.dashcam.poc.domain.RecorderEvent
 import dev.dashcam.poc.domain.Recording
@@ -237,6 +240,42 @@ fun tripLogs(
     sharing: TripLogSharing = FakeTripLogSharing(),
 ) = TripLogs(store, sharing, repository, session, scope) { throw it }
 
+class FakePhoneLogStore : PhoneLogStore {
+    val logs = mutableMapOf<Long, String>()
+    override val trips = MutableStateFlow<Set<Long>?>(null)
+
+    override suspend fun load() {
+        trips.value = logs.keys.toSet()
+    }
+
+    override suspend fun append(tripId: Long, head: String, rows: String) = error("not expected")
+    override suspend fun read(tripId: Long) = logs[tripId]
+
+    override suspend fun delete(tripId: Long): Boolean {
+        logs -= tripId
+        load()
+        return true
+    }
+}
+
+class FakePhoneLogSharing : PhoneLogSharing {
+    val shared = mutableListOf<String>()
+
+    override suspend fun share(tripId: Long, csv: String) {
+        shared += csv
+    }
+
+    override suspend fun clear() = Unit
+}
+
+fun phoneLogs(
+    repository: RecordingRepository,
+    session: StateFlow<SessionState>,
+    scope: CoroutineScope,
+    store: PhoneLogStore = FakePhoneLogStore(),
+    sharing: PhoneLogSharing = FakePhoneLogSharing(),
+) = PhoneLogs(store, sharing, repository, session, scope) { throw it }
+
 object FakeBackgroundCapture : BackgroundCapture {
     override suspend fun acquire(withAudio: Boolean) = true
     override fun release() = Unit
@@ -277,6 +316,10 @@ class FakeSettingsRepository : SettingsRepository {
 
     override suspend fun setLogTrips(logTrips: Boolean) {
         settings.value = settings.value.copy(logTrips = logTrips)
+    }
+
+    override suspend fun setLogPhone(logPhone: Boolean) {
+        settings.value = settings.value.copy(logPhone = logPhone)
     }
 
     override suspend fun setZoom(zoom: Zoom) {

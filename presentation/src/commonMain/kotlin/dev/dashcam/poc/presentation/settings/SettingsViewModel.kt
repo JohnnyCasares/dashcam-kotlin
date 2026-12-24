@@ -88,6 +88,7 @@ data class SettingsUiState(
     val qualities: List<QualityOption>,
     val sound: SoundUiState,
     val tripLog: TripLogSettingUiState,
+    val logsPhone: Boolean,
     val clipLength: ClipLength,
     val retention: RetentionUiState,
     val whenFull: WhenFull,
@@ -193,6 +194,10 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
     /** Turning it on first explains what it does. */
     fun setLogTrips(isOn: Boolean) {
         viewModelScope.launch { tripLogSwitch.set(isOn) }
+    }
+
+    fun setLogPhone(isOn: Boolean) {
+        viewModelScope.launch { dependencies.settings.setLogPhone(isOn) }
     }
 
     fun confirmLogTrips() = changeLocationAccess { tripLogSwitch.confirm() }
@@ -326,6 +331,7 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
                     settings.recordSound && (session.phase as? Phase.Recording)?.sound == Sound.Off,
             ),
             tripLog = TripLogSwitch.toUiState(settings, tripLog, phone.permissions, phone.isLocationOn),
+            logsPhone = settings.logPhone,
             clipLength = settings.clipLength,
             retention = toUiState(settings.deleteAfter, retention),
             whenFull = settings.whenFull,

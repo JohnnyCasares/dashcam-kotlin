@@ -5,10 +5,13 @@ import android.os.Environment
 import android.util.Log
 import dev.dashcam.poc.data.AndroidLocationSource
 import dev.dashcam.poc.data.AndroidPermissionGateway
+import dev.dashcam.poc.data.AndroidPhoneLogSharing
+import dev.dashcam.poc.data.AndroidPhoneMonitor
 import dev.dashcam.poc.data.AndroidTripLogSharing
 import dev.dashcam.poc.data.AndroidVideoInspector
 import dev.dashcam.poc.data.CameraXVideoRecorder
 import dev.dashcam.poc.data.DurationCache
+import dev.dashcam.poc.data.FilePhoneLogStore
 import dev.dashcam.poc.data.FileRecordingRepository
 import dev.dashcam.poc.data.FileTripLogStore
 import dev.dashcam.poc.data.PreferencesCleanupStore
@@ -17,6 +20,8 @@ import dev.dashcam.poc.data.RecordingFiles
 import dev.dashcam.poc.data.SplitOverrides
 import dev.dashcam.poc.data.TripClock
 import dev.dashcam.poc.domain.Phase
+import dev.dashcam.poc.domain.PhoneLogger
+import dev.dashcam.poc.domain.PhoneLogs
 import dev.dashcam.poc.domain.RecordingLimits
 import dev.dashcam.poc.domain.RecordingSession
 import dev.dashcam.poc.domain.SessionState
@@ -80,6 +85,9 @@ class AppContainer(context: Context, limits: RecordingLimits, splitOverrides: Sp
     )
     private val tripLogs =
         TripLogs(tripLogStore, AndroidTripLogSharing(context), repository, session.state, scope, ::logTripLogProblem)
+    private val phoneLogStore = FilePhoneLogStore(File(context.noBackupFilesDir, "phone-logs"))
+    private val phoneLogs =
+        PhoneLogs(phoneLogStore, AndroidPhoneLogSharing(context), repository, session.state, scope, ::logPhoneLogProblem)
     val dependencies = AppDependencies(
         session,
         repository,
@@ -90,11 +98,21 @@ class AppContainer(context: Context, limits: RecordingLimits, splitOverrides: Sp
         limits,
         tripLogger,
         tripLogs,
+        phoneLogs,
         extension,
     )
     val platformViews = AndroidPlatformViews(recorder.previewStream, recorder.displayRotation, files)
 
     init {
+        PhoneLogger(
+            session.state,
+            settings.settings,
+            AndroidPhoneMonitor(context, tripClock, repository::freeBytes),
+            recorder,
+            phoneLogStore,
+            scope,
+            ::logPhoneLogProblem,
+        )
         extension?.start(repository, session.state, settings.settings, tripLogs.finished)
         scope.launch { logSession() }
         scope.launch { tripLogger.state.collect { Log.i(TAG, "tripLog=$it") } }
@@ -115,6 +133,10 @@ class AppContainer(context: Context, limits: RecordingLimits, splitOverrides: Sp
     /** Neither this nor anything else in the system's log says where the phone is. */
     private fun logTripLogProblem(problem: Throwable) {
         Log.w(TAG, "The trip log has a problem: ${problem::class.simpleName}")
+    }
+
+    private fun logPhoneLogProblem(problem: Throwable) {
+        Log.w(TAG, "The battery log has a problem: ${problem::class.simpleName}")
     }
 
     private suspend fun logSession() {

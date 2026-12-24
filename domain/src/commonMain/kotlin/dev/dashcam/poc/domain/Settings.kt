@@ -57,6 +57,8 @@ data class AppSettings(
     val recordSound: Boolean = true,
     /** Where a trip went is private, so the user has to ask for it. */
     val logTrips: Boolean = false,
+    /** Battery, heat and gaps between clips, for trying the app out. */
+    val logPhone: Boolean = false,
 )
 
 interface SettingsRepository {
@@ -80,6 +82,8 @@ interface SettingsRepository {
     suspend fun setRecordSound(recordSound: Boolean)
 
     suspend fun setLogTrips(logTrips: Boolean)
+
+    suspend fun setLogPhone(logPhone: Boolean)
 }
 
 interface CameraCapabilities {

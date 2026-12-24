@@ -19,6 +19,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.dashcam.poc.presentation.gallery.GalleryScreen
 import dev.dashcam.poc.presentation.gallery.GalleryViewModel
 import dev.dashcam.poc.presentation.gallery.PlayerScreen
+import dev.dashcam.poc.presentation.gallery.PhoneLogViewModel
 import dev.dashcam.poc.presentation.gallery.TripLogViewModel
 import dev.dashcam.poc.presentation.gallery.TripScreen
 import dev.dashcam.poc.presentation.record.RecordScreen
@@ -88,10 +89,12 @@ fun DashCamApp(dependencies: AppDependencies, platformViews: PlatformViews) {
             dependencies.cleanup,
             dependencies.session.state,
             dependencies.tripLogs.trips,
+            dependencies.phoneLogs.trips,
             onDeleted = { dependencies.extension?.onDeleted(it) },
         )
     }
     val tripLogViewModel = viewModel { TripLogViewModel(dependencies.tripLogs) }
+    val phoneLogViewModel = viewModel { PhoneLogViewModel(dependencies.phoneLogs) }
     val settingsViewModel = viewModel { SettingsViewModel(dependencies) }
 
     LifecycleStartEffect(dependencies) {
@@ -181,7 +184,8 @@ fun DashCamApp(dependencies: AppDependencies, platformViews: PlatformViews) {
                     TripScreen(
                         tripId = current.tripId,
                         viewModel = galleryViewModel,
-                        logViewModel = tripLogViewModel,
+                        tripLogViewModel = tripLogViewModel,
+                        phoneLogViewModel = phoneLogViewModel,
                         platformViews = platformViews,
                         extension = extension,
                         onOpenExtension = onOpenExtension,

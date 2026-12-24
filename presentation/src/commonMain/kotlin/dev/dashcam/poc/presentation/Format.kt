@@ -1,5 +1,7 @@
 package dev.dashcam.poc.presentation
 
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
@@ -98,6 +100,27 @@ fun formatSpeed(metersPerSecond: Double, usesMiles: Boolean): String = if (usesM
     "${(metersPerSecond * SECONDS_PER_HOUR / METERS_PER_MILE).roundToInt()} mph"
 } else {
     "${(metersPerSecond * SECONDS_PER_HOUR / 1_000).roundToInt()} km/h"
+}
+
+/** Where people do. [region]: two letters, as in "US". */
+fun usesFahrenheit(region: String): Boolean =
+    region.uppercase() in setOf("US", "BS", "BZ", "FM", "KY", "LR", "MH", "PW")
+
+fun temperatureUnit(usesFahrenheit: Boolean): String = if (usesFahrenheit) "°F" else "°C"
+
+fun temperatureIn(celsius: Double, usesFahrenheit: Boolean): Double =
+    if (usesFahrenheit) celsius * 9 / 5 + 32 else celsius
+
+/** "38 °C" or "100 °F". */
+fun formatTemperature(celsius: Double, usesFahrenheit: Boolean): String =
+    "${temperatureIn(celsius, usesFahrenheit).roundToInt()} ${temperatureUnit(usesFahrenheit)}"
+
+/** Whole numbers around all [values], and at least [leastSpan] apart. */
+fun chartRange(values: List<Double>, leastSpan: Int): IntRange {
+    val low = floor(values.min()).toInt()
+    val high = ceil(values.max()).toInt()
+    val missing = (leastSpan - (high - low)).coerceAtLeast(0)
+    return low - missing / 2..high + (missing + 1) / 2
 }
 
 /** Rounded down. */
