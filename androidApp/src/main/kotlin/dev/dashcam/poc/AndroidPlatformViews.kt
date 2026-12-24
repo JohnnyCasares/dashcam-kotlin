@@ -19,6 +19,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.FileDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -28,6 +29,7 @@ import dev.dashcam.poc.data.PreviewStream
 import dev.dashcam.poc.data.RecordingFiles
 import dev.dashcam.poc.presentation.PlatformViews
 import kotlinx.coroutines.flow.StateFlow
+import java.io.File
 
 class AndroidPlatformViews(
     private val previewStream: StateFlow<PreviewStream?>,
@@ -60,7 +62,16 @@ class AndroidPlatformViews(
     ) {
         val currentOnClipChanged by rememberUpdatedState(onClipChanged)
         val currentOnError by rememberUpdatedState(onError)
-        PlaylistPlayer(clipIds, startMs, files, { currentOnClipChanged(it) }, { currentOnError() }, modifier)
+        val items = remember(clipIds) { clipIds.map(::mediaItem) }
+        PlaylistPlayer(items, startMs, clipSource(files), { currentOnClipChanged(it) }, { currentOnError() }, modifier)
+    }
+
+    @OptIn(UnstableApi::class)
+    @Composable
+    override fun FilePlayer(path: String, onError: () -> Unit, modifier: Modifier) {
+        val currentOnError by rememberUpdatedState(onError)
+        val items = remember(path) { listOf(MediaItem.fromUri(Uri.fromFile(File(path)))) }
+        PlaylistPlayer(items, startMs = 0, FileDataSource.Factory(), onItemChanged = {}, { currentOnError() }, modifier)
     }
 
     @Composable
@@ -69,22 +80,24 @@ class AndroidPlatformViews(
     }
 }
 
+/** Looks a clip up at every opening, because keeping it moves its file. */
+@OptIn(UnstableApi::class)
+private fun clipSource(files: RecordingFiles) = ResolvingDataSource.Factory(FileDataSource.Factory()) { request ->
+    request.withUri(Uri.fromFile(files.finished(checkNotNull(request.uri.lastPathSegment))))
+}
+
 @OptIn(UnstableApi::class)
 @Composable
 private fun PlaylistPlayer(
-    clipIds: List<String>,
+    items: List<MediaItem>,
     startMs: Long,
-    files: RecordingFiles,
-    onClipChanged: (String) -> Unit,
+    source: DataSource.Factory,
+    onItemChanged: (id: String) -> Unit,
     onError: () -> Unit,
     modifier: Modifier,
 ) {
     val context = LocalContext.current
-    val player = remember(clipIds) {
-        // Looked up at every opening, because keeping a clip moves its file.
-        val source = ResolvingDataSource.Factory(FileDataSource.Factory()) { request ->
-            request.withUri(Uri.fromFile(files.finished(checkNotNull(request.uri.lastPathSegment))))
-        }
+    val player = remember(items) {
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(source))
             .setAudioAttributes(AudioAttributes.DEFAULT, /* handleAudioFocus = */ true)
@@ -94,10 +107,10 @@ private fun PlaylistPlayer(
                     override fun onPlayerError(error: PlaybackException) = onError()
 
                     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                        mediaItem?.let { onClipChanged(it.mediaId) }
+                        mediaItem?.let { onItemChanged(it.mediaId) }
                     }
                 })
-                setMediaItems(clipIds.map(::mediaItem), /* startIndex = */ 0, startMs)
+                setMediaItems(items, /* startIndex = */ 0, startMs)
                 playWhenReady = true
                 prepare()
             }
@@ -111,8 +124,8 @@ private fun PlaylistPlayer(
     AndroidView(
         factory = {
             PlayerView(it).apply {
-                setShowNextButton(clipIds.size > 1)
-                setShowPreviousButton(clipIds.size > 1)
+                setShowNextButton(items.size > 1)
+                setShowPreviousButton(items.size > 1)
                 // Otherwise the phone goes to sleep in the middle of a long video.
                 keepScreenOn = true
             }

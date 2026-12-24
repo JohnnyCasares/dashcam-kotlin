@@ -18,6 +18,10 @@ interface PlatformViews {
         modifier: Modifier,
     )
 
+    /** Plays one video that is not in the gallery. */
+    @Composable
+    fun FilePlayer(path: String, onError: () -> Unit, modifier: Modifier)
+
     /** Intercepts the system back gesture while [enabled]. */
     @Composable
     fun BackHandler(enabled: Boolean, onBack: () -> Unit)
