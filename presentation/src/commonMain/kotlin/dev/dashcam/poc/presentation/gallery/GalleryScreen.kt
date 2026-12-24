@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dashcam.poc.domain.Recording
 import dev.dashcam.poc.domain.Trip
+import dev.dashcam.poc.presentation.AppExtension
 import dev.dashcam.poc.presentation.CenteredMessage
 import dev.dashcam.poc.presentation.DashCamColors
 import dev.dashcam.poc.presentation.PrimaryButton
@@ -33,6 +34,8 @@ import dev.dashcam.poc.presentation.formatDate
 @Composable
 fun GalleryScreen(
     viewModel: GalleryViewModel,
+    extension: AppExtension?,
+    onOpenExtension: () -> Unit,
     recordingBar: @Composable () -> Unit,
     question: @Composable () -> Unit,
     onOpenTrip: (Trip) -> Unit,
@@ -40,7 +43,10 @@ fun GalleryScreen(
     onBack: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    LaunchedEffect(viewModel) { viewModel.refresh() }
+    LaunchedEffect(viewModel) {
+        viewModel.refresh()
+        extension?.onGalleryOpened()
+    }
 
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
         Column {
@@ -67,7 +73,7 @@ fun GalleryScreen(
                 else -> CardGrid {
                     items(trips, key = { it.id }) { trip ->
                         val isRunning = trip.id == state.runningTripId
-                        TripCard(trip, isRunning, viewModel) {
+                        TripCard(trip, isRunning, viewModel, extension, onOpenExtension) {
                             val single = trip.clips.singleOrNull()
                             if (single == null || isRunning) onOpenTrip(trip) else onOpenClip(single)
                         }
@@ -75,7 +81,7 @@ fun GalleryScreen(
                 }
             }
         }
-        GalleryMessages(state, viewModel)
+        GalleryMessages(state, viewModel, extension)
     }
 }
 
@@ -92,7 +98,14 @@ internal fun CardGrid(content: LazyGridScope.() -> Unit) {
 }
 
 @Composable
-private fun TripCard(trip: Trip, isRunning: Boolean, viewModel: GalleryViewModel, onOpen: () -> Unit) {
+private fun TripCard(
+    trip: Trip,
+    isRunning: Boolean,
+    viewModel: GalleryViewModel,
+    extension: AppExtension?,
+    onOpenExtension: () -> Unit,
+    onOpen: () -> Unit,
+) {
     val date = formatDate(trip.startedAtEpochMs)
     val single = trip.clips.singleOrNull()
     VideoCard(
@@ -113,6 +126,7 @@ private fun TripCard(trip: Trip, isRunning: Boolean, viewModel: GalleryViewModel
             }
             if (isRunning) RecordingNow()
         },
+        footer = { if (single != null) extension?.ClipLine(single, onOpenExtension) else extension?.TripSummary(trip) },
     ) {
         if (trip.clips.any { it.isKept }) {
             Box(Modifier.semantics { contentDescription = Strings.KEPT }) {

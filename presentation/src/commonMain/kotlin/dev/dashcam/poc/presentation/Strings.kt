@@ -36,8 +36,8 @@ object Strings {
     const val PERMISSION_TITLE = "Camera access needed"
     const val PERMISSION_TEXT =
         "DashCam uses the camera to record and the microphone for sound. " +
-            "Notifications show when a recording is running and let you stop it. " +
-            "Videos stay on this phone."
+            "Notifications show when a recording is running and let you stop it."
+    const val PRIVACY_NOTE = "Videos stay on this phone."
     const val PERMISSION_DENIED_TITLE = "Camera access is turned off"
     const val ALLOW_ACCESS = "Allow access"
     const val OPEN_SETTINGS = "Open settings"

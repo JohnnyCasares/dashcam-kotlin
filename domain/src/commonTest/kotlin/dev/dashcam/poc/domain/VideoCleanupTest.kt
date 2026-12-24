@@ -2,6 +2,7 @@ package dev.dashcam.poc.domain
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -28,6 +29,8 @@ class VideoCleanupTest {
     private var now = Instant.parse("2026-12-23T12:00:00Z")
     private val week = RetentionPeriod(1, RetentionUnit.Weeks)
 
+    private val needed = MutableStateFlow<Set<String>?>(emptySet())
+
     private fun TestScope.cleanup() = VideoCleanup(
         repository,
         settings,
@@ -37,6 +40,7 @@ class VideoCleanupTest {
             override fun now() = this@VideoCleanupTest.now
         },
         { TimeZone.UTC },
+        needed,
     )
 
     private fun clip(id: String, age: Duration) = recording(id, (now - age).toEpochMilliseconds())
@@ -69,6 +73,43 @@ class VideoCleanupTest {
         runCurrent()
         assertEquals(emptyList(), repository.deleted)
         assertNull(cleanup.state.value.ageQuestion)
+    }
+
+    @Test
+    fun whatIsStillNeededDoesNotGoForItsAge() = runTest {
+        setUp()
+        needed.value = setOf("older")
+        val cleanup = cleanup()
+        assertEquals(listOf("old"), cleanup.findExpired(week).ids)
+        cleanup.runByAge()
+        assertEquals(listOf("old"), repository.deleted)
+        needed.value = emptySet()
+        cleanup.runByAge()
+        assertEquals(listOf("old", "older"), repository.deleted)
+    }
+
+    @Test
+    fun nothingGoesForItsAgeUntilItIsKnownWhatIsNeeded() = runTest {
+        setUp()
+        needed.value = null
+        val cleanup = cleanup()
+        cleanup.runByAge()
+        assertFailsWith<IllegalStateException> { cleanup.findExpired(week) }
+        cleanup.setAppVisible(true)
+        runCurrent()
+        assertEquals(emptyList(), repository.deleted)
+        needed.value = setOf("old")
+        runCurrent()
+        assertEquals(listOf("older"), repository.deleted)
+    }
+
+    @Test
+    fun recordingGetsRoomEvenIfNothingIsKnownAboutWhatIsNeeded() = runTest {
+        setUp()
+        needed.value = null
+        repository.free = 0
+        cleanup().makeRoom(below = 1, until = 1, runningTripId = null, { _, _ -> true }, {})
+        assertEquals(listOf("older"), repository.deleted)
     }
 
     @Test

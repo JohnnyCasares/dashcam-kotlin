@@ -16,7 +16,7 @@ fun propertiesFrom(file: File) = Properties().apply { if (file.isFile) file.inpu
 val signing = propertiesFrom(rootProject.file("local.properties")).getProperty("dashcam.signing")
     ?.let { propertiesFrom(File(it)) }
 
-/** The optional extra section of Settings, only for the debug build. */
+/** An optional extension of the app, only for the debug build. */
 val extras = findProject(":extras")
 
 android {

@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dashcam.poc.domain.Recording
+import dev.dashcam.poc.presentation.AppExtension
 import dev.dashcam.poc.presentation.PlatformViews
 import dev.dashcam.poc.presentation.Strings
 import dev.dashcam.poc.presentation.TopBar
@@ -29,6 +30,8 @@ fun TripScreen(
     tripId: Long,
     viewModel: GalleryViewModel,
     platformViews: PlatformViews,
+    extension: AppExtension?,
+    onOpenExtension: () -> Unit,
     recordingBar: @Composable () -> Unit,
     onOpenClip: (Recording) -> Unit,
     onBack: () -> Unit,
@@ -57,8 +60,16 @@ fun TripScreen(
                 NotLoaded(state.storageUnavailable, viewModel)
             } else {
                 CardGrid {
+                    if (trip != null && extension != null) {
+                        item(span = { GridItemSpan(maxLineSpan) }) { extension.TripLine(trip, onOpenExtension) }
+                    }
                     items(trip?.clips.orEmpty(), key = { it.id }) { clip ->
-                        ClipCard(clip, viewModel, onOpen = { onOpenClip(clip) })
+                        ClipCard(
+                            clip,
+                            viewModel,
+                            footer = { extension?.ClipLine(clip, onOpenExtension) },
+                            onOpen = { onOpenClip(clip) },
+                        )
                     }
                     if (trip != null && trip.id == state.runningTripId) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
@@ -68,12 +79,17 @@ fun TripScreen(
                 }
             }
         }
-        GalleryMessages(state, viewModel)
+        GalleryMessages(state, viewModel, extension)
     }
 }
 
 @Composable
-private fun ClipCard(clip: Recording, viewModel: GalleryViewModel, onOpen: () -> Unit) {
+private fun ClipCard(
+    clip: Recording,
+    viewModel: GalleryViewModel,
+    footer: @Composable () -> Unit,
+    onOpen: () -> Unit,
+) {
     val time = formatTime(clip.createdAtEpochMs)
     VideoCard(
         picture = clip,
@@ -83,6 +99,7 @@ private fun ClipCard(clip: Recording, viewModel: GalleryViewModel, onOpen: () ->
         loadThumbnail = viewModel::thumbnail,
         onOpen = onOpen,
         pictureWidth = 104.dp,
+        footer = footer,
     ) {
         KeepButton(clip.isKept, onChange = { viewModel.setKept(clip, it) }, description = time)
         BinButton(Strings.deleteVideo(time)) { viewModel.askToDelete(clip) }

@@ -68,6 +68,11 @@ class VideoCleanup(
     private val scope: CoroutineScope,
     private val clock: Clock,
     private val timeZone: () -> TimeZone = { TimeZoneContext.System.currentTimeZone() },
+    /**
+     * Videos that something else has yet to finish with. They never go for their age, and for space only
+     * after all others: recording comes first. Null while that is not known; nothing goes for its age then.
+     */
+    private val neededVideos: StateFlow<Set<String>?> = MutableStateFlow(emptySet()),
 ) {
     private val _state = MutableStateFlow(CleanupState())
     val state: StateFlow<CleanupState> = _state.asStateFlow()
@@ -92,6 +97,7 @@ class VideoCleanup(
         visibleJob = scope.launch {
             val videos = repository.recordings.filterNotNull().first()
             decideSpaceNews(hasVideos = videos.isNotEmpty())
+            neededVideos.filterNotNull().first()
             val now = clock.now()
             val isRecent = lastVisibleRun?.let { now - it in ZERO_TO_ONE_HOUR } ?: false
             if (isRecent) return@launch
@@ -218,7 +224,13 @@ class VideoCleanup(
     }
 
     private fun clipsForSpace(runningTripId: Long?) =
-        clipsForSpace(repository.recordings.value.orEmpty(), runningTripId, clock.now(), inUse())
+        clipsForSpace(
+            repository.recordings.value.orEmpty(),
+            runningTripId,
+            clock.now(),
+            inUse(),
+            neededVideos.value.orEmpty(),
+        )
 
     suspend fun setWhenFull(whenFull: WhenFull) {
         settings.setWhenFull(whenFull)
@@ -245,9 +257,10 @@ class VideoCleanup(
         _state.value = _state.value.copy(ageQuestion = question)
     }
 
-    /** Null while the videos are not loaded. */
-    private fun find(period: RetentionPeriod, now: Instant, inUse: Set<String> = inUse()): ExpiredVideos? {
+    /** Null while the videos, or which of them are needed, are not known. */
+    private fun find(period: RetentionPeriod, now: Instant, inUse: Set<String>? = neededOrInUse()): ExpiredVideos? {
         val clips = repository.recordings.value ?: return null
+        if (inUse == null) return null
         val expired = expiredClips(clips, period.cutoff(now, timeZone()), now, inUse)
         return ExpiredVideos(period, expired.map { it.id }, expired.sumOf { it.sizeBytes })
     }
@@ -261,7 +274,7 @@ class VideoCleanup(
     /** Looks again before each one, because the user can change the setting or open a video meanwhile. */
     private suspend fun delete(period: RetentionPeriod, ids: List<String>): Int = ids.count { id ->
         settings.settings.value.deleteAfter == period &&
-            id !in inUse() &&
+            neededOrInUse()?.contains(id) == false &&
             !repository.deleteUnlessKept(id) &&
             isStillUnkept(id)
     }
@@ -270,6 +283,8 @@ class VideoCleanup(
     private fun isStillUnkept(id: String) = repository.recordings.value.orEmpty().any { it.id == id && !it.isKept }
 
     private fun inUse(): Set<String> = heldIds.values.flatten().toSet()
+
+    private fun neededOrInUse(): Set<String>? = neededVideos.value?.plus(inUse())
 
     private companion object {
         val ZERO_TO_ONE_HOUR = 0.hours..1.hours

@@ -87,6 +87,10 @@ class RetentionTest {
         fun order(runningTrip: Long?) = clipsForSpace(clips, runningTrip, now, emptySet()).map { it.id }
         assertEquals(listOf("old", "new", "running1", "running2"), order(7))
         assertEquals(listOf("running1", "old", "new", "running2"), order(null))
+        assertEquals(
+            listOf("new", "running1", "running2", "old"),
+            clipsForSpace(clips, 7, now, emptySet(), needed = setOf("old")).map { it.id },
+        )
     }
 
     @Test

@@ -32,7 +32,7 @@ private sealed interface Opened {
     /** [tripId] is the trip screen to go back to, or null for the gallery. */
     data class Player(val clipId: String, val tripId: Long?) : Opened
 
-    data object SettingsExtension : Opened
+    data object Extension : Opened
 }
 
 private const val PAGES_KEY = "pages"
@@ -45,7 +45,7 @@ private val openedSaver = Saver<Opened?, String>(
         when (opened) {
             null -> ""
             is Opened.Trip -> "$TRIP_PREFIX${opened.tripId}"
-            Opened.SettingsExtension -> EXTENSION_KEY
+            Opened.Extension -> EXTENSION_KEY
             is Opened.Player -> "$PLAYER_PREFIX${opened.tripId ?: ""}:${opened.clipId}"
         }
     },
@@ -56,7 +56,7 @@ private val openedSaver = Saver<Opened?, String>(
                 val (tripId, clipId) = key.removePrefix(PLAYER_PREFIX).split(':', limit = 2)
                 Opened.Player(clipId, tripId.toLongOrNull())
             }
-            key == EXTENSION_KEY -> Opened.SettingsExtension
+            key == EXTENSION_KEY -> Opened.Extension
             else -> null
         }
     },
@@ -106,6 +106,9 @@ fun DashCamApp(dependencies: AppDependencies, platformViews: PlatformViews) {
         CleanupQuestion(dependencies.cleanup, onOpenSettings = { pages.slideTo(MainPage.Settings) })
     }
 
+    val extension = dependencies.extension
+    val onOpenExtension = { opened = Opened.Extension }
+
     DashCamTheme {
         Box(Modifier.fillMaxSize().background(DashCamColors.Background)) {
             when (val current = opened) {
@@ -123,6 +126,8 @@ fun DashCamApp(dependencies: AppDependencies, platformViews: PlatformViews) {
                         when (page) {
                             MainPage.Gallery -> GalleryScreen(
                                 viewModel = galleryViewModel,
+                                extension = extension,
+                                onOpenExtension = onOpenExtension,
                                 recordingBar = recordingBar,
                                 question = cleanupQuestion,
                                 onOpenTrip = { opened = Opened.Trip(it.id) },
@@ -132,6 +137,7 @@ fun DashCamApp(dependencies: AppDependencies, platformViews: PlatformViews) {
                             MainPage.Record -> RecordScreen(
                                 viewModel = recordViewModel,
                                 platformViews = platformViews,
+                                privacyNote = extension?.privacyNote ?: Strings.PRIVACY_NOTE,
                                 question = cleanupQuestion,
                                 isSliding = { pages.isSliding },
                                 onOpenGallery = { pages.slideTo(MainPage.Gallery) },
@@ -139,8 +145,8 @@ fun DashCamApp(dependencies: AppDependencies, platformViews: PlatformViews) {
                             )
                             MainPage.Settings -> SettingsScreen(
                                 viewModel = settingsViewModel,
-                                extension = dependencies.settingsExtension?.let { extension ->
-                                    { extension.Section(onOpen = { opened = Opened.SettingsExtension }) }
+                                extension = extension?.let {
+                                    { it.Section(onOpenExtension) }
                                 },
                                 recordingBar = recordingBar,
                                 onBack = { pages.slideTo(MainPage.Record) },
@@ -153,17 +159,20 @@ fun DashCamApp(dependencies: AppDependencies, platformViews: PlatformViews) {
                         tripId = current.tripId,
                         viewModel = galleryViewModel,
                         platformViews = platformViews,
+                        extension = extension,
+                        onOpenExtension = onOpenExtension,
                         recordingBar = recordingBar,
                         onOpenClip = { opened = Opened.Player(it.id, current.tripId) },
                         onBack = { opened = null },
                     )
                 }
-                Opened.SettingsExtension ->
-                    dependencies.settingsExtension?.Pages(platformViews, recordingBar, onClose = { opened = null })
+                Opened.Extension -> extension?.Pages(platformViews, recordingBar, onClose = { opened = null })
                 is Opened.Player -> PlayerScreen(
                     clipId = current.clipId,
                     viewModel = galleryViewModel,
                     platformViews = platformViews,
+                    extension = extension,
+                    onOpenExtension = onOpenExtension,
                     onBack = { opened = current.tripId?.let(Opened::Trip) },
                 )
             }

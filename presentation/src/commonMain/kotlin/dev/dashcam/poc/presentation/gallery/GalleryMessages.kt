@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import dev.dashcam.poc.presentation.AppExtension
 import dev.dashcam.poc.presentation.CenteredMessage
 import dev.dashcam.poc.presentation.ConfirmDialog
 import dev.dashcam.poc.presentation.DashCamColors
@@ -29,7 +30,7 @@ internal fun NotLoaded(isStorageUnavailable: Boolean, viewModel: GalleryViewMode
 
 /** What the gallery and the trip screen report and ask in the same way. */
 @Composable
-internal fun BoxScope.GalleryMessages(state: GalleryUiState, viewModel: GalleryViewModel) {
+internal fun BoxScope.GalleryMessages(state: GalleryUiState, viewModel: GalleryViewModel, extension: AppExtension?) {
     val (text, onClick) = when {
         state.failedDeletions > 0 ->
             Strings.deletionsFailed(state.failedDeletions) to viewModel::dismissDeleteError
@@ -55,11 +56,19 @@ internal fun BoxScope.GalleryMessages(state: GalleryUiState, viewModel: GalleryV
             onCancel = viewModel::cancelRelease,
         )
     }
-    state.deleteRequest?.let { DeleteDialog(it, viewModel::confirmDelete, viewModel::cancelDelete) }
+    state.deleteRequest?.let { request ->
+        val clips = when (request) {
+            is DeleteRequest.Clip -> listOf(request.clip)
+            is DeleteRequest.WholeTrip -> request.clips
+        }
+        DeleteDialog(request, extension?.deletionNote(clips), viewModel::confirmDelete, viewModel::cancelDelete)
+    }
 }
 
+private fun withNote(text: String, note: String?) = if (note == null) text else "$text\n\n$note"
+
 @Composable
-private fun DeleteDialog(request: DeleteRequest, onConfirm: () -> Unit, onCancel: () -> Unit) {
+private fun DeleteDialog(request: DeleteRequest, note: String?, onConfirm: () -> Unit, onCancel: () -> Unit) {
     when (request) {
         is DeleteRequest.Clip -> {
             val clip = request.clip
@@ -69,7 +78,7 @@ private fun DeleteDialog(request: DeleteRequest, onConfirm: () -> Unit, onCancel
             )
             ConfirmDialog(
                 title = if (clip.isKept) Strings.DELETE_KEPT_TITLE else Strings.DELETE_TITLE,
-                text = details,
+                text = withNote(details, note),
                 confirm = Strings.DELETE,
                 onConfirm = onConfirm,
                 onCancel = onCancel,
@@ -77,7 +86,7 @@ private fun DeleteDialog(request: DeleteRequest, onConfirm: () -> Unit, onCancel
         }
         is DeleteRequest.WholeTrip -> ConfirmDialog(
             title = Strings.DELETE_TRIP_TITLE,
-            text = Strings.deleteTripDetails(request.clips.size, request.keptCount),
+            text = withNote(Strings.deleteTripDetails(request.clips.size, request.keptCount), note),
             confirm = Strings.DELETE,
             onConfirm = onConfirm,
             onCancel = onCancel,

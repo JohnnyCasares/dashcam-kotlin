@@ -63,17 +63,18 @@ internal fun VideoCard(
     isOpenable: Boolean = durationMs != null,
     pictureWidth: Dp = 128.dp,
     details: @Composable () -> Unit = {},
+    /** Below everything else, over the whole width. */
+    footer: @Composable () -> Unit = {},
     buttons: @Composable () -> Unit,
+) = Column(
+    modifier
+        .fillMaxWidth()
+        .clip(PanelShape)
+        .background(DashCamColors.Surface)
+        .clickable(enabled = isOpenable, onClick = onOpen)
+        .padding(8.dp),
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(PanelShape)
-            .background(DashCamColors.Surface)
-            .clickable(enabled = isOpenable, onClick = onOpen)
-            .padding(8.dp),
-    ) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
         Thumbnail(picture, pictureWidth, loadThumbnail)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(title, color = DashCamColors.Text, style = MaterialTheme.typography.titleSmall)
@@ -86,6 +87,7 @@ internal fun VideoCard(
         }
         buttons()
     }
+    footer()
 }
 
 /** Filled while the clip is protected from automatic deletion. */

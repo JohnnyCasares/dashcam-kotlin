@@ -25,6 +25,7 @@ import dev.dashcam.poc.recording.ServiceBackgroundCapture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.IOException
@@ -42,8 +43,15 @@ class AppContainer(context: Context, limits: RecordingLimits, splitOverrides: Sp
     private val recorder = CameraXVideoRecorder(context, files, scope, splitOverrides)
     private val preferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val settings = PreferencesSettingsRepository(preferences)
-    private val cleanup =
-        VideoCleanup(repository, settings, PreferencesCleanupStore(preferences), scope, cleanupClock)
+    private val extension = appExtension(context)
+    private val cleanup = VideoCleanup(
+        repository,
+        settings,
+        PreferencesCleanupStore(preferences),
+        scope,
+        cleanupClock,
+        neededVideos = extension?.neededVideos ?: MutableStateFlow(emptySet()),
+    )
 
     val notifications = RecordingNotifications(context)
     val backgroundCapture = ServiceBackgroundCapture(RecordingServiceLauncher(context))
@@ -60,11 +68,12 @@ class AppContainer(context: Context, limits: RecordingLimits, splitOverrides: Sp
         recorder,
         permissions,
         limits,
-        settingsExtension(context),
+        extension,
     )
     val platformViews = AndroidPlatformViews(recorder.previewStream, recorder.displayRotation, files)
 
     init {
+        extension?.start(repository, session.state)
         scope.launch { logSession() }
         scope.launch { loadRecordings() }
     }

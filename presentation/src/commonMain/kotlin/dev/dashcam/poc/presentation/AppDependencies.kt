@@ -17,5 +17,5 @@ class AppDependencies(
     val capabilities: CameraCapabilities,
     val permissions: PermissionGateway,
     val limits: RecordingLimits,
-    val settingsExtension: SettingsExtension? = null,
+    val extension: AppExtension? = null,
 )

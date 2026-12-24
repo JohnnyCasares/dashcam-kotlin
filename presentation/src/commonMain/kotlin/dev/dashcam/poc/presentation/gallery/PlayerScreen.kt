@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.dashcam.poc.presentation.AppExtension
 import dev.dashcam.poc.presentation.CenteredMessage
 import dev.dashcam.poc.presentation.PlatformViews
 import dev.dashcam.poc.presentation.PrimaryButton
@@ -30,6 +31,8 @@ fun PlayerScreen(
     clipId: String,
     viewModel: GalleryViewModel,
     platformViews: PlatformViews,
+    extension: AppExtension?,
+    onOpenExtension: () -> Unit,
     onBack: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -54,6 +57,7 @@ fun PlayerScreen(
             TopBar(title = current?.let { formatDate(it.createdAtEpochMs) }.orEmpty(), onBack = onBack) {
                 if (current != null) KeepButton(current.isKept, onChange = { viewModel.setKept(current, it) })
             }
+            if (current != null) extension?.ClipLine(current, onOpenExtension)
             when {
                 // Also with a restored playlist: without storage it could only fail.
                 !isLoaded || playlist == null -> NotLoaded(state.storageUnavailable, viewModel)
@@ -69,6 +73,6 @@ fun PlayerScreen(
                 )
             }
         }
-        GalleryMessages(state, viewModel)
+        GalleryMessages(state, viewModel, extension)
     }
 }
