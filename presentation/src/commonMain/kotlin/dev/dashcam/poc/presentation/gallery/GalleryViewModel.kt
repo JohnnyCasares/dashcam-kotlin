@@ -12,6 +12,7 @@ import dev.dashcam.poc.domain.VideoCleanup
 import dev.dashcam.poc.domain.VideoHolder
 import dev.dashcam.poc.domain.tripsOf
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** What the user is asked to confirm. */
 sealed interface DeleteRequest {
@@ -59,6 +61,8 @@ class GalleryViewModel(
     private val repository: RecordingRepository,
     private val cleanup: VideoCleanup,
     session: StateFlow<SessionState>,
+    /** The user has deleted this video, and it is gone. */
+    private val onDeleted: (Recording) -> Unit,
 ) : ViewModel() {
 
     private val screenState = MutableStateFlow(GalleryUiState())
@@ -157,8 +161,8 @@ class GalleryViewModel(
         cancelDelete()
         viewModelScope.launch {
             val remaining = when (request) {
-                is DeleteRequest.Clip -> listOf(request.clip).filterNot { repository.delete(it.id) }
-                is DeleteRequest.WholeTrip -> request.clips.filterNot { repository.deleteUnlessKept(it.id) }
+                is DeleteRequest.Clip -> listOf(request.clip).filterNot { delete(it, repository::delete) }
+                is DeleteRequest.WholeTrip -> request.clips.filterNot { delete(it, repository::deleteUnlessKept) }
             }
             if (remaining.isEmpty()) return@launch
             // Somebody else may have deleted or kept a clip first, which is no failure.
@@ -170,6 +174,11 @@ class GalleryViewModel(
             }
             screenState.update { it.copy(failedDeletions = failed) }
         }
+    }
+
+    /** What is deleted is also reported, even if the screen is closed meanwhile. */
+    private suspend fun delete(clip: Recording, action: suspend (String) -> Boolean): Boolean = withContext(NonCancellable) {
+        action(clip.id).also { isDeleted -> if (isDeleted) onDeleted(clip) }
     }
 
     fun dismissDeleteError() {

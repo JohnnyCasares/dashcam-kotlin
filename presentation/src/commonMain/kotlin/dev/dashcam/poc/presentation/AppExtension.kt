@@ -23,8 +23,8 @@ interface AppExtension {
     /** What else to know before these videos are deleted by hand, or null. */
     fun deletionNote(clips: List<Recording>): String?
 
-    /** The user has agreed to delete these videos; it happens next. */
-    fun onDeletionConfirmed(clips: List<Recording>)
+    /** The user has deleted this video, and it is gone. */
+    fun onDeleted(clip: Recording)
 
     @Composable
     fun Section(onOpen: () -> Unit)

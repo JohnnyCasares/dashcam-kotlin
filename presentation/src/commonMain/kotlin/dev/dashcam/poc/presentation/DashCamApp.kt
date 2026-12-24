@@ -71,7 +71,12 @@ fun DashCamApp(dependencies: AppDependencies, platformViews: PlatformViews) {
         RecordViewModel(dependencies.session, dependencies.permissions, dependencies.settings)
     }
     val galleryViewModel = viewModel {
-        GalleryViewModel(dependencies.repository, dependencies.cleanup, dependencies.session.state)
+        GalleryViewModel(
+            dependencies.repository,
+            dependencies.cleanup,
+            dependencies.session.state,
+            onDeleted = { dependencies.extension?.onDeleted(it) },
+        )
     }
     val settingsViewModel = viewModel { SettingsViewModel(dependencies) }
 

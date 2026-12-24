@@ -2,6 +2,7 @@ package dev.dashcam.poc.presentation
 
 import dev.dashcam.poc.domain.AppSettings
 import dev.dashcam.poc.domain.Notice
+import dev.dashcam.poc.domain.Recording
 import dev.dashcam.poc.domain.RetentionPeriod
 import dev.dashcam.poc.domain.RetentionUnit
 import dev.dashcam.poc.domain.SessionState
@@ -32,6 +33,7 @@ class GalleryViewModelTest {
     private val first = recording("first", createdAtEpochMs = 1, durationMs = 10, sizeBytes = 100)
     private val second = recording("second", createdAtEpochMs = 2, durationMs = null, sizeBytes = 200)
     private val settings = FakeSettingsRepository()
+    private val reported = mutableListOf<Recording>()
     private val session = MutableStateFlow(SessionState())
     private val repository = FakeRecordingRepository().apply { stored = listOf(second, first) }
 
@@ -42,7 +44,7 @@ class GalleryViewModelTest {
     fun tearDown() = Dispatchers.resetMain()
 
     private fun galleryTest(block: suspend TestScope.(GalleryViewModel) -> Unit) = runTest {
-        block(GalleryViewModel(repository, videoCleanup(repository, settings, backgroundScope), session))
+        block(GalleryViewModel(repository, videoCleanup(repository, settings, backgroundScope), session, reported::add))
     }
 
     private fun GalleryViewModel.clips() = uiState.value.trips?.flatMap { it.clips }
@@ -96,6 +98,17 @@ class GalleryViewModelTest {
         viewModel.confirmDelete()
         assertEquals(listOf("b", "c", "d"), viewModel.clips()?.map { it.id })
         assertEquals(0, viewModel.uiState.value.failedDeletions)
+    }
+
+    @Test
+    fun onlyWhatWasReallyDeletedIsReported() = galleryTest { viewModel ->
+        repository.stored = tripClips
+        repository.undeletable += "a"
+        viewModel.refresh()
+        viewModel.askToDelete(viewModel.uiState.value.trips!!.single())
+        assertEquals(emptyList(), reported)
+        viewModel.confirmDelete()
+        assertEquals(listOf("c"), reported.map { it.id })
     }
 
     @Test
