@@ -62,7 +62,7 @@ private val SmallestButtonText = 12.dp
 fun RecordScreen(
     viewModel: RecordViewModel,
     platformViews: PlatformViews,
-    privacyNote: String,
+    permissionNote: String,
     question: @Composable () -> Unit,
     isSliding: () -> Boolean,
     onOpenGallery: () -> Unit,
@@ -77,7 +77,7 @@ fun RecordScreen(
 
     when (val current = state) {
         is RecordUiState.NeedsPermission ->
-            PermissionContent(current.permanent, privacyNote, viewModel, onOpenGallery, onOpenSettings)
+            PermissionContent(current.permanent, permissionNote, viewModel, onOpenGallery, onOpenSettings)
         is RecordUiState.Camera ->
             CameraContent(current, viewModel, platformViews, question, isSliding, onOpenGallery, onOpenSettings)
     }
@@ -86,7 +86,7 @@ fun RecordScreen(
 @Composable
 private fun PermissionContent(
     permanent: Boolean,
-    privacyNote: String,
+    permissionNote: String,
     viewModel: RecordViewModel,
     onOpenGallery: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -95,7 +95,7 @@ private fun PermissionContent(
         content = {
             CenteredMessage(
                 title = if (permanent) Strings.PERMISSION_DENIED_TITLE else Strings.PERMISSION_TITLE,
-                text = "${Strings.PERMISSION_TEXT} $privacyNote",
+                text = "${Strings.PERMISSION_TEXT} $permissionNote",
             ) {
                 if (permanent) {
                     PrimaryButton(Strings.OPEN_SETTINGS, viewModel::openSettings)

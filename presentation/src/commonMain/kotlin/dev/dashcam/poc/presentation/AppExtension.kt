@@ -9,11 +9,11 @@ import kotlinx.coroutines.flow.StateFlow
 
 /** What a build can add: a first section of Settings with pages of its own, and a line to every video. */
 interface AppExtension {
-    /** See [dev.dashcam.poc.domain.VideoCleanup]. */
+    /** Videos in use elsewhere in the app, null while not known. See [dev.dashcam.poc.domain.VideoCleanup]. */
     val neededVideos: StateFlow<Set<String>?>
 
-    /** In place of the usual last sentence when asking for the camera. */
-    val privacyNote: String
+    /** The last sentence of the text that asks for the permissions. */
+    val permissionNote: String
 
     /** Called once, before anything else. Must return quickly: the app is being opened to record. */
     fun start(repository: RecordingRepository, session: StateFlow<SessionState>)
@@ -22,6 +22,9 @@ interface AppExtension {
 
     /** What else to know before these videos are deleted by hand, or null. */
     fun deletionNote(clips: List<Recording>): String?
+
+    /** The user has agreed to delete these videos; it happens next. */
+    fun onDeletionConfirmed(clips: List<Recording>)
 
     @Composable
     fun Section(onOpen: () -> Unit)

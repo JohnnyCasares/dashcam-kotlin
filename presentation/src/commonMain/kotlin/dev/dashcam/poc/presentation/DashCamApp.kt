@@ -137,7 +137,7 @@ fun DashCamApp(dependencies: AppDependencies, platformViews: PlatformViews) {
                             MainPage.Record -> RecordScreen(
                                 viewModel = recordViewModel,
                                 platformViews = platformViews,
-                                privacyNote = extension?.privacyNote ?: Strings.PRIVACY_NOTE,
+                                permissionNote = extension?.permissionNote ?: Strings.PERMISSION_NOTE,
                                 question = cleanupQuestion,
                                 isSliding = { pages.isSliding },
                                 onOpenGallery = { pages.slideTo(MainPage.Gallery) },

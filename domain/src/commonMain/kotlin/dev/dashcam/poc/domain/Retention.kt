@@ -36,9 +36,9 @@ fun expiredClips(clips: List<Recording>, cutoff: Instant, now: Instant, inUse: S
     .sortedBy { it.createdAtEpochMs }
 
 /**
- * What may be deleted to make room, in the order it should go: oldest first, but the running trip
- * only after all others, and what is still [needed] last. Damaged videos have no grace here, because
- * space is needed now.
+ * What may be deleted to make room, in the order it should go: first older trips, then those of their
+ * clips that are still [needed], and the running trip last, because it matters most. Each oldest first.
+ * Damaged videos have no grace here, because space is needed now.
  */
 fun clipsForSpace(
     clips: List<Recording>,
@@ -48,7 +48,7 @@ fun clipsForSpace(
     needed: Set<String> = emptySet(),
 ): List<Recording> = clips
     .filter { it.isDeletable(now, inUse) && it.sizeBytes > 0 }
-    .sortedWith(compareBy({ it.id in needed }, { it.tripId == runningTripId }, { it.createdAtEpochMs }))
+    .sortedWith(compareBy({ it.tripId == runningTripId }, { it.id in needed }, { it.createdAtEpochMs }))
 
 enum class AgeCheck {
     Run,

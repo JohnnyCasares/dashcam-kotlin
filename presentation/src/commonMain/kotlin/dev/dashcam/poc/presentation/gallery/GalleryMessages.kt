@@ -61,7 +61,11 @@ internal fun BoxScope.GalleryMessages(state: GalleryUiState, viewModel: GalleryV
             is DeleteRequest.Clip -> listOf(request.clip)
             is DeleteRequest.WholeTrip -> request.clips
         }
-        DeleteDialog(request, extension?.deletionNote(clips), viewModel::confirmDelete, viewModel::cancelDelete)
+        fun confirm() {
+            extension?.onDeletionConfirmed(clips)
+            viewModel.confirmDelete()
+        }
+        DeleteDialog(request, extension?.deletionNote(clips), ::confirm, viewModel::cancelDelete)
     }
 }
 

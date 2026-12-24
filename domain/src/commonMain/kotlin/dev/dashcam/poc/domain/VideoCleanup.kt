@@ -69,8 +69,8 @@ class VideoCleanup(
     private val clock: Clock,
     private val timeZone: () -> TimeZone = { TimeZoneContext.System.currentTimeZone() },
     /**
-     * Videos that something else has yet to finish with. They never go for their age, and for space only
-     * after all others: recording comes first. Null while that is not known; nothing goes for its age then.
+     * Videos in use elsewhere in the app. They never go for their age, and for space only after the others,
+     * but before the running trip. Null while that is not known; nothing goes for its age then.
      */
     private val neededVideos: StateFlow<Set<String>?> = MutableStateFlow(emptySet()),
 ) {
@@ -128,10 +128,10 @@ class VideoCleanup(
         }
     }
 
-    /** What [period] would delete now. Throws if the videos cannot be listed. */
+    /** What [period] would delete now, or more if some may still be needed. Throws if the videos cannot be listed. */
     suspend fun findExpired(period: RetentionPeriod): ExpiredVideos {
         if (repository.recordings.value == null) repository.refresh()
-        return checkNotNull(find(period, clock.now())) { "The videos are not loaded" }
+        return checkNotNull(find(period, clock.now(), neededVideos.value.orEmpty() + inUse())) { "The videos are not loaded" }
     }
 
     /**

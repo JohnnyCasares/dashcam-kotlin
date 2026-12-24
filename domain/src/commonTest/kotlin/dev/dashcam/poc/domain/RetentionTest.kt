@@ -87,9 +87,22 @@ class RetentionTest {
         fun order(runningTrip: Long?) = clipsForSpace(clips, runningTrip, now, emptySet()).map { it.id }
         assertEquals(listOf("old", "new", "running1", "running2"), order(7))
         assertEquals(listOf("running1", "old", "new", "running2"), order(null))
+    }
+
+    @Test
+    fun theRunningTripIsWorthMoreThanWhatIsNeededFromOlderOnes() {
+        val clips = listOf(
+            clip("running1", 3.hours).copy(tripId = 7),
+            clip("needed new", 2.days),
+            clip("needed old", 9.days),
+            clip("new", 1.days),
+            clip("old", 8.days),
+            clip("kept", 20.days).copy(isKept = true),
+            clip("running2", 1.hours).copy(tripId = 7),
+        )
         assertEquals(
-            listOf("new", "running1", "running2", "old"),
-            clipsForSpace(clips, 7, now, emptySet(), needed = setOf("old")).map { it.id },
+            listOf("old", "new", "needed old", "needed new", "running1", "running2"),
+            clipsForSpace(clips, 7, now, emptySet(), needed = setOf("needed old", "needed new", "kept")).map { it.id },
         )
     }
 

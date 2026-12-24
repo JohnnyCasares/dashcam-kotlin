@@ -94,12 +94,27 @@ class VideoCleanupTest {
         needed.value = null
         val cleanup = cleanup()
         cleanup.runByAge()
-        assertFailsWith<IllegalStateException> { cleanup.findExpired(week) }
         cleanup.setAppVisible(true)
         runCurrent()
         assertEquals(emptyList(), repository.deleted)
         needed.value = setOf("old")
         runCurrent()
+        assertEquals(listOf("older"), repository.deleted)
+    }
+
+    @Test
+    fun aPeriodCanBeSetBeforeItIsKnownWhatIsNeeded() = runTest {
+        setUp(period = null)
+        needed.value = null
+        val cleanup = cleanup()
+        // The user sees everything it could be, and nothing goes yet.
+        val shown = cleanup.findExpired(week)
+        assertEquals(listOf("older", "old"), shown.ids)
+        assertEquals(0, cleanup.changePeriod(week, shown))
+        assertEquals(week, settings.settings.value.deleteAfter)
+        assertEquals(emptyList(), repository.deleted)
+        needed.value = setOf("old")
+        cleanup.runByAge()
         assertEquals(listOf("older"), repository.deleted)
     }
 
