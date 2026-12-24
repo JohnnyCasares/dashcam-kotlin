@@ -73,10 +73,10 @@ side, but only one of them can use the camera at a time.
   heat warnings from Android, the longest gap between two clips, and two small charts.
 - **It shows what the whole phone used, not what Colmena used.** Android does not tell an app its own battery use. So the
   screen and other apps are part of it, and the temperature is that of the battery.
-- **Drives while charging tell nothing about battery use.** The page then says so and shows no percent per hour. The same
-  goes for less than ten minutes, because the battery level comes in whole percent.
+- **Drives while charging tell nothing about battery use.** The page then says so and shows no percent per hour. It also
+  shows none for less than 30 minutes, because the battery level comes in whole percent only.
 - **What is stored:** one line about every 30 seconds, and at the start, at every new clip, when the screen or the charger is
-  turned on or off, and at the end. It has no location, picture or sound, is not part of backups, and stays in the app's
+  turned on or off, when Android warns of heat, and at the end. It has no location, picture or sound, is not part of backups, and stays in the app's
   private storage.
 - **Sharing** makes a CSV file, for a spreadsheet for example. It names your phone model, the versions of Android and
   Colmena, and when and with which settings you recorded.

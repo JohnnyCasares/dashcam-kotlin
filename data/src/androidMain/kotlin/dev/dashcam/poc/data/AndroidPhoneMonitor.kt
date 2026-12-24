@@ -67,29 +67,28 @@ class AndroidPhoneMonitor(
         }
     }
 
-    override fun events(): Flow<PhoneLogEvent> = callbackFlow {
+    override fun events(): Flow<PhoneLogEvent> = flowOfSources(::listenToSystem, ::listenToHeat)
+
+    private fun listenToSystem(send: (PhoneLogEvent) -> Unit): () -> Unit {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                EVENTS[intent.action]?.let { trySend(it) }
+                EVENTS[intent.action]?.let(send)
             }
         }
         context.registerReceiver(receiver, IntentFilter().apply { EVENTS.keys.forEach(::addAction) })
-        val stopHeat = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            {}
-        } else {
-            // Android also reports the status at once, which is no change.
-            var last = power.currentThermalStatus
-            val listener = PowerManager.OnThermalStatusChangedListener { status ->
-                if (status != last) trySend(PhoneLogEvent.Heat)
-                last = status
-            }
-            power.addThermalStatusListener(context.mainExecutor, listener);
-            { power.removeThermalStatusListener(listener) }
+        return { context.unregisterReceiver(receiver) }
+    }
+
+    private fun listenToHeat(send: (PhoneLogEvent) -> Unit): () -> Unit {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return {}
+        // Android also reports the status at once, which is no change.
+        var last = power.currentThermalStatus
+        val listener = PowerManager.OnThermalStatusChangedListener { status ->
+            if (status != last) send(PhoneLogEvent.Heat)
+            last = status
         }
-        awaitClose {
-            context.unregisterReceiver(receiver)
-            stopHeat()
-        }
+        power.addThermalStatusListener(context.mainExecutor, listener)
+        return { power.removeThermalStatusListener(listener) }
     }
 
     private fun batteryProperty(id: Int): Int? = orNull { battery.getIntProperty(id) }?.takeIf { it != Int.MIN_VALUE }
@@ -111,17 +110,8 @@ class AndroidPhoneMonitor(
         power.getThermalHeadroom(0).takeIf { it.isFinite() }
     }
 
-    /** A phone that fails here simply does not tell. */
-    private inline fun <T> orNull(ask: () -> T): T? = try {
-        ask()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (_: Exception) {
-        null
-    }
-
     private companion object {
-        /** Only what Android itself can send. */
+        /** Only what Android itself can send, so the receiver needs no flag that says who else may. */
         val EVENTS = mapOf(
             Intent.ACTION_SCREEN_ON to PhoneLogEvent.ScreenOn,
             Intent.ACTION_SCREEN_OFF to PhoneLogEvent.ScreenOff,
@@ -129,6 +119,24 @@ class AndroidPhoneMonitor(
             Intent.ACTION_POWER_DISCONNECTED to PhoneLogEvent.ChargerOff,
         )
     }
+}
+
+/** A phone that fails here simply does not tell. */
+private inline fun <T> orNull(ask: () -> T): T? = try {
+    ask()
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Exception) {
+    null
+}
+
+/**
+ * Each source gets what to call with its events, and returns what ends it. If one fails, at the start or at the end,
+ * the others still begin and end.
+ */
+internal fun <T> flowOfSources(vararg sources: (send: (T) -> Unit) -> () -> Unit): Flow<T> = callbackFlow {
+    val ends = sources.mapNotNull { source -> orNull { source { trySend(it) } } }
+    awaitClose { ends.forEach { end -> orNull(end) } }
 }
 
 internal fun powerSourceFor(plugged: Int): PowerSource = when (plugged) {

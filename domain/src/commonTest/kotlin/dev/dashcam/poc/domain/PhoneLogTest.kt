@@ -77,13 +77,13 @@ class PhoneLogTest {
     fun saysWhatThePhoneLost() {
         val summary = listOf(
             row(0.0, battery = 80, temperature = 30f, event = PhoneLogEvent.Start),
-            row(10.0, battery = 76, temperature = 34f, heat = HeatStatus.Moderate),
-            row(20.0, battery = 74, temperature = 38f, heat = HeatStatus.Light, event = PhoneLogEvent.Stop),
+            row(15.0, battery = 76, temperature = 34f, heat = HeatStatus.Moderate),
+            row(30.0, battery = 74, temperature = 38f, heat = HeatStatus.Light, event = PhoneLogEvent.Stop),
         ).summary()!!
-        assertEquals(20 * 60_000L, summary.durationMs)
+        assertEquals(30 * 60_000L, summary.durationMs)
         assertEquals(80, summary.batteryFrom)
         assertEquals(74, summary.batteryTo)
-        assertEquals(18.0, summary.percentPerHour!!, absoluteTolerance = 0.001)
+        assertEquals(BatteryUse.PerHour(percent = 12.0, margin = 2.0), summary.batteryUse)
         assertFalse(summary.wasCharging)
         assertEquals(38f, summary.highestTemperature)
         assertEquals(34.0, summary.averageTemperature!!, absoluteTolerance = 0.001)
@@ -95,10 +95,10 @@ class PhoneLogTest {
     @Test
     fun chargingAtAnyTimeSpoilsTheBatteryFigures() {
         val battery = listOf(row(0.0, battery = 80), row(30.0, battery = 70))
-        assertEquals(20.0, battery.summary()!!.percentPerHour)
+        assertEquals(BatteryUse.PerHour(percent = 20.0, margin = 2.0), battery.summary()!!.batteryUse)
         val plugged = listOf(row(0.0, battery = 80), row(15.0, power = PowerSource.Usb), row(30.0, battery = 70)).summary()!!
         assertTrue(plugged.wasCharging)
-        assertNull(plugged.percentPerHour)
+        assertEquals(BatteryUse.Charging, plugged.batteryUse)
         assertEquals(70, plugged.batteryTo)
         // Too short to be seen by any other row.
         assertTrue((battery + row(31.0, event = PhoneLogEvent.ChargerOn)).summary()!!.wasCharging)
@@ -106,8 +106,62 @@ class PhoneLogTest {
 
     @Test
     fun aShortRecordingHasNoRate() {
-        assertNull(listOf(row(0.0, battery = 80), row(9.9, battery = 79)).summary()!!.percentPerHour)
-        assertEquals(0.0, listOf(row(0.0, battery = 80), row(12.0, battery = 81)).summary()!!.percentPerHour)
+        val summary = listOf(row(0.0, battery = 80), row(29.9, battery = 70)).summary()!!
+        assertEquals(BatteryUse.TooShort, summary.batteryUse)
+        assertEquals(listOf(80, 70), listOf(summary.batteryFrom, summary.batteryTo))
+    }
+
+    @Test
+    fun theLongerTheRecordingTheSmallerTheMargin() {
+        assertEquals(BatteryUse.PerHour(percent = 10.0, margin = 0.5), listOf(row(0.0, battery = 80), row(120.0, battery = 60)).summary()!!.batteryUse)
+        assertEquals(BatteryUse.PerHour(percent = 0.0, margin = 1.0), listOf(row(0.0, battery = 80), row(60.0, battery = 80)).summary()!!.batteryUse)
+    }
+
+    @Test
+    fun aLevelThatRisesTellsNothing() {
+        assertEquals(BatteryUse.LevelRose, listOf(row(0.0, battery = 80), row(60.0, battery = 81)).summary()!!.batteryUse)
+        val between = listOf(row(0.0, battery = 80), row(30.0, battery = 70), row(31.0, battery = 74), row(60.0, battery = 60))
+        assertEquals(BatteryUse.LevelRose, between.summary()!!.batteryUse)
+    }
+
+    @Test
+    fun whatHappensAfterTheEndIsNotPartOfTheRecording() {
+        val recording = listOf(
+            row(0.0, battery = 80, event = PhoneLogEvent.Start),
+            row(30.0, battery = 70, event = PhoneLogEvent.Stop),
+        )
+        val afterwards = listOf(
+            row(30.1, battery = 70, temperature = 45f, event = PhoneLogEvent.ScreenOff),
+            row(30.2, battery = 71, temperature = 45f, event = PhoneLogEvent.ChargerOn, power = PowerSource.Usb),
+            row(30.3, battery = 71, temperature = 45f, event = PhoneLogEvent.Heat, power = PowerSource.Usb, heat = HeatStatus.Severe),
+            row(30.4, battery = 71, temperature = 45f, event = PhoneLogEvent.Clip, power = PowerSource.Usb, clip = clipFigures(2, gapBeforeMs = 33)),
+        )
+        val rows = recording + afterwards
+        assertEquals(recording.summary()!!.copy(longestGapMs = 33), rows.summary())
+        assertEquals(recording.temperatures(), rows.temperatures())
+        assertEquals(recording.batteryLevels(), rows.batteryLevels())
+    }
+
+    @Test
+    fun turningTheLogOffAndOnAgainIsStillOneRecording() {
+        val rows = listOf(
+            row(0.0, battery = 80, event = PhoneLogEvent.Start),
+            row(10.0, battery = 78),
+            row(20.0, battery = 75, event = PhoneLogEvent.Start),
+            row(40.0, battery = 70, event = PhoneLogEvent.Stop),
+            row(40.1, event = PhoneLogEvent.ScreenOff),
+        )
+        val summary = rows.summary()!!
+        assertEquals(40 * 60_000L, summary.durationMs)
+        assertEquals(BatteryUse.PerHour(percent = 15.0, margin = 1.5), summary.batteryUse)
+        assertTrue(summary.hasEnd)
+    }
+
+    @Test
+    fun theFileSaysHowFarItsFiguresCanBeTrusted() {
+        val head = PhoneLogCsv.head(description, setup)
+        assertTrue("charge_uah" in head.lines().filter { it.startsWith("#") }.joinToString())
+        assertTrue("A 0 that never changes can mean that the phone does not tell." in head)
     }
 
     @Test
@@ -137,7 +191,7 @@ class PhoneLogTest {
     fun aPhoneThatTellsNothingIsNoError() {
         val summary = listOf(row(0.0, null, null, power = null, heat = null), row(20.0, null, null, power = null, heat = null)).summary()!!
         assertNull(summary.batteryFrom)
-        assertNull(summary.percentPerHour)
+        assertNull(summary.batteryUse)
         assertNull(summary.averageTemperature)
         assertNull(summary.worstHeat)
         assertNull(emptyList<PhoneLogRow>().summary())

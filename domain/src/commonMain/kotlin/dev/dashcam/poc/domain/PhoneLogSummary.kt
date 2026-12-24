@@ -5,8 +5,7 @@ data class PhoneLogSummary(
     val durationMs: Long,
     val batteryFrom: Int?,
     val batteryTo: Int?,
-    /** What the phone lost; null while charging, and for a recording too short to tell. */
-    val percentPerHour: Double?,
+    val batteryUse: BatteryUse?,
     /** At any time, which makes the battery figures useless. */
     val wasCharging: Boolean,
     val highestTemperature: Float?,
@@ -18,43 +17,67 @@ data class PhoneLogSummary(
     val hasEnd: Boolean,
 )
 
+/** What the phone lost, or why that cannot be told. */
+sealed interface BatteryUse {
+    /** Android tells the level in whole percent, so the true value lies up to [margin] to either side. */
+    data class PerHour(val percent: Double, val margin: Double) : BatteryUse
+
+    data object Charging : BatteryUse
+
+    /** The margin would be larger than most values. */
+    data object TooShort : BatteryUse
+
+    /** Without a charger: the phone has corrected itself, so the levels before and after do not fit together. */
+    data object LevelRose : BatteryUse
+}
+
 data class LogPoint(val timeMs: Long, val value: Double)
 
 /** Null if there is no row. */
 fun List<PhoneLogRow>.summary(): PhoneLogSummary? {
     if (isEmpty()) return null
-    val durationMs = last().timeMs - first().timeMs
-    val battery = mapNotNull { it.phone.batteryPercent }
-    val wasCharging = any {
+    val recording = untilStop()
+    val durationMs = recording.last().timeMs - recording.first().timeMs
+    val battery = recording.mapNotNull { it.phone.batteryPercent }
+    val wasCharging = recording.any {
         it.event == PhoneLogEvent.ChargerOn || it.phone.isCharging == true ||
             it.phone.power != null && it.phone.power != PowerSource.Battery
     }
-    val temperatures = temperatures()
     return PhoneLogSummary(
         durationMs = durationMs,
         batteryFrom = battery.firstOrNull(),
         batteryTo = battery.lastOrNull(),
-        percentPerHour = if (wasCharging || battery.isEmpty() || durationMs < LEAST_FOR_RATE_MS) {
-            null
-        } else {
-            // Some phones correct the level upwards now and then.
-            (battery.first() - battery.last()).coerceAtLeast(0).toDouble() * MS_PER_HOUR / durationMs
+        batteryUse = when {
+            battery.isEmpty() -> null
+            wasCharging -> BatteryUse.Charging
+            durationMs < LEAST_FOR_RATE_MS -> BatteryUse.TooShort
+            battery.zipWithNext().any { (before, after) -> after > before } -> BatteryUse.LevelRose
+            else -> (durationMs.toDouble() / MS_PER_HOUR).let { hours ->
+                BatteryUse.PerHour(percent = (battery.first() - battery.last()) / hours, margin = 1 / hours)
+            }
         },
         wasCharging = wasCharging,
-        highestTemperature = mapNotNull { it.phone.temperature }.maxOrNull(),
-        averageTemperature = average(temperatures),
-        worstHeat = mapNotNull { it.phone.heat }.maxOrNull(),
-        longestGapMs = mapNotNull { it.clip?.gapBeforeMs }.maxOrNull(),
+        highestTemperature = recording.mapNotNull { it.phone.temperature }.maxOrNull(),
+        averageTemperature = average(recording.temperatures()),
+        worstHeat = recording.mapNotNull { it.phone.heat }.maxOrNull(),
         // The last clip is finished after the end.
-        hasEnd = lastOrNull { it.event != PhoneLogEvent.Clip }?.event == PhoneLogEvent.Stop,
+        longestGapMs = mapNotNull { it.clip?.gapBeforeMs }.maxOrNull(),
+        hasEnd = recording.last().event == PhoneLogEvent.Stop,
     )
 }
 
+/** The log goes on until the video is saved, and the phone can be plugged in meanwhile. */
+private fun List<PhoneLogRow>.untilStop(): List<PhoneLogRow> {
+    // A log that was turned off and on again has another start.
+    val last = indexOfLast { it.event == PhoneLogEvent.Start || it.event == PhoneLogEvent.Stop }
+    return if (last >= 0 && this[last].event == PhoneLogEvent.Stop) take(last + 1) else this
+}
+
 fun List<PhoneLogRow>.temperatures(): List<LogPoint> =
-    mapNotNull { row -> row.phone.temperature?.let { LogPoint(row.timeMs, it.toDouble()) } }
+    untilStop().mapNotNull { row -> row.phone.temperature?.let { LogPoint(row.timeMs, it.toDouble()) } }
 
 fun List<PhoneLogRow>.batteryLevels(): List<LogPoint> =
-    mapNotNull { row -> row.phone.batteryPercent?.let { LogPoint(row.timeMs, it.toDouble()) } }
+    untilStop().mapNotNull { row -> row.phone.batteryPercent?.let { LogPoint(row.timeMs, it.toDouble()) } }
 
 /** Over time, because many rows can follow each other quickly. */
 private fun average(points: List<LogPoint>): Double? {
@@ -64,6 +87,6 @@ private fun average(points: List<LogPoint>): Double? {
     return points.zipWithNext { a, b -> (a.value + b.value) / 2 * (b.timeMs - a.timeMs) }.sum() / totalMs
 }
 
-/** The level comes in whole percent, which says nothing about a shorter time. */
-private const val LEAST_FOR_RATE_MS = 10 * 60_000L
+/** From here on the margin is at most 2 % per hour. */
+private const val LEAST_FOR_RATE_MS = 30 * 60_000L
 private const val MS_PER_HOUR = 3_600_000L

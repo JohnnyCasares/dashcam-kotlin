@@ -1,5 +1,6 @@
 package dev.dashcam.poc.presentation
 
+import dev.dashcam.poc.domain.BatteryUse
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.UtcOffset
 import kotlinx.datetime.asTimeZone
@@ -86,5 +87,22 @@ class FormatTest {
         assertEquals(76..86, chartRange(listOf(80.0, 81.0), leastSpan = 10))
         assertEquals(30..40, chartRange(listOf(30.4, 39.1), leastSpan = 4))
         assertEquals(28..32, chartRange(listOf(30.0), leastSpan = 4))
+    }
+
+    @Test
+    fun aChartOfTheBatteryEndsWhereTheBatteryDoes() {
+        fun range(vararg levels: Double) = chartRange(levels.toList(), leastSpan = 10, limits = 0..100)
+        assertEquals(90..100, range(100.0, 98.0))
+        assertEquals(0..10, range(2.0, 0.0))
+        assertEquals(76..86, range(80.0, 81.0))
+        assertEquals(0..100, range(0.0, 100.0))
+    }
+
+    @Test
+    fun batteryUseIsNotMoreExactThanTheLevel() {
+        assertEquals("12 ± 2 % per hour", Strings.percentPerHour(BatteryUse.PerHour(percent = 12.0, margin = 2.0)))
+        // 1.33 ± 1.33 reaches from 0 to 2.67.
+        assertEquals("1 ± 2 % per hour", Strings.percentPerHour(BatteryUse.PerHour(percent = 4 / 3.0, margin = 4 / 3.0)))
+        assertEquals("10 ± 1 % per hour", Strings.percentPerHour(BatteryUse.PerHour(percent = 10.0, margin = 0.5)))
     }
 }

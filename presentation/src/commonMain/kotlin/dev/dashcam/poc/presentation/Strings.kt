@@ -1,5 +1,6 @@
 package dev.dashcam.poc.presentation
 
+import dev.dashcam.poc.domain.BatteryUse
 import dev.dashcam.poc.domain.CameraMode
 import dev.dashcam.poc.domain.CameraProblem
 import dev.dashcam.poc.domain.ClipLength
@@ -18,7 +19,12 @@ import dev.dashcam.poc.domain.WhenFull
 import dev.dashcam.poc.presentation.gallery.LogFailure
 import dev.dashcam.poc.presentation.record.RecordHint
 import dev.dashcam.poc.presentation.settings.TripLogProblem
+import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.roundToInt
+
+/** Of the computer: 2 can come out as slightly more than that. */
+private const val ROUNDING_ERROR = 0.000_001
 
 object Strings {
     const val START_RECORDING = "Start recording"
@@ -110,8 +116,9 @@ object Strings {
     const val PHONE_LOG = "Battery and heat"
     const val LOG_PHONE = "Log battery and heat"
     const val LOG_PHONE_TEXT =
-        "For trying the app out. Saves battery, temperature, free space and the gaps between clips about twice a minute " +
-            "while you record. No location. Stays on this phone."
+        "For trying the app out. While you record, saves about twice a minute how battery, charger, temperature and " +
+            "free space are, whether screen and sound are on, and the gaps between clips. Also your phone model and " +
+            "the recording settings. No location. Stays on this phone."
     const val BATTERY = "Battery"
     const val BATTERY_USE = "Battery use"
     const val TEMPERATURE = "Battery temperature"
@@ -121,6 +128,12 @@ object Strings {
     const val LONGEST_GAP = "Longest gap between clips"
     const val NORMAL_GAP = "A gap of about 30 ms is normal: the time from one picture to the next."
     const val WAS_CHARGING = "The phone was charging, so this trip tells nothing about battery use."
+    const val TOO_SHORT_FOR_BATTERY_USE =
+        "Battery use per hour is shown from 30 minutes on. Android tells the level in whole percent only, which is " +
+            "too coarse for a shorter trip."
+    const val BATTERY_LEVEL_ROSE =
+        "The battery level rose without a charger, because the phone corrected it. So this trip does not tell how " +
+            "much battery was used."
     const val PHONE_LOG_ENDS_EARLY =
         "This log ends early: it was turned off, or the app was closed during the recording."
     const val PHONE_LOG_IS_ABOUT_THE_PHONE =
@@ -130,7 +143,8 @@ object Strings {
     const val SHARE_PHONE_LOG_TITLE = "Share this battery log?"
     const val SHARE_PHONE_LOG_DETAILS =
         "The file shows your phone model, the versions of Android and Colmena, when you recorded and with which " +
-            "settings, and how battery, temperature, space, screen and clips did. No location, picture or sound."
+            "settings, when the screen, the charger, the sound and the trip log were on, and how battery, " +
+            "temperature, free space and the clips did. No location, picture or sound."
     const val DELETE_PHONE_LOG = "Delete battery log"
     const val DELETE_PHONE_LOG_TITLE = "Delete this battery log?"
     const val CLIP_LENGTH = "Clip length"
@@ -208,7 +222,12 @@ object Strings {
 
     fun fromTo(from: String, to: String) = "$from to $to"
 
-    fun percentPerHour(percent: Double) = "${percent.roundToInt()} % per hour"
+    /** In whole percent, with a margin that makes up for it. */
+    fun percentPerHour(use: BatteryUse.PerHour): String {
+        val percent = use.percent.roundToInt()
+        val margin = ceil(use.margin + abs(use.percent - percent) - ROUNDING_ERROR).toInt()
+        return "$percent ± $margin % per hour"
+    }
 
     fun milliseconds(ms: Long) = "$ms ms"
 

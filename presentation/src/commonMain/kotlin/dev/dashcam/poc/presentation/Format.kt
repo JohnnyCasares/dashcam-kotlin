@@ -115,12 +115,19 @@ fun temperatureIn(celsius: Double, usesFahrenheit: Boolean): Double =
 fun formatTemperature(celsius: Double, usesFahrenheit: Boolean): String =
     "${temperatureIn(celsius, usesFahrenheit).roundToInt()} ${temperatureUnit(usesFahrenheit)}"
 
-/** Whole numbers around all [values], and at least [leastSpan] apart. */
-fun chartRange(values: List<Double>, leastSpan: Int): IntRange {
-    val low = floor(values.min()).toInt()
-    val high = ceil(values.max()).toInt()
-    val missing = (leastSpan - (high - low)).coerceAtLeast(0)
-    return low - missing / 2..high + (missing + 1) / 2
+/** Whole numbers around all [values], at least [leastSpan] apart, and within the [limits] of what is possible. */
+fun chartRange(values: List<Double>, leastSpan: Int, limits: IntRange? = null): IntRange {
+    val lowest = floor(values.min()).toInt()
+    val highest = ceil(values.max()).toInt()
+    val missing = (leastSpan - (highest - lowest)).coerceAtLeast(0)
+    val range = lowest - missing / 2..highest + (missing + 1) / 2
+    val shift = when {
+        limits == null -> 0
+        range.first < limits.first -> limits.first - range.first
+        range.last > limits.last -> limits.last - range.last
+        else -> 0
+    }
+    return range.first + shift..range.last + shift
 }
 
 /** Rounded down. */

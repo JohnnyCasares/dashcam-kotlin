@@ -44,8 +44,9 @@ object PhoneLogCsv {
             "Chosen: quality ${setup.quality.key}, cameras ${setup.cameraMode.key}, clip length ${setup.clipLength.key}",
             "Battery, temperature and heat are those of the whole phone. " +
                 "Android does not tell an app how much battery it uses itself.",
-            "The sign and unit of current_ua differ between phones. app_cpu_ms counts from the start of the app and " +
-                "leaves out the camera and the video encoder.",
+            "charge_uah and current_ua are as the phone tells them: how exact they are, their unit and the sign of " +
+                "current_ua differ between phones. A 0 that never changes can mean that the phone does not tell.",
+            "app_cpu_ms counts from the start of the app and leaves out the camera and the video encoder.",
             "A clip runs from its first to its last picture; clip_clock_ms is the same by the phone's clock. " +
                 "clip_gap_before_ms is the time between two pictures across two clips.",
         )

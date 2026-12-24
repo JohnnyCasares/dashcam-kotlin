@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.unit.dp
+import dev.dashcam.poc.domain.BatteryUse
 import dev.dashcam.poc.domain.LogPoint
 import dev.dashcam.poc.domain.PhoneLogSummary
 import dev.dashcam.poc.presentation.DashCamColors
@@ -58,7 +59,7 @@ internal fun PhoneLogCard(state: LogUiState<PhoneLogView>, isRunning: Boolean, v
             points = view.temperatures.map { it.copy(value = temperatureIn(it.value, usesFahrenheit)) },
             leastSpan = 4,
         )
-        LineChart(title = "${Strings.BATTERY}, %", points = view.batteryLevels, leastSpan = 10)
+        LineChart(title = "${Strings.BATTERY}, %", points = view.batteryLevels, leastSpan = 10, limits = 0..100)
     }
 }
 
@@ -67,7 +68,7 @@ private fun PhoneFigures(summary: PhoneLogSummary, usesFahrenheit: Boolean) = Fi
     Figure(Strings.DURATION, formatDuration(summary.durationMs))
     val (from, to) = summary.batteryFrom to summary.batteryTo
     if (from != null && to != null) Figure(Strings.BATTERY, Strings.fromTo("$from %", "$to %"))
-    summary.percentPerHour?.let { Figure(Strings.BATTERY_USE, Strings.percentPerHour(it)) }
+    (summary.batteryUse as? BatteryUse.PerHour)?.let { Figure(Strings.BATTERY_USE, Strings.percentPerHour(it)) }
     summary.highestTemperature?.let {
         Figure(Strings.HIGHEST_TEMPERATURE, formatTemperature(it.toDouble(), usesFahrenheit))
     }
@@ -80,17 +81,22 @@ private fun PhoneFigures(summary: PhoneLogSummary, usesFahrenheit: Boolean) = Fi
 private fun Notes(summary: PhoneLogSummary, isRunning: Boolean) {
     if (summary.wasCharging) Warning(Strings.WAS_CHARGING)
     if (!isRunning && !summary.hasEnd) Warning(Strings.PHONE_LOG_ENDS_EARLY)
+    when (summary.batteryUse) {
+        BatteryUse.TooShort -> Detail(Strings.TOO_SHORT_FOR_BATTERY_USE)
+        BatteryUse.LevelRose -> Detail(Strings.BATTERY_LEVEL_ROSE)
+        else -> Unit
+    }
     Detail(Strings.PHONE_LOG_IS_ABOUT_THE_PHONE)
     if (summary.longestGapMs != null) Detail(Strings.NORMAL_GAP)
 }
 
 /** At least [leastSpan] high, so that a small change does not look like a large one. */
 @Composable
-private fun LineChart(title: String, points: List<LogPoint>, leastSpan: Int) {
+private fun LineChart(title: String, points: List<LogPoint>, leastSpan: Int, limits: IntRange? = null) {
     val startMs = points.firstOrNull()?.timeMs ?: return
     val endMs = points.last().timeMs
     if (startMs == endMs) return
-    val range = chartRange(points.map { it.value }, leastSpan)
+    val range = chartRange(points.map { it.value }, leastSpan, limits)
     val description = Strings.chart(title, points.first().value.toInt(), points.last().value.toInt())
     Column(
         verticalArrangement = Arrangement.spacedBy(4.dp),

@@ -66,11 +66,12 @@ class PhoneLogsTest {
 
     @Test
     fun sharesTheFileAsItIs() = logsTest { logs ->
+        assertEquals(1, sharing.clearCount, "What an earlier run has left")
         assertTrue(logs.share(1))
         assertEquals(listOf(1L to "log 1\n"), sharing.shared)
         assertFalse(logs.share(9))
         logs.delete(1)
         assertEquals(setOf(2L), store.logs.keys)
-        assertEquals(1, sharing.clearCount)
+        assertEquals(2, sharing.clearCount)
     }
 }

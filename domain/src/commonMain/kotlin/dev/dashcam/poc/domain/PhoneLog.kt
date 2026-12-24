@@ -25,8 +25,8 @@ enum class HeatStatus(val key: String) {
 /** How the phone is at one moment. Null is what it does not tell. All of it is about the whole phone, not the app. */
 data class PhoneFigures(
     val batteryPercent: Int? = null,
+    /** As the phone tells it, like the current. How exact that is, unit and sign differ between phones. */
     val chargeMicroampereHours: Int? = null,
-    /** Sign and unit differ between phones. */
     val currentMicroamperes: Int? = null,
     val power: PowerSource? = null,
     val isCharging: Boolean? = null,

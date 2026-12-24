@@ -1,6 +1,7 @@
 package dev.dashcam.poc.presentation
 
 import dev.dashcam.poc.domain.AppSettings
+import dev.dashcam.poc.domain.BatteryUse
 import dev.dashcam.poc.domain.PhoneDescription
 import dev.dashcam.poc.domain.PhoneFigures
 import dev.dashcam.poc.domain.PhoneLogCsv
@@ -62,7 +63,7 @@ class PhoneLogViewModelTest {
     fun showsBatteryAndTemperatureOverTime() = logTest { viewModel ->
         viewModel.load(1)
         val view = viewModel.uiState.value.view!!
-        assertEquals(20.0, view.summary.percentPerHour)
+        assertEquals(BatteryUse.PerHour(percent = 20.0, margin = 1.0), view.summary.batteryUse)
         assertEquals(listOf(80.0, 70.0, 60.0), view.batteryLevels.map { it.value })
         assertEquals(listOf(30.0, 36.5), view.temperatures.map { it.value })
     }

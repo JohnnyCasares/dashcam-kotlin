@@ -18,6 +18,7 @@ class PhoneLogs(
 
     init {
         scope.launch {
+            attempt(onProblem) { sharing.clear() }
             attempt(onProblem) { store.load() }
             store.followVideos(repository, session, onProblem) { delete(it) }
         }
