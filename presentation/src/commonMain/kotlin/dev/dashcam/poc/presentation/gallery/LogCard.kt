@@ -49,7 +49,7 @@ internal fun <V : Any> LogCard(
         state.failure?.let { Warning(Strings.logFailure(it)) }
         if (isRunning) {
             Detail(Strings.LOG_IS_RUNNING)
-        } else {
+        } else if (!state.isLoading) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (state.view != null) LogButton(texts.share) { viewModel.ask(LogRequest.Share) }
                 LogButton(texts.delete) { viewModel.ask(LogRequest.Delete) }

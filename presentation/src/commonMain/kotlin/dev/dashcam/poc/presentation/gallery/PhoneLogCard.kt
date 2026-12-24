@@ -37,6 +37,7 @@ import dev.dashcam.poc.presentation.settings.Warning
 import dev.dashcam.poc.presentation.temperatureIn
 import dev.dashcam.poc.presentation.temperatureUnit
 import dev.dashcam.poc.presentation.usesFahrenheit
+import kotlin.math.roundToInt
 
 private val texts = LogTexts(
     title = Strings.PHONE_LOG,
@@ -97,7 +98,7 @@ private fun LineChart(title: String, points: List<LogPoint>, leastSpan: Int, lim
     val endMs = points.last().timeMs
     if (startMs == endMs) return
     val range = chartRange(points.map { it.value }, leastSpan, limits)
-    val description = Strings.chart(title, points.first().value.toInt(), points.last().value.toInt())
+    val description = Strings.chart(title, points.first().value.roundToInt(), points.last().value.roundToInt())
     Column(
         verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier.fillMaxWidth().clip(PanelShape).background(DashCamColors.Background).padding(12.dp)

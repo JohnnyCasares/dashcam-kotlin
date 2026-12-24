@@ -77,11 +77,16 @@ fun TripScreen(
                     if (trip != null && extension != null) {
                         item(span = { GridItemSpan(maxLineSpan) }) { extension.TripLine(trip, onOpenExtension) }
                     }
-                    if (trip != null && hasTripLog && tripLog.tripId == tripId) {
-                        item(span = { GridItemSpan(maxLineSpan) }) { TripLogCard(tripLog, isRunning, tripLogViewModel) }
+                    // There from the start: a card that comes later pushes itself out of view, above the clips.
+                    if (trip != null && hasTripLog) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            TripLogCard(tripLog.of(tripId), isRunning, tripLogViewModel)
+                        }
                     }
-                    if (trip != null && hasPhoneLog && phoneLog.tripId == tripId) {
-                        item(span = { GridItemSpan(maxLineSpan) }) { PhoneLogCard(phoneLog, isRunning, phoneLogViewModel) }
+                    if (trip != null && hasPhoneLog) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            PhoneLogCard(phoneLog.of(tripId), isRunning, phoneLogViewModel)
+                        }
                     }
                     items(trip?.clips.orEmpty(), key = { it.id }) { clip ->
                         ClipCard(

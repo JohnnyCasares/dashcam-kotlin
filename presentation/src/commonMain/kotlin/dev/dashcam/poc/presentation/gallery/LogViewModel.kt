@@ -18,12 +18,17 @@ enum class LogFailure { Unreadable, Share, Delete }
 data class LogUiState<V>(
     /** Of which trip the rest is. */
     val tripId: Long? = null,
+    /** For the first time. */
+    val isLoading: Boolean = true,
     /** Null while loading, and if nothing can be shown. */
     val view: V? = null,
     /** What the user is asked to confirm. */
     val request: LogRequest? = null,
     val failure: LogFailure? = null,
-)
+) {
+    /** For the first moment on the page of another trip. */
+    fun of(tripId: Long): LogUiState<V> = if (this.tripId == tripId) this else LogUiState(tripId)
+}
 
 /** One of the logs on the trip screen, of which [V] is shown. */
 abstract class LogViewModel<V : Any>(private val background: CoroutineDispatcher) : ViewModel() {
@@ -52,8 +57,8 @@ abstract class LogViewModel<V : Any>(private val background: CoroutineDispatcher
         _uiState.update {
             when {
                 it.tripId != tripId -> it
-                view != null -> it.copy(view = view, failure = it.failure.takeIf { failure -> failure != LogFailure.Unreadable })
-                else -> it.copy(view = null, failure = LogFailure.Unreadable)
+                view != null -> it.copy(isLoading = false, view = view, failure = it.failure.takeIf { failure -> failure != LogFailure.Unreadable })
+                else -> it.copy(isLoading = false, view = null, failure = LogFailure.Unreadable)
             }
         }
     }
@@ -63,7 +68,9 @@ abstract class LogViewModel<V : Any>(private val background: CoroutineDispatcher
     fun cancel() = _uiState.update { it.copy(request = null) }
 
     fun confirm() {
-        val (tripId, _, request) = _uiState.value
+        val state = _uiState.value
+        val tripId = state.tripId
+        val request = state.request
         if (tripId == null || request == null) return
         cancel()
         viewModelScope.launch {

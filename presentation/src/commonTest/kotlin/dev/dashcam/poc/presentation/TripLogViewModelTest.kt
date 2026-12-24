@@ -5,6 +5,8 @@ import dev.dashcam.poc.domain.TrackPoint
 import dev.dashcam.poc.domain.TripTrack
 import dev.dashcam.poc.presentation.gallery.LogFailure
 import dev.dashcam.poc.presentation.gallery.LogRequest
+import dev.dashcam.poc.presentation.gallery.LogUiState
+import dev.dashcam.poc.presentation.gallery.TripLogView
 import dev.dashcam.poc.presentation.gallery.TripLogViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -17,6 +19,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -67,6 +70,28 @@ class TripLogViewModelTest {
         store.readError = null
         viewModel.load(1)
         assertNull(viewModel.uiState.value.failure)
+    }
+
+    @Test
+    fun aLogThatCannotBeReadCanStillBeDeleted() = logTest { viewModel ->
+        assertTrue(viewModel.uiState.value.isLoading)
+        store.readError = IllegalStateException("broken")
+        viewModel.load(1)
+        viewModel.ask(LogRequest.Delete)
+        viewModel.cancel()
+        assertFalse(viewModel.uiState.value.isLoading, "The button must stay")
+        viewModel.ask(LogRequest.Delete)
+        viewModel.confirm()
+        assertTrue(store.logs.isEmpty())
+    }
+
+    @Test
+    fun untilAnotherTripIsLoadedNothingOfThisOneIsShown() = logTest { viewModel ->
+        viewModel.load(1)
+        val state = viewModel.uiState.value
+        assertEquals(state, state.of(1))
+        assertEquals(LogUiState<TripLogView>(tripId = 2), state.of(2))
+        assertTrue(state.of(2).isLoading)
     }
 
     @Test
