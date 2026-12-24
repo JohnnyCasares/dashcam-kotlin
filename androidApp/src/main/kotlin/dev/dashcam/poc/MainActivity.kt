@@ -55,7 +55,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun followLink(intent: Intent) {
-        intent.getStringExtra(EXTRA_LINK)?.let { container.extension?.onLink(it) }
+        val extension = container.extension ?: return
+        readForeign { intent.getStringExtra(EXTRA_LINK) }?.let(extension::onLink)
     }
 
     /** Debug builds accept other limits as launch extras, to test low storage on a real phone. */
