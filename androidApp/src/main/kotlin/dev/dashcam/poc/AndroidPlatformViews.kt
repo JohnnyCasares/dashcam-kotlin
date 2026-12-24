@@ -1,6 +1,9 @@
 package dev.dashcam.poc
 
+import android.content.Context
 import android.net.Uri
+import android.view.LayoutInflater
+import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler as SystemBackHandler
 import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
@@ -71,7 +74,10 @@ class AndroidPlatformViews(
     override fun FilePlayer(path: String, onError: () -> Unit, modifier: Modifier) {
         val currentOnError by rememberUpdatedState(onError)
         val items = remember(path) { listOf(MediaItem.fromUri(Uri.fromFile(File(path)))) }
-        PlaylistPlayer(items, startMs = 0, FileDataSource.Factory(), onItemChanged = {}, { currentOnError() }, modifier)
+        PlaylistPlayer(items, startMs = 0, FileDataSource.Factory(), onItemChanged = {}, { currentOnError() }, modifier) { context ->
+            // The frame only tells the layout whose parameters it has; Compose decides the size.
+            LayoutInflater.from(context).inflate(R.layout.player_in_page, FrameLayout(context), false) as PlayerView
+        }
     }
 
     @Composable
@@ -95,6 +101,7 @@ private fun PlaylistPlayer(
     onItemChanged: (id: String) -> Unit,
     onError: () -> Unit,
     modifier: Modifier,
+    createView: (Context) -> PlayerView = { PlayerView(it) },
 ) {
     val context = LocalContext.current
     val player = remember(items) {
@@ -123,7 +130,7 @@ private fun PlaylistPlayer(
     }
     AndroidView(
         factory = {
-            PlayerView(it).apply {
+            createView(it).apply {
                 setShowNextButton(items.size > 1)
                 setShowPreviousButton(items.size > 1)
                 // Otherwise the phone goes to sleep in the middle of a long video.
