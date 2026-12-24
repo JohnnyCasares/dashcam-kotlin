@@ -15,6 +15,8 @@ data class TrackPoint(
     val speed: Float?,
     /** Metres; the position is probably no farther off than this. Null if the phone did not say. */
     val accuracy: Float?,
+    /** The true time, which [timeMs] is not if the phone's clock was wrong. Null if no satellite told it. */
+    val satelliteTimeMs: Long? = null,
 ) {
     /** Good enough to say where on the road the phone was. */
     val isUsable: Boolean get() = accuracy != null && accuracy <= MAX_USABLE_ACCURACY

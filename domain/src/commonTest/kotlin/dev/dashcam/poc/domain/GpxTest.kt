@@ -25,6 +25,14 @@ class GpxTest {
     }
 
     @Test
+    fun theTimeOfTheSatellitesIsKeptBesideThePhones() {
+        val point = point(1_798_070_399_500, speed = null, accuracy = null).copy(satelliteTimeMs = 1_798_073_999_250)
+        val text = Gpx.write(TripTrack(listOf(listOf(point))))
+        assertContains(text, "<extensions><log:satellite-time>2026-12-24T00:59:59.250Z</log:satellite-time></extensions>")
+        assertEquals(point, Gpx.parse(text).segments.single().single())
+    }
+
+    @Test
     fun usesTheFieldsOfTheStandard() {
         val text = Gpx.write(track)
         assertContains(

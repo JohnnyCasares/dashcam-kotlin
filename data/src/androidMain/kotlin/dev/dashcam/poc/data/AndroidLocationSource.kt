@@ -70,6 +70,8 @@ class AndroidLocationSource(context: Context) : LocationSource {
                 longitude = longitude,
                 speed = if (hasSpeed()) speed else null,
                 accuracy = if (hasAccuracy()) accuracy else null,
+                // Other providers put the phone's own clock there.
+                satelliteTimeMs = time.takeIf { provider == LocationManager.GPS_PROVIDER && it >= EARLIEST_TIME_MS },
             ),
             age = (SystemClock.elapsedRealtime() - sinceStartMs).milliseconds,
         )
@@ -77,5 +79,8 @@ class AndroidLocationSource(context: Context) : LocationSource {
 
     private companion object {
         const val INTERVAL_MS = 1_000L
+
+        /** 1 January 2026. Old receivers can be off by 1,024 weeks, because satellites count only so far. */
+        const val EARLIEST_TIME_MS = 1_767_225_600_000L
     }
 }
