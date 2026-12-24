@@ -33,6 +33,28 @@ class GpxTest {
     }
 
     @Test
+    fun aLogOfVersion6_1StaysTheSame() {
+        val file = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <gpx version="1.1" creator="Colmena" xmlns="http://www.topografix.com/GPX/1/1" xmlns:tpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v2" xmlns:log="urn:com.kasahiro.colmena:trip-log:1">
+            <trk><trkseg>
+            <trkpt lat="25.7616798" lon="-80.1917902"><time>2026-12-23T23:59:59.500Z</time><extensions><tpx:TrackPointExtension><tpx:speed>13.4</tpx:speed></tpx:TrackPointExtension><log:accuracy>5.0</log:accuracy></extensions></trkpt>
+            </trkseg><trkseg>
+            <trkpt lat="25.7617000" lon="-80.1918000"><time>2026-12-24T00:01:40Z</time></trkpt>
+            </trkseg></trk></gpx>
+
+        """.trimIndent()
+        val expected = TripTrack(
+            listOf(
+                listOf(point(1_798_070_399_500, 25.7616798, -80.1917902, speed = 13.4f)),
+                listOf(point(1_798_070_500_000, 25.7617, -80.1918, speed = null, accuracy = null)),
+            ),
+        )
+        assertEquals(expected, Gpx.parse(file))
+        assertEquals(file, Gpx.write(expected))
+    }
+
+    @Test
     fun usesTheFieldsOfTheStandard() {
         val text = Gpx.write(track)
         assertContains(

@@ -24,12 +24,15 @@ the shared code already compiles for iOS, but there is no iOS app yet.
   corner of the road picture, or both next to each other. Experimental; other phones show the option greyed out.
 - **Trip log**, off until you turn it on in Settings: while you record, the app saves where the phone is and how fast it
   moves. The trip then shows its route as a line, distance, duration, average and top speed. More [below](#trip-log).
+- **Battery and heat log**, off until you turn it on in Settings: how battery, temperature and free space changed during a
+  recording, and how large the gaps between the clips are. For trying the app out. More [below](#battery-and-heat-log).
 - When nothing is being recorded, leaving the app releases the camera.
 
 The design and the reasons behind it are in [docs/PLAN.md](docs/PLAN.md) and, for background
 recording and settings, [docs/PLAN-V2.md](docs/PLAN-V2.md), which wins where they differ. Zoom and
 recording with both cameras are in [docs/PLAN-V3.md](docs/PLAN-V3.md), clips, trips and clean-up in
-[docs/PLAN-V5.md](docs/PLAN-V5.md), and the trip log in [docs/PLAN-V7.md](docs/PLAN-V7.md).
+[docs/PLAN-V5.md](docs/PLAN-V5.md), the trip log in [docs/PLAN-V7.md](docs/PLAN-V7.md), and the battery and heat log in
+[docs/PLAN-V9.md](docs/PLAN-V9.md).
 
 ## Download
 
@@ -62,6 +65,22 @@ side, but only one of them can use the camera at a time.
 - **Deleting:** "Delete trip log" on the page of a trip keeps the videos. Without that, the log goes with the last video of
   its trip, whoever deletes it. Turning the setting off keeps the logs you have.
 - It uses more battery, because the phone's GPS runs all the time.
+
+## Battery and heat log
+
+- **Off by default.** Turn it on under Settings, Log battery and heat, at the end of the page. It needs no permission.
+- **What you see** on the page of a trip: battery from and to, percent per hour, the highest and the average temperature,
+  heat warnings from Android, the longest gap between two clips, and two small charts.
+- **It shows what the whole phone used, not what Colmena used.** Android does not tell an app its own battery use. So the
+  screen and other apps are part of it, and the temperature is that of the battery.
+- **Drives while charging tell nothing about battery use.** The page then says so and shows no percent per hour. The same
+  goes for less than ten minutes, because the battery level comes in whole percent.
+- **What is stored:** one line about every 30 seconds, and at the start, at every new clip, when the screen or the charger is
+  turned on or off, and at the end. It has no location, picture or sound, is not part of backups, and stays in the app's
+  private storage.
+- **Sharing** makes a CSV file, for a spreadsheet for example. It names your phone model, the versions of Android and
+  Colmena, and when and with which settings you recorded.
+- **Deleting** works as with the trip log.
 
 ## Modules
 
@@ -128,6 +147,8 @@ you keep in `recordings-kept` next to it. Both are reachable over USB or `adb pu
   With only the approximate location allowed there is no route, distance or speed.
 - If you withdraw the location permission during a recording, or change it from precise to approximate, Android ends the
   app. The video and the log are recovered at the next launch. The switch in the app has no such effect.
+- The battery and heat log has no gaps between clips if you chose not to split recordings. Many phones do not tell some of the
+  figures, which are then missing. The log was tested only on an emulator.
 - The trip log was tested only on an emulator with simulated routes, so its accuracy and battery use on a real phone are
   unknown.
 - Tested on one phone only (POCO X3 NFC, Android 15).
