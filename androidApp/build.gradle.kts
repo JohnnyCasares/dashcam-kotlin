@@ -16,6 +16,9 @@ fun propertiesFrom(file: File) = Properties().apply { if (file.isFile) file.inpu
 val signing = propertiesFrom(rootProject.file("local.properties")).getProperty("dashcam.signing")
     ?.let { propertiesFrom(File(it)) }
 
+/** Phones know the app by this name, so it can never change again. The packages in the code have another one. */
+val APPLICATION_ID = "com.kasahiro.colmena"
+
 /** An optional extension of the app, only for the debug build. */
 val extras = findProject(":extras")
 
@@ -24,11 +27,11 @@ android {
     compileSdk { version = release(libs.versions.compileSdk.get().toInt()) }
 
     defaultConfig {
-        applicationId = "dev.dashcam.poc"
+        applicationId = APPLICATION_ID
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 8
-        versionName = "5.1"
+        versionCode = 9
+        versionName = "6.0"
     }
 
     buildTypes {
@@ -86,6 +89,10 @@ abstract class CheckRelease : DefaultTask() {
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val manifest: RegularFileProperty
 
+    /** With another one it would be a new app, without the videos of the old one. */
+    @get:Input
+    abstract val expectedId: Property<String>
+
     @get:Input
     abstract val projects: SetProperty<String>
 
@@ -113,8 +120,8 @@ abstract class CheckRelease : DefaultTask() {
 
     @TaskAction
     fun check() {
-        val nodes = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(manifest.get().asFile)
-            .documentElement.getElementsByTagName("*")
+        val root = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(manifest.get().asFile).documentElement
+        val nodes = root.getElementsByTagName("*")
         val elements = (0 until nodes.length).map { nodes.item(it) as Element }
         fun namesOf(filter: (Element) -> Boolean) = elements.filter(filter).map { it.getAttribute("android:name") }.toSet()
         val permissions = namesOf { it.tagName.startsWith("uses-permission") }
@@ -125,6 +132,7 @@ abstract class CheckRelease : DefaultTask() {
             allowedGroups.get().any { group == it || group.startsWith("$it.") }
         }
         val problems = mapOf(
+            "another app" to setOf(root.getAttribute("package")) - expectedId.get(),
             "new permissions" to permissions - allowedPermissions.get(),
             "missing permissions" to allowedPermissions.get() - permissions,
             "open to other apps" to exports - allowedExports.get(),
@@ -146,6 +154,7 @@ androidComponents {
             group = "verification"
             description = "Checks what the release may do and what it contains."
             manifest.set(variant.artifacts.get(SingleArtifact.MERGED_MANIFEST))
+            expectedId.set(APPLICATION_ID)
             projects.set(components.map { it.filterIsInstance<ProjectComponentIdentifier>().map { id -> id.projectPath } })
             libraryGroups.set(components.map { it.filterIsInstance<ModuleComponentIdentifier>().map { id -> id.group } })
             localLibraries.from(

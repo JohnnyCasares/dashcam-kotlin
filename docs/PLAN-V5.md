@@ -4,17 +4,19 @@ Extends the earlier plans; what is not mentioned stays. Words: a **trip** is eve
 
 ## 0. Separate test app (first commit)
 
-- Debug build type: `applicationIdSuffix = ".debug"`, `versionNameSuffix = "-dev"`. `androidApp/src/debug/res/values/strings.xml` sets `app_name` to `DashCam Dev`. The `namespace` and the shared signing block stay.
+- Debug build type: `applicationIdSuffix = ".debug"`, `versionNameSuffix = "-dev"`. `androidApp/src/debug/res/values/strings.xml` sets `app_name` to `Colmena Dev`. The `namespace` and the shared signing block stay.
 - No content provider authorities exist and the service intents are explicit, so the code needs no change.
-- **Launching changes:** the short name `.MainActivity` expands with the application id and no longer works. Use `dev.dashcam.poc.debug/dev.dashcam.poc.MainActivity`.
-- Docs: in PLAN.md section 9 set `P=dev.dashcam.poc.debug` and use the full activity name in `launch`; the `.MainActivity` calls in PLAN-V2 and PLAN-V3 follow. README: the debug build installs beside the release and keeps its own videos; the video path stays the release one.
+- **Launching changes:** the short name `.MainActivity` expands with the application id and no longer works. Use `com.kasahiro.colmena.debug/dev.dashcam.poc.MainActivity`.
+- Docs: in PLAN.md section 9 set `P=com.kasahiro.colmena.debug` and use the full activity name in `launch`; the `.MainActivity` calls in PLAN-V2 and PLAN-V3 follow. README: the debug build installs beside the release and keeps its own videos; the video path stays the release one.
 - Log tags and the wake lock name are the same in both apps. On the phone, filter logs with `--pid`, wake locks by uid, services and camera clients by the full package name.
 
 **Two apps still share one camera.** Opening the test app can take the camera from a recording in the release app and end it. Before every phone run, read-only:
 
 ```bash
-$A shell dumpsys activity services dev.dashcam.poc | grep -q 'isForeground=true' && echo "RELEASE IS RECORDING: STOP"
-$A shell dumpsys window | grep mCurrentFocus | grep -q 'dev.dashcam.poc/' && echo "RELEASE IS IN FRONT: STOP"
+for R in com.kasahiro.colmena dev.dashcam.poc; do   # the release since 6.0, and before
+  $A shell dumpsys activity services $R | grep -q 'isForeground=true' && echo "$R IS RECORDING: STOP"
+  $A shell dumpsys window | grep mCurrentFocus | grep -q " $R/" && echo "$R IS IN FRONT: STOP"
+done
 ```
 
 ## 1. Splitting a recording
@@ -238,7 +240,7 @@ fun tripsOf(clips): List<Trip>
 
 ## 9. Device tests
 
-Emulator as in PLAN-V3 section B8, 2 GB, Android 33, `P=dev.dashcam.poc.debug`. **Phone: only the rows marked "phone", only the .debug app, and only after both checks of section 0.** Never write to `dev.dashcam.poc`. Clean up with the app's own files only.
+Emulator as in PLAN-V3 section B8, 2 GB, Android 33, `P=com.kasahiro.colmena.debug`. **Phone: only the rows marked "phone", only the .debug app, and only after both checks of section 0.** Never write to `com.kasahiro.colmena` or `dev.dashcam.poc`. Clean up with the app's own files only.
 
 New helper, for neighbouring clips `$1` and `$2`. The end of the first clip must meet the start of the second:
 
@@ -250,7 +252,7 @@ seam(){ a=$(basename $1); b=$(basename $2); a=$(echo $a | cut -d_ -f4); b=$(echo
 
 | # | Test | Pass |
 |---|---|---|
-| 59 | Install debug beside a release build (emulator) | Two apps, "DashCam" and "DashCam Dev"; deleting in one leaves the other's files unchanged |
+| 59 | Install debug beside a release build (emulator) | Two apps, "Colmena" and "Colmena Dev"; deleting in one leaves the other's files unchanged |
 | 60 | `clip_seconds 20`, record 110 s with sound | 6 clips; every seam within +-50 ms; each clip starts with a keyframe and passes `check`; sum of durations equals the timer within 0.35 s (the timer is updated every 0.2 s, and the last frames arrive after the press; recordings without a switch differ as much); **sum of sound durations within 0.1 s of the sum of video** |
 | 61 phone | As 60 at each quality; also film a running stopwatch with tenths | As 60; stopwatch readings of last and first frame differ by at most 0.1 s. Highest keyframe distance noted |
 | 62 phone | Default 3 min, 20 min, Home and screen off for most of it | Continuous across clips; one camera opening in the event log; timer and notification run through; wake lock held |

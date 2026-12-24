@@ -1,4 +1,4 @@
-# DashCam
+# Colmena
 
 A proof-of-concept dashcam app in Kotlin Multiplatform. Mount the phone, press the red button, and
 every recording appears in the gallery, where it can be played and deleted. It works on Android;
@@ -33,8 +33,20 @@ recording with both cameras are in [docs/PLAN-V3.md](docs/PLAN-V3.md), clips, tr
 
 Get the APK from the [latest release](https://github.com/JohnnyCasares/dashcam-kotlin/releases/latest) and open it on
 a phone with Android 9 or newer. Android asks once to allow installing apps from your browser. Newer releases install
-over older ones and keep your videos. If you update from 4.1 or older with videos on the phone, the app first tells you
-that it can delete the oldest ones, and does not do so before you have answered.
+over older ones and keep your videos.
+
+### If you have DashCam 5.1 or older
+
+The app was called DashCam before version 6.0. **Colmena is a new app for Android and installs beside it.** It starts with
+its own settings and an empty gallery, because Android gives no app access to the videos of another one. Both work side by
+side, but only one of them can use the camera at a time.
+
+**Uninstalling DashCam deletes its videos.** To keep some, copy them to a computer first:
+
+1. Connect the phone by USB, tap the USB notification on the phone and choose **File transfer**.
+2. On the computer, open `Android/data/dev.dashcam.poc/files/Movies` on the phone.
+3. Copy the folders `recordings` and `recordings-kept`. The second one, with the videos you locked, exists since 5.0.
+4. Play one or two of the copies. Only then uninstall DashCam.
 
 ## Modules
 
@@ -61,8 +73,8 @@ adb install -r androidApp/build/outputs/apk/debug/androidApp-debug.apk
 ./gradlew :domain:compileKotlinIosArm64 :presentation:compileKotlinIosArm64
 ```
 
-The debug build is a separate app, **DashCam Dev** (`dev.dashcam.poc.debug`). It installs beside the release and keeps
-its own videos. Both share the camera: opening one can end a recording in the other.
+The debug build is a separate app, **Colmena Dev** (`com.kasahiro.colmena.debug`). It installs beside the release and
+keeps its own videos. Both share the camera: opening one can end a recording in the other.
 
 Settings can have an optional extra section in the debug build. Its code is not here: a line
 `dashcam.extras=/path/to/folder` in `local.properties` adds the modules of that folder to the build. Nothing else needs
@@ -71,8 +83,8 @@ them, and `:androidApp:checkRelease`, a part of every release build, stops a rel
 Tests on a real phone are described in section 9 of the plans, and section A7 of the third.
 Section B8 there sets up an emulator with two cameras.
 
-The release keeps its videos in `Android/data/dev.dashcam.poc/files/Movies/recordings` on the phone, and the ones you
-keep in `recordings-kept` next to it. Both are reachable over USB or `adb pull`.
+The release keeps its videos in `Android/data/com.kasahiro.colmena/files/Movies/recordings` on the phone, and the ones
+you keep in `recordings-kept` next to it. Both are reachable over USB or `adb pull`.
 
 ## Known limits
 
@@ -95,7 +107,6 @@ keep in `recordings-kept` next to it. Both are reachable over USB or `adb pull`.
 - Clips are deleted while the app is open or recording, not at the exact moment they become old. If the phone's clock
   is wrong by less than a week, they can go that much too early.
 - If all clips that may be deleted are too small to be worth it, recording stops when storage runs low.
-- Do not install 4.1 over 5.0: it would not show the clips you keep.
 - If the app is killed, the last seconds of the video can be missing, or a clip that had just begun cannot be played.
 - Turning the phone during a recording does not change the orientation of that video.
 - Tested on one phone only (POCO X3 NFC, Android 15).

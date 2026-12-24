@@ -35,7 +35,7 @@ object Strings {
 
     const val PERMISSION_TITLE = "Camera access needed"
     const val PERMISSION_TEXT =
-        "DashCam uses the camera to record and the microphone for sound. " +
+        "Colmena uses the camera to record and the microphone for sound. " +
             "Notifications show when a recording is running and let you stop it."
     const val PRIVACY_NOTE = "Videos stay on this phone."
     const val PERMISSION_DENIED_TITLE = "Camera access is turned off"
@@ -79,7 +79,7 @@ object Strings {
     const val USE_REAR_ONLY = "Use rear camera only"
     const val SOUND = "Sound"
     const val RECORD_SOUND_TEXT = "Can be changed at any time, also while recording."
-    const val MICROPHONE_NOT_ALLOWED = "DashCam may not use the microphone, so videos have no sound."
+    const val MICROPHONE_NOT_ALLOWED = "Colmena may not use the microphone, so videos have no sound."
     const val CLIP_LENGTH = "Clip length"
     const val CLIP_LENGTH_TEXT = "Long recordings are saved as several files, without gaps."
     const val DELETE_OLD = "Delete old videos"
