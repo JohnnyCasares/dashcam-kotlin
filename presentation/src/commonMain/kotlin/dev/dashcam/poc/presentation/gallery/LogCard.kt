@@ -56,6 +56,11 @@ internal fun <V : Any> LogCard(
             }
         }
     }
+}
+
+/** What the user is asked. Not in the list with the card, where it would close when the card is scrolled away. */
+@Composable
+internal fun <V : Any> LogQuestion(texts: LogTexts, state: LogUiState<V>, viewModel: LogViewModel<V>) {
     when (state.request) {
         LogRequest.Share -> ConfirmDialog(
             title = texts.shareTitle,

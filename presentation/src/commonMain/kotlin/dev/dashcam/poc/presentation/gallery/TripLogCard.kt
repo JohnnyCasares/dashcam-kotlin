@@ -51,6 +51,10 @@ internal fun TripLogCard(state: LogUiState<TripLogView>, isRunning: Boolean, vie
 }
 
 @Composable
+internal fun TripLogQuestion(state: LogUiState<TripLogView>, viewModel: TripLogViewModel) =
+    LogQuestion(texts, state, viewModel)
+
+@Composable
 private fun TripFigures(summary: TripSummary) {
     val usesMiles = usesMiles(Locale.current.region)
     Figures {

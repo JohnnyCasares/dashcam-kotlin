@@ -65,6 +65,10 @@ internal fun PhoneLogCard(state: LogUiState<PhoneLogView>, isRunning: Boolean, v
 }
 
 @Composable
+internal fun PhoneLogQuestion(state: LogUiState<PhoneLogView>, viewModel: PhoneLogViewModel) =
+    LogQuestion(texts, state, viewModel)
+
+@Composable
 private fun PhoneFigures(summary: PhoneLogSummary, usesFahrenheit: Boolean) = Figures {
     Figure(Strings.DURATION, formatDuration(summary.durationMs))
     val (from, to) = summary.batteryFrom to summary.batteryTo

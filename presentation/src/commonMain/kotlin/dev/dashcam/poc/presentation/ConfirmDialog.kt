@@ -1,11 +1,14 @@
 package dev.dashcam.poc.presentation
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 
 /** [isDestructive]: the decision cannot be undone. */
 @Composable
@@ -20,7 +23,8 @@ fun ConfirmDialog(
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text(title) },
-        text = { Text(text) },
+        // Large letters or a low screen leave room for a part of it only.
+        text = { Text(text, Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = {
             Button(
                 onClick = onConfirm,

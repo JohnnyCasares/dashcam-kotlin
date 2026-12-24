@@ -106,6 +106,8 @@ fun TripScreen(
         }
         GalleryMessages(state, viewModel, extension)
     }
+    if (hasTripLog) TripLogQuestion(tripLog.of(tripId), tripLogViewModel)
+    if (hasPhoneLog) PhoneLogQuestion(phoneLog.of(tripId), phoneLogViewModel)
 }
 
 @Composable
