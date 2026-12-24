@@ -1,5 +1,6 @@
 package dev.dashcam.poc
 
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.os.Bundle
@@ -28,7 +29,14 @@ class MainActivity : ComponentActivity() {
         }
         container = (application as DashCamApplication).container(recordingLimits(), splitOverrides(), cleanupClock())
         container.permissions.attach(this)
+        // A later one is a repetition: Android restores the pages itself.
+        if (savedInstanceState == null) followLink(intent)
         setContent { DashCamApp(container.dependencies, container.platformViews) }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        followLink(intent)
     }
 
     override fun onStart() {
@@ -44,6 +52,10 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         container.permissions.detach(this)
         super.onDestroy()
+    }
+
+    private fun followLink(intent: Intent) {
+        intent.getStringExtra(EXTRA_LINK)?.let { container.extension?.onLink(it) }
     }
 
     /** Debug builds accept other limits as launch extras, to test low storage on a real phone. */
@@ -76,6 +88,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private companion object {
+        /** For [dev.dashcam.poc.presentation.AppExtension.onLink]. */
+        const val EXTRA_LINK = "link"
         const val EXTRA_MIN_FREE_START = "min_free_start"
         const val EXTRA_MIN_FREE_CONTINUE = "min_free_continue"
         const val EXTRA_CLIP_SECONDS = "clip_seconds"

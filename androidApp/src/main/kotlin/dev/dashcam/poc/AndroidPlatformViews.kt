@@ -53,13 +53,14 @@ class AndroidPlatformViews(
     @Composable
     override fun VideoPlayer(
         clipIds: List<String>,
+        startMs: Long,
         onClipChanged: (String) -> Unit,
         onError: () -> Unit,
         modifier: Modifier,
     ) {
         val currentOnClipChanged by rememberUpdatedState(onClipChanged)
         val currentOnError by rememberUpdatedState(onError)
-        PlaylistPlayer(clipIds, files, { currentOnClipChanged(it) }, { currentOnError() }, modifier)
+        PlaylistPlayer(clipIds, startMs, files, { currentOnClipChanged(it) }, { currentOnError() }, modifier)
     }
 
     @Composable
@@ -72,6 +73,7 @@ class AndroidPlatformViews(
 @Composable
 private fun PlaylistPlayer(
     clipIds: List<String>,
+    startMs: Long,
     files: RecordingFiles,
     onClipChanged: (String) -> Unit,
     onError: () -> Unit,
@@ -95,7 +97,7 @@ private fun PlaylistPlayer(
                         mediaItem?.let { onClipChanged(it.mediaId) }
                     }
                 })
-                setMediaItems(clipIds.map(::mediaItem))
+                setMediaItems(clipIds.map(::mediaItem), /* startIndex = */ 0, startMs)
                 playWhenReady = true
                 prepare()
             }

@@ -30,8 +30,8 @@ import dev.dashcam.poc.presentation.settings.SettingsViewModel
 private sealed interface Opened {
     data class Trip(val tripId: Long) : Opened
 
-    /** [tripId] is the trip screen to go back to, or null for the gallery. */
-    data class Player(val clipId: String, val tripId: Long?) : Opened
+    /** [origin] is what to go back to, or null for the gallery. */
+    data class Player(val clipId: String, val startMs: Long, val origin: Opened?) : Opened
 
     data object Extension : Opened
 }
@@ -47,15 +47,26 @@ private val openedSaver = Saver<Opened?, String>(
             null -> ""
             is Opened.Trip -> "$TRIP_PREFIX${opened.tripId}"
             Opened.Extension -> EXTENSION_KEY
-            is Opened.Player -> "$PLAYER_PREFIX${opened.tripId ?: ""}:${opened.clipId}"
+            is Opened.Player -> {
+                val origin = when (val origin = opened.origin) {
+                    is Opened.Trip -> "${origin.tripId}"
+                    Opened.Extension -> EXTENSION_KEY
+                    else -> ""
+                }
+                "$PLAYER_PREFIX$origin:${opened.startMs}:${opened.clipId}"
+            }
         }
     },
     restore = { key ->
         when {
             key.startsWith(TRIP_PREFIX) -> Opened.Trip(key.removePrefix(TRIP_PREFIX).toLong())
             key.startsWith(PLAYER_PREFIX) -> {
-                val (tripId, clipId) = key.removePrefix(PLAYER_PREFIX).split(':', limit = 2)
-                Opened.Player(clipId, tripId.toLongOrNull())
+                val (origin, startMs, clipId) = key.removePrefix(PLAYER_PREFIX).split(':', limit = 3)
+                Opened.Player(
+                    clipId,
+                    startMs.toLong(),
+                    if (origin == EXTENSION_KEY) Opened.Extension else origin.toLongOrNull()?.let(Opened::Trip),
+                )
             }
             key == EXTENSION_KEY -> Opened.Extension
             else -> null
@@ -116,6 +127,10 @@ fun DashCamApp(dependencies: AppDependencies, platformViews: PlatformViews) {
 
     val extension = dependencies.extension
     val onOpenExtension = { opened = Opened.Extension }
+    if (extension != null) {
+        val wantsToOpen by extension.wantsToOpen.collectAsStateWithLifecycle()
+        LaunchedEffect(wantsToOpen) { if (wantsToOpen) onOpenExtension() }
+    }
 
     DashCamTheme {
         Box(Modifier.fillMaxSize().background(DashCamColors.Background)) {
@@ -139,7 +154,7 @@ fun DashCamApp(dependencies: AppDependencies, platformViews: PlatformViews) {
                                 recordingBar = recordingBar,
                                 question = cleanupQuestion,
                                 onOpenTrip = { opened = Opened.Trip(it.id) },
-                                onOpenClip = { opened = Opened.Player(it.id, tripId = null) },
+                                onOpenClip = { opened = Opened.Player(it.id, startMs = 0, origin = null) },
                                 onBack = { pages.slideTo(MainPage.Record) },
                             )
                             MainPage.Record -> RecordScreen(
@@ -171,18 +186,39 @@ fun DashCamApp(dependencies: AppDependencies, platformViews: PlatformViews) {
                         extension = extension,
                         onOpenExtension = onOpenExtension,
                         recordingBar = recordingBar,
-                        onOpenClip = { opened = Opened.Player(it.id, current.tripId) },
+                        onOpenClip = { opened = Opened.Player(it.id, startMs = 0, origin = current) },
                         onBack = { opened = null },
                     )
                 }
-                Opened.Extension -> extension?.Pages(platformViews, recordingBar, onClose = { opened = null })
+                // Keeps the page while a video is open that was opened from there.
+                Opened.Extension -> savedScreens.SaveableStateProvider(EXTENSION_KEY) {
+                    fun close() {
+                        savedScreens.removeState(EXTENSION_KEY)
+                        opened = null
+                    }
+                    extension?.Pages(
+                        platformViews,
+                        recordingBar,
+                        ExtensionNavigation(
+                            onClose = ::close,
+                            onOpenSettings = {
+                                pages.jumpTo(MainPage.Settings)
+                                close()
+                            },
+                            onOpenClip = { clipId, startMs ->
+                                opened = Opened.Player(clipId, startMs, origin = Opened.Extension)
+                            },
+                        ),
+                    )
+                }
                 is Opened.Player -> PlayerScreen(
                     clipId = current.clipId,
+                    startMs = current.startMs,
                     viewModel = galleryViewModel,
                     platformViews = platformViews,
                     extension = extension,
                     onOpenExtension = onOpenExtension,
-                    onBack = { opened = current.tripId?.let(Opened::Trip) },
+                    onBack = { opened = current.origin },
                 )
             }
         }

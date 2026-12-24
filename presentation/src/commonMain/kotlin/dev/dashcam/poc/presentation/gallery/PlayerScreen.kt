@@ -25,10 +25,11 @@ import dev.dashcam.poc.presentation.Strings
 import dev.dashcam.poc.presentation.TopBar
 import dev.dashcam.poc.presentation.formatDate
 
-/** Plays a clip, and then the rest of its trip. */
+/** Plays a clip from [startMs], and then the rest of its trip. */
 @Composable
 fun PlayerScreen(
     clipId: String,
+    startMs: Long,
     viewModel: GalleryViewModel,
     platformViews: PlatformViews,
     extension: AppExtension?,
@@ -67,6 +68,7 @@ fun PlayerScreen(
                     }
                 else -> platformViews.VideoPlayer(
                     clipIds = playlist,
+                    startMs = startMs,
                     onClipChanged = { currentId = it },
                     onError = { failed = true },
                     modifier = Modifier.fillMaxWidth().weight(1f),

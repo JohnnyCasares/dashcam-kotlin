@@ -8,10 +8,11 @@ interface PlatformViews {
     @Composable
     fun CameraPreview(modifier: Modifier)
 
-    /** Plays [clipIds] one after another; [onClipChanged] also reports the first. */
+    /** Plays [clipIds] one after another, from [startMs] of the first; [onClipChanged] also reports the first. */
     @Composable
     fun VideoPlayer(
         clipIds: List<String>,
+        startMs: Long,
         onClipChanged: (String) -> Unit,
         onError: () -> Unit,
         modifier: Modifier,

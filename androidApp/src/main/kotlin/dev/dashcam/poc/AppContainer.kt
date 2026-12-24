@@ -48,7 +48,7 @@ class AppContainer(context: Context, limits: RecordingLimits, splitOverrides: Sp
     private val recorder = CameraXVideoRecorder(context, files, scope, splitOverrides)
     private val preferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val settings = PreferencesSettingsRepository(preferences)
-    private val extension = appExtension(context)
+    val extension = appExtension(context)
     private val cleanup = VideoCleanup(
         repository,
         settings,
@@ -92,7 +92,7 @@ class AppContainer(context: Context, limits: RecordingLimits, splitOverrides: Sp
     val platformViews = AndroidPlatformViews(recorder.previewStream, recorder.displayRotation, files)
 
     init {
-        extension?.start(repository, session.state, tripLogs.finished)
+        extension?.start(repository, session.state, settings.settings, tripLogs.finished)
         scope.launch { logSession() }
         scope.launch { tripLogger.state.collect { Log.i(TAG, "tripLog=$it") } }
         scope.launch { loadRecordings() }

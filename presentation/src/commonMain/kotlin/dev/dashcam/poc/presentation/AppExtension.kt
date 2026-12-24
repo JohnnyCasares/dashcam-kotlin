@@ -1,12 +1,27 @@
 package dev.dashcam.poc.presentation
 
 import androidx.compose.runtime.Composable
+import dev.dashcam.poc.domain.AppSettings
 import dev.dashcam.poc.domain.FinishedTripLogs
 import dev.dashcam.poc.domain.Recording
 import dev.dashcam.poc.domain.RecordingRepository
 import dev.dashcam.poc.domain.SessionState
 import dev.dashcam.poc.domain.Trip
 import kotlinx.coroutines.flow.StateFlow
+
+/** Where the pages of an extension can lead. */
+class ExtensionNavigation(
+    val onClose: () -> Unit,
+    val onOpenSettings: () -> Unit,
+    /** Plays the video from there; Back returns to the pages as they were. */
+    val onOpenClip: (clipId: String, startMs: Long) -> Unit,
+)
+
+/** The running app, for the background work of an extension. */
+interface ExtensionHost {
+    /** Calls [AppExtension.start] if that has not happened yet, without showing anything. Only on the main thread. */
+    fun startExtension()
+}
 
 /** What a build can add: a first section of Settings with pages of its own, and a line to every video. */
 interface AppExtension {
@@ -16,8 +31,19 @@ interface AppExtension {
     /** The last sentence of the text that asks for the permissions. */
     val permissionNote: String
 
+    /** True while its pages want to be opened, after [onLink]. Showing [Pages] ends it. */
+    val wantsToOpen: StateFlow<Boolean>
+
     /** Called once, before anything else. Must return quickly: the app is being opened to record. */
-    fun start(repository: RecordingRepository, session: StateFlow<SessionState>, tripLogs: FinishedTripLogs)
+    fun start(
+        repository: RecordingRepository,
+        session: StateFlow<SessionState>,
+        settings: StateFlow<AppSettings>,
+        tripLogs: FinishedTripLogs,
+    )
+
+    /** The app was opened with [link], for example from a notification of the extension. */
+    fun onLink(link: String)
 
     fun onGalleryOpened()
 
@@ -32,7 +58,7 @@ interface AppExtension {
 
     /** Fills the screen on top of the main pages, and handles Back itself. */
     @Composable
-    fun Pages(platformViews: PlatformViews, recordingBar: @Composable () -> Unit, onClose: () -> Unit)
+    fun Pages(platformViews: PlatformViews, recordingBar: @Composable () -> Unit, navigation: ExtensionNavigation)
 
     /** Below a clip, on its card and in the player. */
     @Composable
