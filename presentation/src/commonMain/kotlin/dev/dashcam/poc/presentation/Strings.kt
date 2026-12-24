@@ -87,13 +87,7 @@ object Strings {
     const val MICROPHONE_NOT_ALLOWED = "Colmena may not use the microphone, so videos have no sound."
     const val TRIP_LOG = "Trip log"
     const val LOG_TRIPS = "Log trips"
-    const val LOG_TRIPS_TEXT =
-        "Saves where you drive and how fast while you record. Stays on this phone. Uses more battery."
     const val LOG_TRIPS_TITLE = "Log your trips?"
-    const val LOG_TRIPS_DETAILS =
-        "While you record, Colmena saves where the phone is, when, and how fast it moves. The log stays on this " +
-            "phone until you delete it or the last video of its trip is gone. Android will ask you to allow the " +
-            "location; choose the precise one to get a route."
     const val ALLOW_PRECISE = "Allow precise location"
     const val DISTANCE = "Distance"
     const val DURATION = "Duration"
@@ -177,6 +171,17 @@ object Strings {
         TripLogState.TurnedOff -> "Trip log: location is turned off"
         TripLogState.NotAllowed -> "Trip log: location is not allowed"
         TripLogState.Unavailable -> "Trip log: not available"
+    }
+
+    /** With what to say instead of that it stays on this phone, if anything. */
+    fun logTripsText(note: String?) =
+        "Saves where you drive and how fast while you record. ${note ?: "Stays on this phone."} Uses more battery."
+
+    fun logTripsDetails(note: String?): String {
+        val whereItStays =
+            note ?: "The log stays on this phone until you delete it or the last video of its trip is gone."
+        return "While you record, Colmena saves where the phone is, when, and how fast it moves. $whereItStays " +
+            "Android will ask you to allow the location; choose the precise one to get a route."
     }
 
     fun tripLogProblem(problem: TripLogProblem) = when (problem) {

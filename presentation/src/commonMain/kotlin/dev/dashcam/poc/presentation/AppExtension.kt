@@ -31,6 +31,9 @@ interface AppExtension {
     /** The last sentence of the text that asks for the permissions. */
     val permissionNote: String
 
+    /** Says instead that the trip log stays on this phone, where the user turns it on. Null keeps the usual sentence. */
+    val tripLogNote: String? get() = null
+
     /** True while its pages want to be opened, after [onLink]. Showing [Pages] ends it. */
     val wantsToOpen: StateFlow<Boolean>
 

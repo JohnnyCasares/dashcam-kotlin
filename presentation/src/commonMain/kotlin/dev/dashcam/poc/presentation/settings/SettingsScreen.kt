@@ -54,6 +54,7 @@ import dev.dashcam.poc.presentation.formatSize
 fun SettingsScreen(
     viewModel: SettingsViewModel,
     extension: (@Composable () -> Unit)?,
+    tripLogNote: String?,
     recordingBar: @Composable () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -78,7 +79,7 @@ fun SettingsScreen(
     if (state.tripLog.isExplained) {
         ConfirmDialog(
             title = Strings.LOG_TRIPS_TITLE,
-            text = Strings.LOG_TRIPS_DETAILS,
+            text = Strings.logTripsDetails(tripLogNote),
             confirm = Strings.TURN_ON,
             isDestructive = false,
             onConfirm = viewModel::confirmLogTrips,
@@ -108,7 +109,7 @@ fun SettingsScreen(
             }
             camerasSection(state, viewModel)
             soundSection(state.sound, viewModel::setSound)
-            tripLogSection(state.tripLog, viewModel)
+            tripLogSection(state.tripLog, tripLogNote, viewModel)
             videosSection(state, viewModel)
             item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle(Strings.PHONE_LOG) }
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -147,7 +148,7 @@ private fun SoundCard(sound: SoundUiState, onChange: (Boolean) -> Unit) {
     }
 }
 
-private fun LazyGridScope.tripLogSection(tripLog: TripLogSettingUiState, viewModel: SettingsViewModel) {
+private fun LazyGridScope.tripLogSection(tripLog: TripLogSettingUiState, note: String?, viewModel: SettingsViewModel) {
     item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle(Strings.TRIP_LOG) }
     item(span = { GridItemSpan(maxLineSpan) }) {
         SwitchCard(
@@ -162,7 +163,7 @@ private fun LazyGridScope.tripLogSection(tripLog: TripLogSettingUiState, viewMod
             },
             onButton = viewModel::allowLocation,
         ) {
-            Detail(Strings.LOG_TRIPS_TEXT)
+            Detail(Strings.logTripsText(note))
             tripLog.problem?.let { Warning(Strings.tripLogProblem(it)) }
         }
     }

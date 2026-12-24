@@ -524,4 +524,27 @@ class SettingsViewModelTest {
         viewModel.setLogPhone(false)
         assertFalse(state.logsPhone)
     }
+
+    @Test
+    fun aBuildCanSaySomethingElseAboutWhereTheTripLogStays() {
+        assertEquals(
+            "Saves where you drive and how fast while you record. Stays on this phone. Uses more battery.",
+            Strings.logTripsText(note = null),
+        )
+        assertEquals(
+            "While you record, Colmena saves where the phone is, when, and how fast it moves. The log stays on this " +
+                "phone until you delete it or the last video of its trip is gone. Android will ask you to allow the " +
+                "location; choose the precise one to get a route.",
+            Strings.logTripsDetails(note = null),
+        )
+        assertEquals(
+            "Saves where you drive and how fast while you record. A note. Uses more battery.",
+            Strings.logTripsText("A note."),
+        )
+        assertEquals(
+            "While you record, Colmena saves where the phone is, when, and how fast it moves. A note. Android will ask " +
+                "you to allow the location; choose the precise one to get a route.",
+            Strings.logTripsDetails("A note."),
+        )
+    }
 }
