@@ -198,7 +198,7 @@ class PreferencesSettingsRepositoryTest {
 }
 
 /** Only strings are supported, which is all the repository uses. */
-private class InMemoryPreferences : SharedPreferences {
+internal class InMemoryPreferences : SharedPreferences {
     private val values = mutableMapOf<String, Any?>()
 
     override fun getString(key: String, defValue: String?) = values[key] as String? ?: defValue

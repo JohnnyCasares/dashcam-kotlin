@@ -183,19 +183,27 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
             val supported = CameraMode.entries.associateWith { dependencies.capabilities.supportedQualities(it) }
             phone.update { it.copy(supportedQualities = supported) }
         }
-        viewModelScope.launch {
-            val zoom = dependencies.settings.settings.value.zoom
-            val lowPictureRates = CameraMode.entries.associateWith { dependencies.capabilities.lowPictureRate(it, zoom) }
-            phone.update { it.copy(lowPictureRates = lowPictureRates) }
-        }
+        viewModelScope.launch { askForLowPictureRates() }
+    }
+
+    private suspend fun askForLowPictureRates() {
+        val zoom = dependencies.settings.settings.value.zoom
+        val lowPictureRates = CameraMode.entries.associateWith { dependencies.capabilities.lowPictureRate(it, zoom) }
+        phone.update { it.copy(lowPictureRates = lowPictureRates) }
     }
 
     fun selectQuality(quality: VideoQuality) {
         viewModelScope.launch { dependencies.settings.setVideoQuality(quality) }
     }
 
+    /** Choosing the low rate once more tries it again on a camera that did not work with it. */
     fun selectPictureRate(rate: PictureRate) {
-        viewModelScope.launch { dependencies.settings.setPictureRate(rate) }
+        viewModelScope.launch {
+            // First, because the setting itself can open the camera again.
+            if (rate == PictureRate.Low) dependencies.capabilities.retryLowPictureRate()
+            dependencies.settings.setPictureRate(rate)
+            askForLowPictureRates()
+        }
     }
 
     fun selectCameraMode(mode: CameraMode) {

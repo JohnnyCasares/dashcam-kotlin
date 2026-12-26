@@ -10,6 +10,7 @@ import dev.dashcam.poc.domain.HeatStatus
 import dev.dashcam.poc.domain.Notice
 import dev.dashcam.poc.domain.LowPictureRate
 import dev.dashcam.poc.domain.PictureRate
+import dev.dashcam.poc.domain.RateObstacle
 import dev.dashcam.poc.domain.RetentionPeriod
 import dev.dashcam.poc.domain.RetentionUnit
 import dev.dashcam.poc.domain.Sound
@@ -304,8 +305,13 @@ object Strings {
         PictureRate.Low -> "$lowRate"
     }
 
-    fun rateGivenUp(lowRate: Int) =
-        "The camera did not work with $lowRate. Recording with 30 until Colmena is started again."
+    fun rateObstacle(obstacle: RateObstacle, lowRate: Int) = when (obstacle) {
+        RateObstacle.SlowStart ->
+            "The camera started too slowly with $lowRate, so it uses 30 for now. When it starts next, Colmena tries " +
+                "$lowRate again."
+        RateObstacle.DoesNotWork ->
+            "The camera did not work with $lowRate, so Colmena uses 30. To try $lowRate again, choose it once more."
+    }
 
     fun pictureRateDescription(rate: PictureRate) = when (rate) {
         PictureRate.Normal -> "Best for fast things"
@@ -353,7 +359,7 @@ object Strings {
 
     /** Names only what can be chosen: [lowRate] is what both cameras can do, if they can. */
     fun dualCost(lowRate: LowPictureRate?): String {
-        val fewerPictures = if (lowRate == null || lowRate.isGivenUp) {
+        val fewerPictures = if (lowRate == null || lowRate.obstacle == RateObstacle.DoesNotWork) {
             "."
         } else {
             " first, then ${lowRate.perSecond} pictures per second."

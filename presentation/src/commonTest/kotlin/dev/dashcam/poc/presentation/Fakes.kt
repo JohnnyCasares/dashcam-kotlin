@@ -386,6 +386,12 @@ class FakeCameraCapabilities : CameraCapabilities {
         zoom is Zoom.WideLens -> lowRateOfWideLens
         else -> lowRate
     }
+
+    override fun retryLowPictureRate() {
+        lowRate = lowRate?.copy(obstacle = null)
+        lowRateOfWideLens = lowRateOfWideLens?.copy(obstacle = null)
+        lowRateOfBoth = lowRateOfBoth?.copy(obstacle = null)
+    }
 }
 
 fun recording(

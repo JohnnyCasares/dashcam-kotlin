@@ -110,10 +110,21 @@ interface CameraCapabilities {
      * Null if there is no such rate, and then [mode] always records as with [PictureRate.Normal].
      */
     suspend fun lowPictureRate(mode: CameraMode, zoom: Zoom): LowPictureRate?
+
+    /** Forgets every [RateObstacle]. A recording that is running goes on as it is. */
+    fun retryLowPictureRate()
 }
 
 data class LowPictureRate(
     val perSecond: Int,
-    /** The camera did not work with it, so until the next launch it records as with [PictureRate.Normal]. */
-    val isGivenUp: Boolean = false,
+    /** Why the camera records as with [PictureRate.Normal] all the same. */
+    val obstacle: RateObstacle? = null,
 )
+
+enum class RateObstacle {
+    /** The camera took too long to open with it, which can be chance. It is tried again when the camera opens next. */
+    SlowStart,
+
+    /** The camera did not work with it. */
+    DoesNotWork,
+}

@@ -15,9 +15,9 @@ the shared code already compiles for iOS, but there is no iOS app yet.
 - **Keep** a clip with the lock next to it, and it is never deleted automatically.
 - **Settings** offers three video qualities, from about 4.5 GB down to 1 GB per hour, and shows how
   much recording time is left with each. A change during a recording applies to the next one.
-- **15 instead of 30 pictures per second**, if the camera can do that, so that the phone stays cooler: on the one phone we
-  measured, recording with the rear camera took 30 % less processor time. Fast things, such as the number plates of other cars, are recorded
-  less well. You choose it in Settings, and it counts from the next recording.
+- **15 instead of 30 pictures per second**, if the camera can do that, so that the phone stays cooler. On our test phone,
+  15 pictures per second kept the case about 3 °C cooler after 20 minutes than 30. Fast things, such as the number plates
+  of other cars, are recorded less well. You choose it in Settings, and it counts from the next recording.
 - **The recording notification says when the phone gets warm, hot or very hot**, also while you use another app. Colmena
   does nothing about it by itself yet, except for the advice when it is very hot.
 - **Slide** right for the gallery and left for the settings, or use the buttons. A running recording goes on.

@@ -40,20 +40,26 @@ Measured on a phone with Android 15, with version 6.2, compiled ahead as in a re
 No pause and no lost picture in any of them.
 
 - **Fewer pictures is what counts: 30 % less for the whole phone.** The work is done per picture, not per pixel.
-- **A smaller or a stopped preview saves the processor nothing.** It may still save heat in the camera's image processor and the memory, which processor time does not show. That is being measured, see the next table.
+- **A smaller or a stopped preview saves the processor nothing.** It may still save heat in the camera's image processor and the memory, which processor time does not show. See the next table.
 - An earlier run showed that being in front, behind, or with the screen off makes no difference either: 162, 157 and 162.
 - One short run each, so differences of a few points mean nothing.
 - **Processor time is not heat.** The image processor, the encoder's own hardware and the display are not in it.
 
-Temperature, one camera, 20 minutes each, screen off, same temperature at the start:
+Temperature, on the same phone: one camera, no sound, screen off, on the charger with a full battery, 20 minutes each after cooling to the same start (sensor of the case: 27.8 to 28.3 C). Mean of the last 5 minutes:
 
-| | Sensor of the case | Battery |
-|---|---|---|
-| As today | 28.3 to 31.9 C | 26.0 to 27.1 C |
-| As today, again | (follows) | (follows) |
-| Preview 640x360 (way A) | (follows) | (follows) |
-| Preview stopped (way B) | (follows) | (follows) |
-| 15 pictures | (follows) | (follows) |
+| | Sensor near the camera | Sensor near the case | Battery | Change of the battery |
+|---|---|---|---|---|
+| As in 6.2, first run | 37.8 C | 31.8 C | 27.0 C | +1.1 |
+| As in 6.2, again as the last run | 37.1 C | 31.2 C | 26.3 C | +1.4 |
+| Smaller preview (way A) | 36.6 C | 30.8 C | 26.0 C | +1.8 |
+| **15 pictures** | **32.5 C** | **28.3 C** | **24.9 C** | **-0.4** |
+| 15 pictures and smaller preview | 32.0 C | 27.8 C | 24.4 C | -0.1 |
+
+No pause above 100 ms in any run. The longest time between two pictures was 33 ms at 30 and 66 ms at 15.
+
+- **15 pictures keep the case about 3 C cooler.**
+- **The smaller preview is not certain to help:** it differs by 0.4 to 1.0 C, and the two equal runs already differ by 0.6 C. So with one camera it is not built.
+- Way B has no temperature run. With both cameras nothing was measured on a phone.
 
 Why, from our code and the sources of CameraX 1.7.0:
 
@@ -75,14 +81,15 @@ Why, from our code and the sources of CameraX 1.7.0:
 **Fewer pictures, the first step.** `VideoCapture.Builder.setTargetFrameRate` sets the rate when the camera opens. `CameraInfo.getSupportedFrameRateRanges(SessionConfig)` says which ranges work with preview and video together. The test phone runs at 30-30 and offers 15-15 and 8-30, but not 24. So: **ask the camera and choose.** Only a low *upper* end saves anything in daylight, so 8-30 is of no use. First choice 15-15, otherwise the highest range that ends between 15 and 24, otherwise the setting is hidden, because Android guarantees none of them.
 
 - The rate is part of `CameraConfig`, so a changed setting opens the camera again between recordings, as a changed quality does.
-- **If opening with the chosen rate fails, the camera is opened once more as in 6.2.** The recording then runs at 30, and the log and the page say 30.
+- **If opening with the chosen rate fails, the camera is opened once more as in 6.2.** The recording then runs at 30, and the log and the page say 30. After one slow start Settings says that 15 is tried again when the camera starts next.
+- **If the camera opens with 15 but delivers nothing, that recording is lost.** So this is remembered for the camera until Colmena or Android is updated. Choosing 15 once more in Settings tries it again.
 - At 15 the time between two pictures is 67 ms, not 33. Texts such as "a gap of about 33 ms is normal" go by the real rate. A pause still counts from 100 ms on.
 
 During a recording, `CameraControl.applyCamera2InteropAsync` can set [`CONTROL_AE_TARGET_FPS_RANGE`](https://developer.android.com/reference/android/hardware/camera2/CaptureRequest#CONTROL_AE_TARGET_FPS_RANGE) without opening the camera again. But if the phone lists this key in [`getAvailableSessionKeys()`](https://developer.android.com/reference/android/hardware/camera2/CameraCharacteristics#getAvailableSessionKeys%28%29), a change can cause "a delay/glitch". Rule: **changed during a recording only if the key is not listed there; otherwise from the next recording.** That the change in the middle of a recording causes no pause must be measured on its own.
 
 What 15 pictures cost: at 100 km/h a car moves 0.9 m between two pictures at 30 a second, and 1.9 m at 15. There are half as many chances of a sharp number plate. In the dark a fixed 15 lets the camera expose longer, so moving things can blur more.
 
-**The preview stream, only if the temperature run shows a difference larger than between two equal runs.** Four ways:
+**The preview stream, only if a temperature run shows a difference larger than between two equal runs.** With one camera way A does not, see section 2. Four ways:
 
 | Way | Cost for the user | Risk for the recording |
 |---|---|---|
@@ -130,6 +137,7 @@ One class, `CoolMode` in `:domain`, turns readings into a level. It is pure, so 
 - **Location every 5 seconds** is changed inside the location source, without ending the flow, so no new segment begins (that takes 30 seconds without a position). The signal counts as lost after three intervals, but not before the 10 seconds of today. Curves get slightly shorter.
 - **No step switches the sound off or pauses the trip log.** Both would lose something the user asked for, for a saving nobody has shown.
 - With both cameras some steps are different, see section 10.
+- **Android's heat service can hang.** Colmena waits 10 seconds for an answer at most. Then it shows no level, because an old warning may no longer be true, and the log has rows without heat. The recording never waits for it.
 - An error in `CoolMode` or a refused change means: the recording goes on as it is, and the log says so.
 
 **Reading the phone.** The log and cool mode share one reader that keeps its last answer for 10 seconds. Today every log row asks for the headroom itself; two askers could make the phone answer with no number. No timer: as with the log, the recording's own progress is the clock.
@@ -169,7 +177,7 @@ The app cannot log a drive with navigation alone, because the log belongs to a r
 
 | Question | Answered by |
 |---|---|
-| How much 15 pictures and ways A and B save in heat | The temperature runs. The battery current would tell more, but only without a cable. The computer cannot pause the charger of the test phone, so: unplug it by hand, and read the current from our own log afterwards |
+| How much way B saves in heat, and what 15 pictures save on a drive with the screen on | Temperature runs. The battery current would tell more, but only without a cable. The computer cannot pause the charger of the test phone, so: unplug it by hand, and read the current from our own log afterwards |
 | Whether the change to 15 pictures **during** a recording causes a pause, and on other phones than the test phone | Longest pause per clip in the log |
 | Which ranges and session keys other phones have, and whether they stabilise | Read-only: `adb shell dumpsys media.camera` |
 | Whether the battery rule comes early enough | The first logs. A battery warms up later than the processor |
@@ -186,10 +194,10 @@ Each is a commit of its own. Steps 7 to 12 are built only if a measurement shows
 | 1 | Log: new columns and events, reader by column names, two lines on the trip page | Built. Everything else is judged with it |
 | 2 | **Setting: 15 pictures a second from the next recording** | Built for one camera. **30 % less processor time** |
 | 3 | `CoolMode` without any step: only the level in the log and the line in the notification | Built. Shows on normal drives when it would act |
-| 4 | **Step 2 with both cameras, and the text at "Front and rear"** | Built. Helps in the hardest case |
+| 4 | **Step 2 with both cameras, and the text at "Front and rear"** | Built, except for the words in the alert, see section 10. Helps in the hardest case |
 | 5 | Both cameras: do not draw the preview while nobody looks | Built. No pause on an emulator, see section 10 |
 | 6 | Automatic: a recording starts with 15 pictures at level 2, with one camera or both. With one camera it also changes during the recording, where the phone allows it | |
-| 7 | Way A, smaller preview | With both cameras it also makes the pictures of both cameras smaller, so it can be worth building for them alone |
+| 7 | Way A, smaller preview | **Not built for one camera**: no certain difference. With both cameras it also makes the pictures of both cameras smaller, so it can be worth building for them alone |
 | 8 | Way B with one camera, preview stream off while behind | Must save enough beyond way A |
 | 9 | Our own code: once a second while behind, and no record page state without a page | Probably small |
 | 10 | Automatic: location every 5 seconds | Probably the least useful |
@@ -231,7 +239,7 @@ On a real phone, because the emulator has neither its camera nor its heat:
 | 141 | A phone without heat reports: the battery rule acts |
 | 142 | 15 against 30 pictures, by day and by night: is a number plate still readable? |
 
-For both cameras, on an emulator that has two; numbers go on after those of plan v11:
+For both cameras, on an emulator that has two. The numbers from 143 to 157 belong to another plan:
 
 | No. | Test |
 |---|---|
@@ -310,7 +318,7 @@ If it is built: only with "Cool mode" on Automatic, only after two minutes at le
 | The camera reports an error, or delivers nothing for 5 seconds | The recording ends and is saved, and an alert appears. **It does not begin again by itself**, see plan v2 |
 | The phone switches off | Finished clips are complete. The open one is recovered at the next start, perhaps without its last seconds |
 
-New, with step 4: if the level was 2 or 3, the alert adds "The phone was hot" or "The phone was very hot". It does not say that this was the reason, because nobody knows.
+Not built yet: if the level was 2 or 3, the alert adds "The phone was hot" or "The phone was very hot". It does not say that this was the reason, because nobody knows.
 
 **Text at "Front and rear":**
 

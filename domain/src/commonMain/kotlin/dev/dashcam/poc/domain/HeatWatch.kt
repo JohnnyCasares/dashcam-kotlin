@@ -24,7 +24,7 @@ class HeatWatch(
 ) {
     private val _state = MutableStateFlow<CoolState?>(null)
 
-    /** Null while there is no recording, and if the phone cannot be watched. */
+    /** Null while there is no recording, and if the phone cannot be watched or does not answer. */
     val state: StateFlow<CoolState?> = _state.asStateFlow()
 
     init {
@@ -73,7 +73,8 @@ class HeatWatch(
         }
         for (call in calls) {
             try {
-                _state.value = mode.next(phone.readHeat())
+                // Without an answer nobody knows whether an earlier warning is still true.
+                _state.value = phone.readHeat()?.let(mode::next)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

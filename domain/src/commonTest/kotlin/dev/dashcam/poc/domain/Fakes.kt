@@ -341,10 +341,13 @@ class FakePhoneMonitor : PhoneMonitor {
         return figures
     }
 
+    var answersAboutHeat = true
+
     /** From the same [figures], always newly taken. */
-    override suspend fun readHeat(): HeatReading {
+    override suspend fun readHeat(): HeatReading? {
         heatCount++
         error?.let { throw it }
+        if (!answersAboutHeat) return null
         return HeatReading(
             now,
             figures.heat,

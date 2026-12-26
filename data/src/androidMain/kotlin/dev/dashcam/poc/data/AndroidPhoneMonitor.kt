@@ -20,14 +20,21 @@ import dev.dashcam.poc.domain.PhoneLogEvent
 import dev.dashcam.poc.domain.PhoneMonitor
 import dev.dashcam.poc.domain.PowerSource
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Asks Android only when [read] is called. None of this needs a permission. */
+/**
+ * Asks Android only when [read] is called. None of this needs a permission. Android's heat service can hang, and with it
+ * whoever asks, so it has a thread of its own that nobody waits for.
+ */
 class AndroidPhoneMonitor(
     private val context: Context,
     private val clock: TripClock,
@@ -36,6 +43,9 @@ class AndroidPhoneMonitor(
     private val battery = context.getSystemService(BatteryManager::class.java)
     private val power = context.getSystemService(PowerManager::class.java)
     private val activities = context.getSystemService(ActivityManager::class.java)
+    private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val heatThread = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    private val heatService = PatientCaller(heatThread)
 
     /** Android gives no number to an app that asks too often. */
     private val headroom = SparseReading(HEAT_INTERVAL_MS, SystemClock::elapsedRealtime) { orNull(::askForHeadroom) }
@@ -58,6 +68,7 @@ class AndroidPhoneMonitor(
         return withContext(Dispatchers.IO) {
             val state = batteryState()
             val heat = askForHeat()
+            val temperature = batteryTemperature.read()
             PhoneFigures(
                 batteryPercent = state?.batteryPercent(),
                 chargeMicroampereHours = batteryProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER),
@@ -66,9 +77,9 @@ class AndroidPhoneMonitor(
                 isCharging = state?.value(BatteryManager.EXTRA_STATUS)?.let {
                     it == BatteryManager.BATTERY_STATUS_CHARGING || it == BatteryManager.BATTERY_STATUS_FULL
                 },
-                temperature = heat.battery?.value,
-                heat = heat.status,
-                headroom = heat.headroom?.value,
+                temperature = temperature?.value,
+                heat = heat?.status,
+                headroom = heat?.headroom?.value,
                 appProcessorMs = Process.getElapsedCpuTime(),
                 freeStorageBytes = freeStorage,
                 freeMemoryBytes = orNull { ActivityManager.MemoryInfo().also(activities::getMemoryInfo).availMem },
@@ -80,24 +91,31 @@ class AndroidPhoneMonitor(
         }
     }
 
-    override suspend fun readHeat(): HeatReading = withContext(Dispatchers.IO) { askForHeat() }
+    override suspend fun readHeat(): HeatReading? {
+        val heat = askForHeat() ?: return null
+        return HeatReading(
+            atMs = SystemClock.elapsedRealtime(),
+            status = heat.status,
+            headroom = heat.headroom,
+            battery = withContext(Dispatchers.IO) { batteryTemperature.read() },
+        )
+    }
 
-    private fun askForHeat() = HeatReading(
-        atMs = SystemClock.elapsedRealtime(),
-        status = orNull { heatStatus() },
-        headroom = headroom.read(),
-        battery = batteryTemperature.read(),
-    )
+    private class Heat(val status: HeatStatus?, val headroom: Measurement?)
 
-    override suspend fun headroomLimits(): Map<HeatStatus, Float> = withContext(Dispatchers.IO) {
+    /** Null if the heat service hangs. */
+    private suspend fun askForHeat(): Heat? =
+        heatService.ask { Heat(status = orNull { heatStatus() }, headroom = headroom.read()) }
+
+    override suspend fun headroomLimits(): Map<HeatStatus, Float> =
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             emptyMap()
         } else {
-            headroomLimitsFor(orNull { power.thermalHeadroomThresholds }.orEmpty())
+            heatService.ask { headroomLimitsFor(orNull { power.thermalHeadroomThresholds }.orEmpty()) }.orEmpty()
         }
-    }
 
-    override fun events(): Flow<PhoneLogEvent> = flowOfSources(::listenToSystem, ::listenToHeat)
+    override fun events(): Flow<PhoneLogEvent> =
+        merge(flowOfSources(background, ::listenToSystem), flowOfSources(heatThread, ::listenToHeat))
 
     private fun listenToSystem(send: (PhoneLogEvent) -> Unit): () -> Unit {
         val receiver = object : BroadcastReceiver() {
@@ -194,13 +212,18 @@ internal fun batteryTemperatureFor(tenths: Int): Float? = (tenths / 10f).takeIf 
 
 /**
  * Each source gets what to call with its events, and returns what ends it. If one fails, at the start or at the end,
- * the others still begin and end. They do so in the background, because a part of Android that hangs, such as its heat
- * service, would otherwise hold up the recording.
+ * the others still begin and end. They do so in [background] and not in the flow itself, whose end would otherwise wait
+ * for a source that hangs. One that has begun is always ended, even if it only gets there after the flow is over.
  */
-internal fun <T> flowOfSources(vararg sources: (send: (T) -> Unit) -> () -> Unit): Flow<T> = callbackFlow {
-    val ends = sources.mapNotNull { source -> orNull { source { trySend(it) } } }
-    awaitClose { ends.forEach { end -> orNull(end) } }
-}.flowOn(Dispatchers.IO)
+internal fun <T> flowOfSources(
+    background: CoroutineScope,
+    vararg sources: (send: (T) -> Unit) -> () -> Unit,
+): Flow<T> = callbackFlow {
+    val ends = sources.map { source -> background.async { orNull { source { trySend(it) } } } }
+    awaitClose {
+        for (end in ends) background.launch { end.await()?.let { orNull(it) } }
+    }
+}
 
 internal fun powerSourceFor(plugged: Int): PowerSource = when (plugged) {
     0 -> PowerSource.Battery

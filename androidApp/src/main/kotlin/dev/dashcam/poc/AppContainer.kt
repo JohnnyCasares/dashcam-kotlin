@@ -14,11 +14,13 @@ import dev.dashcam.poc.data.DurationCache
 import dev.dashcam.poc.data.FilePhoneLogStore
 import dev.dashcam.poc.data.FileRecordingRepository
 import dev.dashcam.poc.data.FileTripLogStore
+import dev.dashcam.poc.data.LowRateFailures
 import dev.dashcam.poc.data.PreferencesCleanupStore
 import dev.dashcam.poc.data.PreferencesSettingsRepository
 import dev.dashcam.poc.data.RecordingFiles
 import dev.dashcam.poc.data.RecorderOverrides
 import dev.dashcam.poc.data.TripClock
+import dev.dashcam.poc.data.installedVersion
 import dev.dashcam.poc.domain.HeatWatch
 import dev.dashcam.poc.domain.Phase
 import dev.dashcam.poc.domain.PhoneLogger
@@ -55,8 +57,14 @@ class AppContainer(context: Context, limits: RecordingLimits, recorderOverrides:
         DurationCache(File(context.cacheDir, "durations")),
         tripClock,
     )
-    private val recorder = CameraXVideoRecorder(context, files, scope, recorderOverrides)
     private val preferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val recorder = CameraXVideoRecorder(
+        context,
+        files,
+        scope,
+        LowRateFailures(preferences, installedVersion(context)),
+        recorderOverrides,
+    )
     private val settings = PreferencesSettingsRepository(preferences)
     val extension = appExtension(context)
     private val cleanup = VideoCleanup(

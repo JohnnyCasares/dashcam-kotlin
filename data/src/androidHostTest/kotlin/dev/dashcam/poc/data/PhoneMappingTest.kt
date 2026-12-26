@@ -5,16 +5,26 @@ import android.os.PowerManager
 import dev.dashcam.poc.domain.HeatStatus
 import dev.dashcam.poc.domain.Measurement
 import dev.dashcam.poc.domain.PowerSource
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.flow.take
-import kotlinx.coroutines.flow.toList
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 
 class PhoneMappingTest {
     @Test
@@ -46,27 +56,49 @@ class PhoneMappingTest {
             send(name)
             return { calls += "end $name" }
         }
+        val background = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
         val events = flowOfSources(
+            background,
             { error("cannot begin") },
             { begin("a", it) },
             { { error("cannot end") } },
             { begin("b", it) },
         )
         assertEquals(listOf("a", "b"), events.take(2).toList())
+        background.coroutineContext.job.children.forEach { it.join() }
         assertEquals(listOf("end a", "end b"), calls)
     }
 
     @Test
     fun aSourceThatHangsHoldsUpNobody() = runBlocking {
-        val thread = CompletableDeferred<Thread>()
-        val events = flowOfSources<String>({
-            thread.complete(Thread.currentThread())
+        val hangsUntil = CountDownLatch(1)
+        val hasBegun = CountDownLatch(1)
+        val hasEnded = CountDownLatch(1)
+        val hanging = flowOfSources<String>(CoroutineScope(SupervisorJob() + Dispatchers.IO), {
+            hasBegun.countDown()
+            hangsUntil.await()
+            hasEnded::countDown
+        })
+        val working = flowOfSources<String>(CoroutineScope(SupervisorJob() + Dispatchers.IO), {
+            it("works")
             val end: () -> Unit = {}
             end
         })
-        val collecting = launch { events.collect {} }
-        assertNotEquals(Thread.currentThread(), thread.await())
-        collecting.cancelAndJoin()
+        // Not a child of the test, which would otherwise hang too instead of failing.
+        val listening = CoroutineScope(Dispatchers.IO).async {
+            assertEquals("works", merge(hanging, working).first())
+            val job = launch { hanging.collect {} }
+            hasBegun.await()
+            // Its end must not wait either, or the next recording would not be watched.
+            job.cancelAndJoin()
+        }
+        try {
+            withTimeout(5.seconds) { listening.await() }
+            assertEquals(1, hasEnded.count)
+        } finally {
+            hangsUntil.countDown()
+        }
+        assertTrue(hasEnded.await(5, TimeUnit.SECONDS), "What has begun after all is still ended")
     }
 
     @Test

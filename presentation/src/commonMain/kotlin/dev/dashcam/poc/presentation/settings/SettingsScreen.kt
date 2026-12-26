@@ -144,7 +144,8 @@ private fun LazyGridScope.pictureRateSection(
             onSelect = { onSelect(rate) },
         ) {
             Detail(Strings.pictureRateDescription(rate))
-            if (rate == PictureRate.Low && state.lowRate.isGivenUp) Warning(Strings.rateGivenUp(state.lowRate.perSecond))
+            val obstacle = state.lowRate.obstacle.takeIf { rate == PictureRate.Low && state.selected == rate }
+            if (obstacle != null) Warning(Strings.rateObstacle(obstacle, state.lowRate.perSecond))
         }
     }
 }

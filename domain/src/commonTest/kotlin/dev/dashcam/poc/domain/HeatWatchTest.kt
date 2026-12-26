@@ -94,6 +94,23 @@ class HeatWatchTest {
     }
 
     @Test
+    fun aPhoneThatNoLongerAnswersIsNotCalledHotForGood() = watchTest {
+        record(0)
+        heat(HeatStatus.Severe)
+        assertEquals(CoolLevel.VeryHot, level)
+        phone.answersAboutHeat = false
+        record(15_000)
+        assertNull(watch.state.value)
+        show(SessionState(Phase.Ready))
+        record(0, tripId = 2)
+        assertNull(watch.state.value)
+        phone.answersAboutHeat = true
+        record(15_000, tripId = 2)
+        assertEquals(CoolLevel.VeryHot, level)
+        assertEquals(emptyList(), problems)
+    }
+
+    @Test
     fun aSeriousErrorEndsOnlyThisWatch() = watchTest {
         record(0)
         phone.error = NoSuchMethodError("missing")

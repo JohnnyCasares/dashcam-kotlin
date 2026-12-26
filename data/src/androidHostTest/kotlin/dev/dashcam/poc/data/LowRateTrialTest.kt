@@ -1,12 +1,18 @@
 package dev.dashcam.poc.data
 
+import dev.dashcam.poc.domain.RateObstacle
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LowRateTrialTest {
-    private val trial = LowRateTrial()
+    private val preferences = InMemoryPreferences()
+    private val trial = newProcess()
+
+    private fun newProcess(cameraIds: List<String> = listOf("0"), version: String = "12 a") =
+        LowRateTrial(cameraIds, LowRateFailures(preferences, version))
 
     private fun failsThenNormalWorks(isCertain: Boolean) {
         assertTrue(trial.isWanted)
@@ -18,18 +24,28 @@ class LowRateTrialTest {
     @Test
     fun isGivenUpOnceTheNormalRateOpensWhereItDidNot() {
         trial.onOpeningFailed(isCertain = true)
-        assertFalse(trial.isGivenUp)
+        assertNull(trial.obstacle)
         trial.onNormalOpened()
-        assertTrue(trial.isGivenUp)
+        assertEquals(RateObstacle.DoesNotWork, trial.obstacle)
         assertFalse(trial.isWanted)
+        assertTrue(newProcess().isWanted, "It cost no recording, so the next launch tries again")
     }
 
     @Test
     fun oneDoubtfulFailureIsForgiven() {
         failsThenNormalWorks(isCertain = false)
-        assertFalse(trial.isGivenUp)
+        assertEquals(RateObstacle.SlowStart, trial.obstacle)
         failsThenNormalWorks(isCertain = false)
-        assertTrue(trial.isGivenUp)
+        assertEquals(RateObstacle.DoesNotWork, trial.obstacle)
+    }
+
+    @Test
+    fun aSlowStartIsOverOnceTheLowRateOpens() {
+        failsThenNormalWorks(isCertain = false)
+        trial.onLowOpened()
+        assertNull(trial.obstacle)
+        failsThenNormalWorks(isCertain = false)
+        assertEquals(RateObstacle.DoesNotWork, trial.obstacle, "Opening alone proves nothing")
     }
 
     @Test
@@ -37,7 +53,7 @@ class LowRateTrialTest {
         failsThenNormalWorks(isCertain = false)
         trial.onPictures()
         failsThenNormalWorks(isCertain = false)
-        assertFalse(trial.isGivenUp)
+        assertTrue(trial.isWanted)
     }
 
     /** A camera that does not work at all says nothing about the rate. */
@@ -49,21 +65,44 @@ class LowRateTrialTest {
             assertTrue(trial.isWanted)
         }
         trial.onNormalOpened()
-        assertFalse(trial.isGivenUp)
+        assertNull(trial.obstacle)
     }
 
     @Test
-    fun aRecordingWithoutPicturesIsEnough() {
+    fun aRecordingWithoutPicturesIsRememberedUntilAnUpdate() {
         trial.onNoPictures()
-        assertTrue(trial.isGivenUp)
-        trial.onPictures()
-        trial.onNormalFailed()
-        assertTrue(trial.isGivenUp, "Until the next launch")
+        for (later in listOf(trial, newProcess())) {
+            assertEquals(RateObstacle.DoesNotWork, later.obstacle)
+            assertFalse(later.isWanted)
+            later.onPictures()
+            later.onNormalFailed()
+            assertFalse(later.isWanted)
+        }
+        assertTrue(newProcess(listOf("1")).isWanted, "Another camera")
+        assertTrue(newProcess(listOf("0", "1")).isWanted, "Both cameras")
+        assertTrue(newProcess(version = "13 a").isWanted, "The app was updated")
+        assertTrue(newProcess(version = "12 b").isWanted, "Android was updated")
+    }
+
+    @Test
+    fun theUserCanHaveItTriedAnew() {
+        newProcess(listOf("1")).onNoPictures()
+        trial.onNoPictures()
+        trial.tryAnew()
+        assertTrue(trial.isWanted)
+        assertNull(trial.obstacle)
+        assertTrue(newProcess().isWanted)
+        assertFalse(newProcess(listOf("1")).isWanted)
+        failsThenNormalWorks(isCertain = false)
+        trial.tryAnew()
+        failsThenNormalWorks(isCertain = false)
+        assertTrue(trial.isWanted, "The earlier doubt is forgotten too")
     }
 
     @Test
     fun theNormalRateAloneProvesNothing() {
         repeat(5) { trial.onNormalOpened() }
-        assertEquals(true to false, trial.isWanted to trial.isGivenUp)
+        assertTrue(trial.isWanted)
+        assertNull(trial.obstacle)
     }
 }

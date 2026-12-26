@@ -149,8 +149,8 @@ interface PhoneMonitor {
 
     suspend fun read(): PhoneFigures
 
-    /** The part of [read] that is about heat, for whoever needs it more often. */
-    suspend fun readHeat(): HeatReading
+    /** The part of [read] that is about heat, for whoever needs it more often. Null if the phone does not answer. */
+    suspend fun readHeat(): HeatReading?
 
     /** Where the phone's own limits are on the scale of the headroom. Empty if it does not say. */
     suspend fun headroomLimits(): Map<HeatStatus, Float>

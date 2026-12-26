@@ -11,6 +11,7 @@ import dev.dashcam.poc.domain.PermissionStatus.Granted
 import dev.dashcam.poc.domain.PermissionStatus.PermanentlyDenied
 import dev.dashcam.poc.domain.LowPictureRate
 import dev.dashcam.poc.domain.PictureRate
+import dev.dashcam.poc.domain.RateObstacle
 import dev.dashcam.poc.domain.RecordingLimits
 import dev.dashcam.poc.domain.RecordingSession
 import dev.dashcam.poc.domain.Notice
@@ -272,22 +273,34 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun aRateTheCameraDidNotWorkWithStaysVisible() = settingsTest {
-        viewModel.selectPictureRate(PictureRate.Low)
-        capabilities.lowRate = LowPictureRate(15, isGivenUp = true)
-        viewModel.refresh()
-        assertEquals(PictureRateUiState(PictureRate.Low, LowPictureRate(15, isGivenUp = true)), state.pictureRate)
+    fun aRateTheCameraDidNotWorkWithStaysVisibleAndCanBeChosenAnew() = settingsTest {
+        for (obstacle in RateObstacle.entries) {
+            viewModel.selectPictureRate(PictureRate.Low)
+            capabilities.lowRate = LowPictureRate(15, obstacle)
+            viewModel.refresh()
+            assertEquals(PictureRateUiState(PictureRate.Low, LowPictureRate(15, obstacle)), state.pictureRate)
+            viewModel.selectPictureRate(PictureRate.Normal)
+            assertEquals(obstacle, state.pictureRate?.lowRate?.obstacle, "Only choosing the low rate tries it again")
+            viewModel.selectPictureRate(PictureRate.Low)
+            assertEquals(PictureRateUiState(PictureRate.Low, LowPictureRate(15)), state.pictureRate)
+        }
         assertEquals(
-            "The camera did not work with 15. Recording with 30 until Colmena is started again.",
-            Strings.rateGivenUp(15),
+            "The camera started too slowly with 15, so it uses 30 for now. When it starts next, Colmena tries 15 again.",
+            Strings.rateObstacle(RateObstacle.SlowStart, 15),
+        )
+        assertEquals(
+            "The camera did not work with 15, so Colmena uses 30. To try 15 again, choose it once more.",
+            Strings.rateObstacle(RateObstacle.DoesNotWork, 15),
         )
     }
 
     @Test
     fun theHintAboutHeatNamesOnlyWhatCanBeChosen() {
         val withRate = "try \"Rear only\" first, then 20 pictures per second."
-        assertTrue(Strings.dualCost(LowPictureRate(20)).endsWith(withRate))
-        for (rate in listOf(null, LowPictureRate(20, isGivenUp = true))) {
+        for (rate in listOf(LowPictureRate(20), LowPictureRate(20, RateObstacle.SlowStart))) {
+            assertTrue(Strings.dualCost(rate).endsWith(withRate))
+        }
+        for (rate in listOf(null, LowPictureRate(20, RateObstacle.DoesNotWork))) {
             assertTrue(Strings.dualCost(rate).endsWith("try \"Rear only\"."))
         }
     }

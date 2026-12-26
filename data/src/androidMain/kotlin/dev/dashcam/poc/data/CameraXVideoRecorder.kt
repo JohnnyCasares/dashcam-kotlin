@@ -88,6 +88,7 @@ class CameraXVideoRecorder(
     private val context: Context,
     private val files: RecordingFiles,
     private val scope: CoroutineScope,
+    private val lowRateFailures: LowRateFailures,
     private val overrides: RecorderOverrides = RecorderOverrides(),
 ) : VideoRecorder, CameraCapabilities, CameraMonitor {
 
@@ -108,7 +109,11 @@ class CameraXVideoRecorder(
         val pictureRate: Range<Int>?,
         val lowRate: LowRateTrial,
         val usesWideLens: Boolean = false,
-    )
+    ) {
+        /** Fewer pictures are chosen, but were not asked for because of an earlier failure. */
+        val isInsteadOfLowRate
+            get() = config.pictureRate == PictureRate.Low && pictureRate == null && lowRate.obstacle != null
+    }
 
     /** One camera, or two that are drawn into the same picture. */
     private class OpenCamera(
@@ -125,6 +130,9 @@ class CameraXVideoRecorder(
         /** A recording got pictures from it. If it fails after that, it is not because of how it was opened. */
         var isProven = false
         var problem: CameraProblem? = null
+
+        /** Another picture rate is wanted by now, but not before the recording has ended. */
+        var isOutdated = false
     }
 
     /** The picture of two cameras. */
@@ -216,9 +224,7 @@ class CameraXVideoRecorder(
     private var isWideLensBroken = false
 
     /** What is known about fewer pictures with one camera, or with two together. */
-    private class LowRate(val ranges: Map<VideoQuality, CachedSearch<Range<Int>>>) {
-        val trial = LowRateTrial()
-    }
+    private class LowRate(val trial: LowRateTrial, val ranges: Map<VideoQuality, CachedSearch<Range<Int>>>)
 
     /** By the ids of the cameras. */
     private val lowRates = mutableMapOf<List<String>, LowRate>()
@@ -318,11 +324,11 @@ class CameraXVideoRecorder(
 
     override fun closeCamera() {
         generation++
-        activeRecording?.let { recording ->
+        currentRecording()?.let { recording ->
             // It may never end, and the reason would be lost.
             if (hasNoPicturesAtLowRate(recording, endedByItself = false)) recording.camera.request.lowRate.onNoPictures()
-            recording.stop()
         }
+        activeRecording?.stop()
         val provider = boundProvider ?: return
         boundProvider = null
         camera?.states?.forEach { it.state.removeObserver(it.observer) }
@@ -421,7 +427,7 @@ class CameraXVideoRecorder(
         val lowRate = lowRateFor(cameras)
         // The quality that asks most of the camera, so that a rate it has is there for the others too.
         val quality = qualitiesOf(cameras).firstOrNull()
-        quality?.let { rangeOf(lowRate, cameras, it) }?.let { LowPictureRate(it.upper, lowRate.trial.isGivenUp) }
+        quality?.let { rangeOf(lowRate, cameras, it) }?.let { LowPictureRate(it.upper, lowRate.trial.obstacle) }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -429,12 +435,24 @@ class CameraXVideoRecorder(
         null
     }
 
-    private fun lowRateFor(cameras: List<CameraInfo>): LowRate = lowRates.getOrPut(cameras.map { it.cameraId }) {
-        LowRate(
-            VideoQuality.entries.associateWith {
-                CachedSearch { e -> Log.w(TAG, "Cannot ask for the camera's picture rates", e) }
-            },
-        )
+    override fun retryLowPictureRate() {
+        val open = camera
+        val isReplaced = open?.request?.isInsteadOfLowRate == true
+        lowRates.values.forEach { it.trial.tryAnew() }
+        if (open == null || !isReplaced) return
+        if (currentRecording() == null) openAgain(open.config) else open.isOutdated = true
+    }
+
+    private fun lowRateFor(cameras: List<CameraInfo>): LowRate {
+        val ids = cameras.map { it.cameraId }
+        return lowRates.getOrPut(ids) {
+            LowRate(
+                LowRateTrial(ids, lowRateFailures),
+                VideoQuality.entries.associateWith {
+                    CachedSearch { e -> Log.w(TAG, "Cannot ask for the camera's picture rates", e) }
+                },
+            )
+        }
     }
 
     /** Null if there is none. Never throws, because the camera can be opened without knowing. */
@@ -607,11 +625,11 @@ class CameraXVideoRecorder(
         if (event is RecorderEvent.CameraFailed) camera?.problem = event.problem
         when {
             event is RecorderEvent.CameraReady -> {
-                if (request.pictureRate == null) request.lowRate.onNormalOpened()
+                if (request.pictureRate == null) request.lowRate.onNormalOpened() else request.lowRate.onLowOpened()
                 emit(event)
             }
             !isOpeningFault(event) -> emit(event)
-            request.pictureRate != null && camera?.isProven != true -> when (activeRecording) {
+            request.pictureRate != null && camera?.isProven != true -> when (currentRecording()) {
                 // A camera can say that it is open and fail right after.
                 null -> openOtherwise(request, isCertain = !isReady())
                 // This recording is lost, and its end decides how to go on.
@@ -655,6 +673,9 @@ class CameraXVideoRecorder(
         }
     }
 
+    /** One that was made with an earlier opening can still be ending, or never end. */
+    private fun currentRecording(): ActiveRecording? = activeRecording?.takeIf { it.camera === camera }
+
     /** Whether everything that was opened really runs. */
     private fun isReady(): Boolean = camera?.states?.all { it.observer.isReady } == true
 
@@ -695,7 +716,7 @@ class CameraXVideoRecorder(
      */
     private fun applyRotation() {
         val open = camera ?: return
-        if (activeRecording != null) return
+        if (currentRecording() != null) return
         if (open.composition == null) {
             open.videoCapture.targetRotation = _displayRotation.value
         } else if (open.composition.rotation != _displayRotation.value) {
@@ -774,7 +795,7 @@ class CameraXVideoRecorder(
         val open = recording.camera
         val endedByItself = !recording.isStopped && cause != FinishCause.StorageFull
         if (!hasNoPicturesAtLowRate(recording, endedByItself)) {
-            applyRotation()
+            if (open.isOutdated && camera === open) openAgain(open.config) else applyRotation()
             return
         }
         Log.w(TAG, "No pictures came when fewer were asked for, opening the camera as usual")
