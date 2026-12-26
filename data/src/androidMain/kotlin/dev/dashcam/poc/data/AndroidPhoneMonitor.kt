@@ -177,12 +177,12 @@ class AndroidPhoneMonitor(
     }
 }
 
-/** A phone that fails here simply does not tell. */
+/** A phone that fails here simply does not tell. On an unusual one even a method can be missing, which is an Error. */
 private inline fun <T> orNull(ask: () -> T): T? = try {
     ask()
 } catch (e: CancellationException) {
     throw e
-} catch (_: Exception) {
+} catch (_: Throwable) {
     null
 }
 

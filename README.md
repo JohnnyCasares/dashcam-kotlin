@@ -16,8 +16,9 @@ the shared code already compiles for iOS, but there is no iOS app yet.
 - **Settings** offers three video qualities, from about 4.5 GB down to 1 GB per hour, and shows how
   much recording time is left with each. A change during a recording applies to the next one.
 - **15 instead of 30 pictures per second**, if the camera can do that, so that the phone stays cooler. On our test phone,
-  15 pictures per second kept the case about 3 °C cooler after 20 minutes than 30. Fast things, such as the number plates
-  of other cars, are recorded less well. You choose it in Settings, and it counts from the next recording.
+  with the rear camera and the screen off, 15 pictures per second kept the case about 3 °C cooler after 20 minutes than
+  30. Fast things, such as the number plates of other cars, are recorded less well. You choose it in Settings, and it
+  counts from the next recording.
 - **The recording notification says when the phone gets warm, hot or very hot**, also while you use another app. Colmena
   does nothing about it by itself yet, except for the advice when it is very hot.
 - **Slide** right for the gallery and left for the settings, or use the buttons. A running recording goes on.
@@ -144,7 +145,8 @@ you keep in `recordings-kept` next to it. Both are reachable over USB or `adb pu
 - The lens cannot be changed during a recording.
 - Not every camera can do 15 pictures per second, and the setting is hidden then. Front and rear together need two cameras
   that can. If the camera does not work with them, Settings says so, and it records with 30 until the app is started
-  again. One slow start of the camera is forgiven.
+  again. If a recording got no pictures at all and none with 15 has worked before, it stays with 30 until the app or
+  Android is updated. Choosing 15 once more in Settings tries it again at once. One slow start of the camera is forgiven.
 - Recording with both cameras was tested only on an emulator, so its frame rate, heat and battery use on a real
   phone are unknown. If one camera fails, the recording ends and is saved. A rear camera that
   freezes without reporting an error is not noticed.

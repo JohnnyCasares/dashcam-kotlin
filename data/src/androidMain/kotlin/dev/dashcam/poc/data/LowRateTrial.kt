@@ -4,16 +4,16 @@ import dev.dashcam.poc.domain.RateObstacle
 
 /**
  * Whether [cameraIds], one camera or two together, can be asked for fewer pictures. This is given up only if the normal
- * rate worked where the low one did not: a slow or broken camera is no reason. If it cost a recording, that is
- * remembered in [failures], and otherwise until the next launch.
+ * rate worked where the low one did not: a slow or broken camera is no reason. That lasts until the next launch, or
+ * longer if it cost a recording and [results] know of none that worked.
  */
-internal class LowRateTrial(private val cameraIds: List<String>, private val failures: LowRateFailures) {
+internal class LowRateTrial(private val cameraIds: List<String>, private val results: LowRateResults) {
     private enum class Failure { Doubtful, Certain }
 
     /** Of the last opening with the low rate, until the normal one has shown whether the rate was the reason. */
     private var failure: Failure? = null
     private var doubts = 0
-    private var isGivenUp = cameraIds in failures
+    private var isGivenUp = results[cameraIds] == LowRateResult.NoPictures
 
     /** The camera was opened with the normal rate only because it was too slow with the low one. */
     private var isPutOff = false
@@ -53,12 +53,16 @@ internal class LowRateTrial(private val cameraIds: List<String>, private val fai
     /** The low rate really recorded. */
     fun onPictures() {
         doubts = 0
+        results[cameraIds] = LowRateResult.Pictures
     }
 
-    /** A camera can accept the low rate, say that it is open, and then deliver nothing. */
+    /**
+     * A camera can accept the low rate, say that it is open, and then deliver nothing. If it has worked before, the
+     * reason was something else that can pass, such as another app that took the camera.
+     */
     fun onNoPictures() {
         isGivenUp = true
-        failures.add(cameraIds)
+        if (results[cameraIds] != LowRateResult.Pictures) results[cameraIds] = LowRateResult.NoPictures
     }
 
     /** The user wants it to be tried again. */
@@ -67,7 +71,7 @@ internal class LowRateTrial(private val cameraIds: List<String>, private val fai
         doubts = 0
         isGivenUp = false
         isPutOff = false
-        failures.remove(cameraIds)
+        if (results[cameraIds] == LowRateResult.NoPictures) results[cameraIds] = null
     }
 
     private companion object {

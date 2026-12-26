@@ -5,6 +5,7 @@ import android.os.PowerManager
 import dev.dashcam.poc.domain.HeatStatus
 import dev.dashcam.poc.domain.Measurement
 import dev.dashcam.poc.domain.PowerSource
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
@@ -12,6 +13,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -56,17 +58,23 @@ class PhoneMappingTest {
             send(name)
             return { calls += "end $name" }
         }
-        val background = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+        // Whatever gets here would end the app.
+        val uncaught = CopyOnWriteArrayList<Throwable>()
+        val handler = CoroutineExceptionHandler { _, problem -> uncaught += problem }
+        val background = CoroutineScope(SupervisorJob() + handler + Dispatchers.IO.limitedParallelism(1))
         val events = flowOfSources(
             background,
             { error("cannot begin") },
+            { throw NoSuchMethodError("cannot begin") },
             { begin("a", it) },
             { { error("cannot end") } },
+            { { throw NoSuchMethodError("cannot end") } },
             { begin("b", it) },
         )
         assertEquals(listOf("a", "b"), events.take(2).toList())
         background.coroutineContext.job.children.forEach { it.join() }
         assertEquals(listOf("end a", "end b"), calls)
+        assertEquals(emptyList(), uncaught)
     }
 
     @Test

@@ -14,7 +14,7 @@ import dev.dashcam.poc.data.DurationCache
 import dev.dashcam.poc.data.FilePhoneLogStore
 import dev.dashcam.poc.data.FileRecordingRepository
 import dev.dashcam.poc.data.FileTripLogStore
-import dev.dashcam.poc.data.LowRateFailures
+import dev.dashcam.poc.data.LowRateResults
 import dev.dashcam.poc.data.PreferencesCleanupStore
 import dev.dashcam.poc.data.PreferencesSettingsRepository
 import dev.dashcam.poc.data.RecordingFiles
@@ -62,7 +62,7 @@ class AppContainer(context: Context, limits: RecordingLimits, recorderOverrides:
         context,
         files,
         scope,
-        LowRateFailures(preferences, installedVersion(context)),
+        LowRateResults(preferences, installedVersion(context)),
         recorderOverrides,
     )
     private val settings = PreferencesSettingsRepository(preferences)

@@ -12,7 +12,7 @@ class LowRateTrialTest {
     private val trial = newProcess()
 
     private fun newProcess(cameraIds: List<String> = listOf("0"), version: String = "12 a") =
-        LowRateTrial(cameraIds, LowRateFailures(preferences, version))
+        LowRateTrial(cameraIds, LowRateResults(preferences, version))
 
     private fun failsThenNormalWorks(isCertain: Boolean) {
         assertTrue(trial.isWanted)
@@ -74,7 +74,6 @@ class LowRateTrialTest {
         for (later in listOf(trial, newProcess())) {
             assertEquals(RateObstacle.DoesNotWork, later.obstacle)
             assertFalse(later.isWanted)
-            later.onPictures()
             later.onNormalFailed()
             assertFalse(later.isWanted)
         }
@@ -82,6 +81,31 @@ class LowRateTrialTest {
         assertTrue(newProcess(listOf("0", "1")).isWanted, "Both cameras")
         assertTrue(newProcess(version = "13 a").isWanted, "The app was updated")
         assertTrue(newProcess(version = "12 b").isWanted, "Android was updated")
+    }
+
+    @Test
+    fun aCameraThatHasWorkedIsGivenUpOnlyUntilTheNextLaunch() {
+        trial.onPictures()
+        val later = newProcess()
+        later.onNoPictures()
+        assertEquals(RateObstacle.DoesNotWork, later.obstacle)
+        assertFalse(later.isWanted)
+        assertTrue(newProcess().isWanted)
+        later.tryAnew()
+        later.onNoPictures()
+        assertTrue(newProcess().isWanted, "Trying anew does not forget that it has worked")
+        val updated = newProcess(version = "13 a")
+        updated.onNoPictures()
+        assertFalse(newProcess(version = "13 a").isWanted, "The update has not worked yet")
+    }
+
+    @Test
+    fun picturesAfterAllAreRemembered() {
+        trial.onNoPictures()
+        trial.tryAnew()
+        trial.onPictures()
+        trial.onNoPictures()
+        assertTrue(newProcess().isWanted)
     }
 
     @Test

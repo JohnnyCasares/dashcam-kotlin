@@ -88,7 +88,7 @@ class CameraXVideoRecorder(
     private val context: Context,
     private val files: RecordingFiles,
     private val scope: CoroutineScope,
-    private val lowRateFailures: LowRateFailures,
+    private val lowRateResults: LowRateResults,
     private val overrides: RecorderOverrides = RecorderOverrides(),
 ) : VideoRecorder, CameraCapabilities, CameraMonitor {
 
@@ -447,7 +447,7 @@ class CameraXVideoRecorder(
         val ids = cameras.map { it.cameraId }
         return lowRates.getOrPut(ids) {
             LowRate(
-                LowRateTrial(ids, lowRateFailures),
+                LowRateTrial(ids, lowRateResults),
                 VideoQuality.entries.associateWith {
                     CachedSearch { e -> Log.w(TAG, "Cannot ask for the camera's picture rates", e) }
                 },
