@@ -50,6 +50,11 @@ class MomentKeeperTest {
         fun record(elapsedMs: Long, startMs: Long = 0) =
             show(Phase.Recording(elapsedMs, Sound.On, continuesInBackground = true), startMs = startMs)
 
+        fun recordOneFile(elapsedMs: Long) {
+            record(elapsedMs)
+            session.value = session.value.copy(isOneFile = true)
+        }
+
         fun tap() {
             keeper.save(MomentCause.Button)
             test.runCurrent()
@@ -312,6 +317,56 @@ class MomentKeeperTest {
         after(0)
         assertEquals(1, saved().size)
         assertEquals(OneFileNews.Due, keeper.oneFileNews.value)
+    }
+
+    @Test
+    fun takingBackNeverTouchesAnEarlierMoment() = anEarlierMomentStaysAfter(1_800_000)
+
+    @Test
+    fun takingBackNeverTouchesAMomentThatOnlyGoesOn() = anEarlierMomentStaysAfter(10_000)
+
+    private fun anEarlierMomentStaysAfter(pauseMs: Long) = keeperTest {
+        moments.load()
+        recordOneFile(5_000)
+        tap()
+        val clip = clip("all", 0)
+        assertTrue(keeper.canTakeBackOneFile.value)
+        assertTrue(moments.claim(clip))
+        recordOneFile(5_000 + pauseMs)
+        tap()
+        assertFalse(keeper.canTakeBackOneFile.value)
+        val before = saved()
+        keeper.takeBackOneFile()
+        after(0)
+        assertEquals(before, saved())
+        assertEquals(setOf("all"), before.first().lockedClips)
+        assertTrue(moments.mayNeed(clip))
+        assertEquals(emptyList(), repository.keptChanges)
+        assertEquals(OneFileNews.Due, keeper.oneFileNews.value, "It still has to be explained")
+    }
+
+    @Test
+    fun aTapRightAfterTakingBackCountsAgain() = keeperTest {
+        moments.load()
+        recordOneFile(5_000)
+        tap()
+        keeper.takeBackOneFile()
+        assertEquals(emptyList(), saved(), "At once")
+        keeper.save(MomentCause.Button)
+        assertTrue(keeper.canTakeBackOneFile.value)
+        after(0)
+        assertEquals(1, saved().size)
+        assertEquals(1, Moments(store, problems::add).apply { load() }.byTrip.first().getValue(TRIP).size)
+    }
+
+    @Test
+    fun aRecordingThatIsSplitHasNothingToTakeBack() = keeperTest {
+        record(5_000)
+        tap()
+        assertFalse(keeper.canTakeBackOneFile.value)
+        keeper.takeBackOneFile()
+        after(0)
+        assertEquals(1, saved().size)
     }
 
     @Test

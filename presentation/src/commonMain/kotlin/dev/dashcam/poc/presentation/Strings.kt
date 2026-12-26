@@ -195,7 +195,7 @@ object Strings {
     const val MOMENT_GONE = "Its videos are deleted"
     const val MOMENT_NOT_PLAYABLE = "Cannot be played"
     const val ONE_FILE_TITLE = "Keep the whole recording?"
-    const val ONE_FILE_TEXT = "The moment is saved. This recording is not split, so all of it is kept. Kept videos are " +
+    const val ONE_FILE_TEXT = "This recording is not split, so saving a moment keeps all of it. Kept videos are " +
         "never deleted by themselves. With shorter clips, only those around the moment are kept."
     const val DO_NOT_KEEP = "Do not keep"
     const val ONE_FILE_NEWS = "Saving a moment has kept a whole recording, because it was not split. Kept videos are " +
@@ -295,7 +295,6 @@ object Strings {
         Sound.Unavailable -> RECORDING_WITHOUT_SOUND
     }
 
-    /** Null if there is nothing to tell. Says nothing about what the app does, because it does nothing about it yet. */
     /** Null if there is nothing to tell. [rate] is what is done about it. */
     fun heat(level: CoolLevel, rate: CoolRate?): String? {
         val pictures = rate?.let { "${it.perSecond} pictures per second" }

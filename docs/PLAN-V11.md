@@ -10,7 +10,7 @@ The recording already exists, so nothing has to be recorded "before and after". 
 
 | Situation | Behaviour |
 |---|---|
-| Recording notification, while any app is in front | **Save moment**, a large button that shows without unfolding the notification: one swipe down, one tap. "Stop" shows only after unfolding, in a line of its own. Also on the lock screen. The notification is above the silent ones, but makes no sound. Newer Android versions can show only its icon on the lock screen: one tap more |
+| Recording notification, while any app is in front | **Save moment**, a large button that shows without unfolding the notification: one swipe down, one tap. "Stop" shows only after unfolding, in a line of its own. Also on the lock screen. The notification is above the silent ones, but makes no sound. If the user has hidden or minimised the notification of an older version, it stays like that. Newer Android versions can show only its icon on the lock screen: one tap more |
 | Record page | The same button, in the lower left corner of the picture, away from "Stop". Not on the dark page: the first tap there only lights it up, so the notification is quicker |
 | After a tap | "Saving moment", then "Moment saved, 14:05" for a few seconds, in the notification, also folded, and on the page. Not before there is a picture: until then the start can still fail. No sound, no window over the map |
 | A tap while nothing is being recorded, on a notification that was left over | Nothing happens |
@@ -50,9 +50,9 @@ Protecting never waits for writing. On `save`, in this order:
 | The recording starts again by itself, because the camera gave nothing with fewer pictures | Same trip, same moment: the clip before and the one after are kept, as far as they lie in the window. A tap in between counts from the start of the recording, which is a few seconds earlier |
 | Another tap or impact while the window is still open | One moment, whose end moves on. A shaking car makes one moment, not twenty |
 | Colmena is killed | The mark is on the storage. At the next launch the recovered clip goes straight to the kept ones |
-| The phone loses power | As above. But the last seconds of the *video* can be missing, up to about half a minute, because the system writes it out later: also at the end of a clip that was just finished, and all of a clip that is shorter. If nothing is left of a trip, its marks go too. Writing the video through after a mark would help, but it is **not built**: section 6 |
+| The phone loses power | As above. But the last seconds of the *video* can be missing, half a minute or more, because the system writes it out later: also at the end of a clip that was just finished, and all of a clip that is shorter. If nothing is left of a trip, its marks go too. Many phones use another file system than the emulator we measured with, and can lose more (section 6). Writing the video through after a mark would help, but it is **not built** |
 | The impact itself destroys the phone, or ends the power before the mark | Nothing can be promised. If the phone starts again: a recording without an end counts as a moment, cause "cut off", and its last clip is kept. Only with the automatic part on |
-| "Do not split" | The button keeps the whole recording, **at once**. On the record page Colmena then asks, the first time: "Keep" or "Do not keep", which takes back every moment of this recording. Without an answer it stays kept. After a tap in the notification, or before the recording has begun, Colmena explains it when it is next opened, until the text was tapped. The automatic part is not available: "Needs shorter clips" |
+| "Do not split" | The button keeps the whole recording, **at once**. On the record page Colmena then asks, the first time: "Keep" or "Do not keep", which takes the moment back. It asks only if this moment is the only one of the recording: an earlier one needs all of it too, so nothing could be taken back. Without an answer it stays kept. After a tap in the notification, or before the recording has begun, Colmena explains it when it is next opened, until the text was tapped. The automatic part is not available: "Needs shorter clips" |
 
 **A mark is a file of the trip**, like the trip log: private, no location in it, deleted with the last video of the trip.
 
@@ -133,17 +133,17 @@ Gravity takes part of the range. On a level road it is across the force of a cra
 | Weaker, level, over 100 to 200 ms | Found from 10 km/h. At 7 km/h not |
 | Weaker, over 300 ms | Found from 11 km/h |
 | The same, but the force takes weight off | Found from 11 km/h over 150 ms, and only from 19 km/h over 300 ms |
-| Short, 60 ms, and a sensor that stops at 4 g | **Missed in some positions** up to 38 km/h, most of all if the force lies along one axis. Found from 9 km/h with a sensor up to 8 g |
+| Short, 60 ms, and a sensor that stops at 4 g | **Missed in some positions**, most of all if the force lies along one axis: at 10 km/h in three of four, at 20 in one of seven, at 40 in one of 40, and at 70 still in one of 100. With a sensor up to 8 g found in every position from 9 km/h |
 | Any crash within a second after 200 ms without weight | **Missed** |
 | Parking bump, 5 km/h | Missed, by design |
 | 10 km/h, phone in a bag | **Missed** |
-| Braking with 1 g, pothole with 3 g for 30 ms, speed bump with 1.5 g, the same taken fast with 3 g, door, dip | No false alarm. The bump taken fast has the least room: at 1.9 times the force it would be one |
+| Braking with 1 g, pothole with 3 g for 30 ms, speed bump with 1.5 g, the same taken fast with 3 g, door, dip | No false alarm. The bump taken fast has the least room: at twice the force it is one |
 | The same in a holder that swings 8 times a second or faster | No false alarm |
-| Speed bump in a **loose holder** that swings 3 to 5 times a second | **False alarm** |
+| Speed bump in a **loose holder** that swings 3 or 4 times a second; taken fast, up to 5 times | **False alarm** |
 | Phone falls from 5 to 120 cm, onto something hard, a mat or a seat | No false alarm, except from 11 to 13 cm onto a seat that throws it up again strongly |
 | Phone **spins while it falls** onto a seat | **False alarm**: it is not weightless at the sensor. Onto a mat or something hard, none |
 | Phone is taken out of the holder, turned over, then a speed bump | No false alarm |
-| Phone is **shaken hard** in the hand | **False alarm** from about 2 to 4 g, depending on how fast |
+| Phone is **shaken hard** in the hand | **False alarm** at 4 times a second from about 3 g. Slower shaking needs less, about 2 g (tried once, in no test) |
 
 The loose holder is the most likely one in daily use. The rule stays as it is until step 5 shows how often this happens.
 
@@ -185,6 +185,8 @@ Never used, in the app, on its pages or in a store: "crash detection", "detects 
 | The mark, and the lock on what was left | There each time | There each time |
 
 A write waits until the storage is done with the same part of the file, so the more there is to write out, the longer it takes: on a phone perhaps 20 times as much at once. The encoder can bridge a short wait, but how long has not been measured. So it stays out until a phone shows that no picture is lost.
+
+**On a phone more can be missing.** The emulator uses the file system ext4. Many phones use F2FS, which by default makes a safe state of everything only every 60 seconds, so there it may be more than in the table. Not measured.
 
 ## 7. Steps to build
 

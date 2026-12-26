@@ -60,6 +60,14 @@ class MomentKeeper(
         _oneFileNews.update { it ?: stored }
     }
 
+    private val _canTakeBackOneFile = MutableStateFlow(false)
+
+    /**
+     * All of the running recording is kept, and the last tap is the only reason. With an earlier one there is nothing
+     * to take back, because that still needs the recording.
+     */
+    val canTakeBackOneFile: StateFlow<Boolean> = _canTakeBackOneFile.asStateFlow()
+
     private var securing: Job? = null
 
     /** Asked for after "Record" was pressed, but before there was a trip to note it for. */
@@ -71,7 +79,10 @@ class MomentKeeper(
             var shownTripId: Long? = null
             session.map { it.currentTripId to (it.phase == Phase.Starting) }.distinctUntilChanged()
                 .collect { (tripId, isStarting) ->
-                    if (tripId != shownTripId) _state.value = null
+                    if (tripId != shownTripId) {
+                        _state.value = null
+                        _canTakeBackOneFile.value = false
+                    }
                     shownTripId = tripId
                     if (tripId != null || !isStarting) saveEarly()
                 }
@@ -91,6 +102,7 @@ class MomentKeeper(
             }
             return
         }
+        _canTakeBackOneFile.value = state.isOneFile && !moments.hasAny(tripId)
         val moment = moments.add(tripId, startMs + state.phase.recordedMs(), cause)
         hold()
         if (state.isOneFile) scope.launch { tellAboutOneFile() }
@@ -101,15 +113,20 @@ class MomentKeeper(
     /** The user has been told. */
     fun confirmOneFileNews() = setOneFileNews(OneFileNews.Known)
 
-    /** The user does not want to keep all of the running recording, although it is not split. */
+    /** The user does not want to keep all of the running recording. Does nothing unless [canTakeBackOneFile]. */
     fun takeBackOneFile() {
         val tripId = session.value.currentTripId ?: return
+        if (!_canTakeBackOneFile.value) return
+        _canTakeBackOneFile.value = false
         securing?.cancel()
         _state.value = null
         setOneFileNews(OneFileNews.NotNeeded)
+        // At once, so that the next tap is a new moment.
+        val lockedClips = moments.takeBack(tripId)
         scope.launch {
+            moments.write()
             // It can have been finished a moment ago.
-            for (clipId in moments.takeBack(tripId)) repository.setKept(clipId, false)
+            for (clipId in lockedClips) repository.setKept(clipId, false)
         }
     }
 

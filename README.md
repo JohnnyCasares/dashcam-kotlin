@@ -177,6 +177,7 @@ you keep in `recordings-kept` next to it. Both are reachable over USB or `adb pu
   is wrong by less than a week, they can go that much too early.
 - If all clips that may be deleted are too small to be worth it, recording stops when storage runs low.
 - If the app is killed, the last seconds of the video can be missing, or a clip that had just begun cannot be played.
+  If the phone loses power, half a minute or more of the video can be missing, even after "Moment saved".
 - Turning the phone during a recording does not change the orientation of that video.
 - The trip log needs a view of the sky. Without a signal, as in a tunnel, it has gaps, and the distance is a little too low.
   With only the approximate location allowed there is no route, distance or speed.

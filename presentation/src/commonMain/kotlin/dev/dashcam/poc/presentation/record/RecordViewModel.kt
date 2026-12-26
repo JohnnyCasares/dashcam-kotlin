@@ -110,7 +110,12 @@ class RecordViewModel(
 
     private val asksAboutOneFile = MutableStateFlow(false)
     val moment: StateFlow<MomentUiState> =
-        combine(momentKeeper.state, asksAboutOneFile, momentKeeper.oneFileNews) { result, asks, news ->
+        combine(
+            momentKeeper.state,
+            // A tap in the notification takes the question away.
+            combine(asksAboutOneFile, momentKeeper.canTakeBackOneFile, Boolean::and),
+            momentKeeper.oneFileNews,
+        ) { result, asks, news ->
             MomentUiState(result, asks, tellsAboutOneFile = news == OneFileNews.Due && !asks)
         }.stateIn(viewModelScope, SharingStarted.Eagerly, MomentUiState())
 
@@ -224,11 +229,13 @@ class RecordViewModel(
         }
     }
 
-    /** Saves it at once. If all of the recording is kept then and the user does not know that yet, asks afterwards. */
+    /**
+     * Saves it at once. If only that keeps all of the recording and the user does not know about it yet, asks
+     * afterwards.
+     */
     fun saveMoment() {
-        val isNews = session.state.value.isOneFile && momentKeeper.oneFileNews.value != OneFileNews.Known
         momentKeeper.save(MomentCause.Button)
-        asksAboutOneFile.value = isNews
+        asksAboutOneFile.value = momentKeeper.canTakeBackOneFile.value && momentKeeper.oneFileNews.value != OneFileNews.Known
     }
 
     fun keepOneFile() {

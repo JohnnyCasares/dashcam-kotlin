@@ -106,16 +106,16 @@ class Moments(private val store: MomentStore, private val onProblem: (Throwable)
         if (isNeeded) write()
     }
 
-    /** Forgets every moment of the trip. Returns the clips that were locked for them, and are still kept. */
-    suspend fun takeBack(tripId: Long): Set<String> {
+    /**
+     * Forgets the moment of the trip, unless there are several: then none, because the others still count. Returns the
+     * clips that were locked for it, and are still kept.
+     */
+    fun takeBack(tripId: Long): Set<String> {
         while (true) {
             val before = state.value
-            val moments = before.byTrip[tripId] ?: return emptySet()
-            val after = before.copy(byTrip = before.byTrip - tripId)
-                .withLines(tripId, moments.joinToString("") { MomentCsv.takenBack(it) })
-            if (!state.compareAndSet(before, after)) continue
-            write()
-            return moments.flatMapTo(mutableSetOf()) { it.lockedClips - it.freedClips }
+            val moment = before.byTrip[tripId]?.singleOrNull() ?: return emptySet()
+            val after = before.copy(byTrip = before.byTrip - tripId).withLines(tripId, MomentCsv.takenBack(moment))
+            if (state.compareAndSet(before, after)) return moment.lockedClips - moment.freedClips
         }
     }
 

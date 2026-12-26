@@ -86,9 +86,11 @@ class ImpactDetectorTest {
 
     @Test
     fun aShortHitIsMissedInSomePositionsIfTheSensorEndsAtFour() {
-        val motion = PhoneMotion().hit(forward, 25.0, 60)
-        assertEquals(100, motion.noticed(range = 8.0))
-        assertTrue(motion.noticed(range = 4.0) in 1..99)
+        fun hit(kmh: Double) = PhoneMotion().hit(forward, kmh, 60)
+        for ((kmh, noticed) in listOf(10.0 to 10..40, 20.0 to 75..95, 40.0 to 90..99)) {
+            assertEquals(100, hit(kmh).noticed(range = 8.0), "$kmh km/h, up to 8 g")
+            assertTrue(hit(kmh).noticed(range = 4.0) in noticed, "$kmh km/h, up to 4 g")
+        }
     }
 
     @Test
@@ -117,7 +119,8 @@ class ImpactDetectorTest {
     private fun speedBump() = PhoneMotion().push(up, 1.5, 120).push(down, 0.9, 160, atMs = 120)
         .push(up, 1.5, 120, atMs = 330).push(down, 0.9, 160, atMs = 450)
 
-    private fun speedBumpTakenFast() = PhoneMotion().push(up, 3.0, 80).push(down, 0.95, 180, atMs = 80).push(up, 3.0, 80, atMs = 260)
+    private fun speedBumpTakenFast(times: Double = 1.0) = PhoneMotion().push(up, 3.0 * times, 80)
+        .push(down, 0.95 * times, 180, atMs = 80).push(up, 3.0 * times, 80, atMs = 260)
 
     @Test
     fun normalDrivingDoesNotCount() {
@@ -140,11 +143,12 @@ class ImpactDetectorTest {
         }
     }
 
-    private fun dropped(fromCm: Int, stopsInMs: Int, rest: Double = 0.03): PhoneMotion {
+    /** It jumps up again with [bounce] of its speed. */
+    private fun dropped(fromCm: Int, stopsInMs: Int, rest: Double = 0.03, bounce: Double = 0.4): PhoneMotion {
         val seconds = sqrt(2 * fromCm / 100.0 / 9.80665)
         val fallMs = (seconds * 1_000).toInt()
-        // It jumps up again with 0.4 of its speed.
-        return PhoneMotion().fall(fallMs, rest = rest).hit(up, seconds * 9.80665 * 3.6 * 1.4, stopsInMs, atMs = fallMs)
+        val kmh = seconds * 9.80665 * 3.6
+        return PhoneMotion().fall(fallMs, rest = rest).hit(up, kmh * (1 + bounce), stopsInMs, atMs = fallMs)
     }
 
     @Test
@@ -172,6 +176,21 @@ class ImpactDetectorTest {
             assertNoticed(100, "holder $hertz Hz", speedBump().inHolder(hertz, damping = 0.1))
             assertNoticed(100, "fast, holder $hertz Hz", speedBumpTakenFast().inHolder(hertz, damping = 0.1))
         }
+        assertNoticed(0, "holder 5 Hz", speedBump().inHolder(5.0, damping = 0.1))
+        assertNoticed(100, "fast, holder 5 Hz", speedBumpTakenFast().inHolder(5.0, damping = 0.1))
+    }
+
+    @Test
+    fun aSpeedBumpTakenFastCountsByMistakeWithNearlyTwiceTheForce() {
+        assertNoticed(0, "1.8 times", speedBumpTakenFast(times = 1.8))
+        assertEquals(100, speedBumpTakenFast(times = 2.0).noticed())
+    }
+
+    @Test
+    fun aShortFallOntoASeatThatThrowsThePhoneUpCountsByMistake() {
+        // Too short to be known as a fall. A higher one is, and a lower one is too weak.
+        val counts = (5..30).filter { dropped(it, stopsInMs = 60, bounce = 0.6).noticed() > 0 }
+        assertEquals(listOf(11, 12, 13), counts)
     }
 
     @Test

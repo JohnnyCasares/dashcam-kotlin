@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Button xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/save_moment"
+    android:layout_width="96dp"
+    android:layout_height="@dimen/notification_content"
+    android:autoSizeMaxTextSize="20dp"
+    android:autoSizeMinTextSize="10dp"
+    android:autoSizeTextType="uniform"
+    android:background="@drawable/notification_button"
+    android:gravity="center"
+    android:maxLines="2"
+    android:paddingHorizontal="12dp"
+    android:paddingVertical="2dp"
+    android:stateListAnimator="@null"
+    android:textAllCaps="false"
+    android:textColor="@color/notification_button_text" />

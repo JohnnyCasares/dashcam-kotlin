@@ -323,11 +323,40 @@ class RecordViewModelTest {
         assertIs<MomentState.Saved>(moment.result)
         record(60_000)
         act { saveMoment() }
+        assertTrue(moment.tellsAboutOneFile && !moment.asksAboutOneFile, "The first one needs the recording anyway")
+        act { takeBackOneFile() }
+        assertTrue(moments.hasAny(1))
+        act { dismissOneFileNews() }
+        assertFalse(moment.tellsAboutOneFile)
+    }
+
+    @Test
+    fun withoutAnAnswerItStaysSavedAndIsExplained() = viewModelTest {
+        settings.settings.value = AppSettings(clipLength = ClipLength.DoNotSplit)
+        open()
+        act { onRecordButton() }
+        record(5_000)
+        act { saveMoment() }
         assertTrue(moment.asksAboutOneFile && !moment.tellsAboutOneFile, "Not twice at the same time")
         act { closeOneFileQuestion() }
         assertTrue(moment.tellsAboutOneFile && moments.hasAny(1), "Not an answer")
         act { dismissOneFileNews() }
         assertFalse(moment.tellsAboutOneFile)
+    }
+
+    @Test
+    fun aTapInTheNotificationTakesTheQuestionAway() = viewModelTest {
+        settings.settings.value = AppSettings(clipLength = ClipLength.DoNotSplit)
+        open()
+        act { onRecordButton() }
+        record(5_000)
+        act { saveMoment() }
+        assertTrue(moment.asksAboutOneFile)
+        record(1_800_000)
+        act { momentKeeper.save(MomentCause.Button) }
+        assertTrue(moment.tellsAboutOneFile && !moment.asksAboutOneFile)
+        act { takeBackOneFile() }
+        assertTrue(moments.hasAny(1))
     }
 
     @Test

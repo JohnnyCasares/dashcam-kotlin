@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Has little height, so the button cannot be below the text. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:baselineAligned="false"
+    android:gravity="center_vertical"
+    android:minHeight="@dimen/notification_content"
+    android:orientation="horizontal">
+
+    <include layout="@layout/notification_text" />
+
+    <include
+        layout="@layout/notification_save_button"
+        android:layout_width="96dp"
+        android:layout_height="@dimen/notification_content" />
+</LinearLayout>
