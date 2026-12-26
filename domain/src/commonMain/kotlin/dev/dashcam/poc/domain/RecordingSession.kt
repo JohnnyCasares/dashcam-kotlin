@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -48,6 +49,8 @@ class RecordingSession(
     private val settings: StateFlow<AppSettings>,
     private val scope: CoroutineScope,
     private val limits: RecordingLimits = RecordingLimits(),
+    /** How long opening the camera waits until it is known how hot the phone is, so that it need not be opened twice. */
+    private val heatPatience: Duration = Duration.ZERO,
 ) {
     /** One press of the record button, until its files are saved or discarded. */
     private class Attempt(val canRecordSound: Boolean) {
@@ -90,12 +93,15 @@ class RecordingSession(
         }
     }
 
+    private enum class RateAnswer { None, Coming, Known }
+
     private enum class Background { NotRequested, Requested, Held, Unavailable }
 
     private val _state = MutableStateFlow(SessionState())
     val state: StateFlow<SessionState> = _state.asStateFlow()
 
     private var cameraWanted = false
+    private var isAppVisible = true
 
     /** The recorder is opening the camera again by itself. */
     private val isReopening = MutableStateFlow(false)
@@ -103,6 +109,9 @@ class RecordingSession(
 
     /** What a hot phone should record with. */
     private var automaticRate: Int? = null
+
+    private val rateAnswer = MutableStateFlow(RateAnswer.None)
+    private var opening: Job? = null
 
     /** The camera did not work with it. Tried again when it is opened after having been off. */
     private var isAutomaticRateRefused = false
@@ -139,19 +148,31 @@ class RecordingSession(
 
     /** Visible on any screen, not only the record screen. */
     fun setAppVisible(visible: Boolean) {
+        isAppVisible = visible
         if (visible) return
         val current = activeAttempt() ?: return
         when {
+            // Leaving never ends what may go on in the background, whatever it is doing right now.
+            current.background == Background.Held -> Unit
+            // Decided when the answer is there, see [prepare].
+            current.background == Background.Requested -> Unit
             // Already ending, for a reason of its own.
-            phase is Phase.Stopping -> if (current.background != Background.Held) current.canStartAgain = false
+            phase is Phase.Stopping -> current.canStartAgain = false
             !current.isRecorderStarted -> giveUp(current, StopReason.Background)
-            current.background != Background.Held -> requestStop(StopReason.Background)
+            else -> requestStop(StopReason.Background)
         }
     }
 
-    /** With sound if the user wants it and [canRecordSound], which is the permission. */
+    /**
+     * With sound if the user wants it and [canRecordSound], which is the permission. While the camera is still opening,
+     * for the first time or because the phone got hot, the recording begins as soon as it is ready.
+     */
     fun start(canRecordSound: Boolean) {
-        if (phase != Phase.Ready) return
+        when (phase) {
+            Phase.Ready -> Unit
+            Phase.Opening -> isReopening.value = true
+            else -> return
+        }
         val current = Attempt(canRecordSound)
         attempt = current
         _state.value = _state.value.copy(phase = Phase.Starting, notice = null)
@@ -183,12 +204,23 @@ class RecordingSession(
         }
     }
 
-    /** Fewer pictures per second because the phone is hot, or null. Never changes a recording that is running. */
-    fun setAutomaticRate(perSecond: Int?) {
-        if (perSecond == automaticRate) return
-        automaticRate = perSecond
-        showCoolRate()
-        if (phase == Phase.Ready) settle(cameraProblem = null)
+    /** The phone is hot, and [setAutomaticRate] follows as soon as it is known what the camera can do. */
+    fun expectAutomaticRate() {
+        if (rateAnswer.value == RateAnswer.None) rateAnswer.value = RateAnswer.Coming
+    }
+
+    /**
+     * Fewer pictures per second because the phone is hot, or null. Never changes a recording that is running.
+     * [isHeatKnown]: false as long as nobody knows how hot the phone is.
+     */
+    fun setAutomaticRate(perSecond: Int?, isHeatKnown: Boolean = true) {
+        if (perSecond != automaticRate) {
+            automaticRate = perSecond
+            showCoolRate()
+            if (phase == Phase.Ready) settle(cameraProblem = null)
+        }
+        // Last, because the camera may be waiting for it.
+        rateAnswer.value = if (isHeatKnown) RateAnswer.Known else RateAnswer.None
     }
 
     private fun showCoolRate(used: Int? = _state.value.coolRate?.takeIf { it.isUsed }?.perSecond) {
@@ -227,10 +259,28 @@ class RecordingSession(
     }
 
     private fun openCamera() {
-        val config = wantedConfig()
-        openedConfig = config
         isReopening.value = false
         awaitOpening()
+        opening?.cancel()
+        val settings = settings.value
+        val canBeAutomatic = settings.coolChoice == CoolChoice.Automatic && settings.pictureRate == PictureRate.Normal
+        if (heatPatience == Duration.ZERO || !canBeAutomatic || rateAnswer.value == RateAnswer.Known) {
+            openWithConfig()
+        } else {
+            openedConfig = null
+            opening = scope.launch {
+                withTimeoutOrNull(heatPatience) { rateAnswer.first { it != RateAnswer.None } }
+                if (rateAnswer.value == RateAnswer.Coming) {
+                    withTimeoutOrNull(RATE_PATIENCE) { rateAnswer.first { it != RateAnswer.Coming } }
+                }
+                openWithConfig()
+            }
+        }
+    }
+
+    private fun openWithConfig() {
+        val config = wantedConfig()
+        openedConfig = config
         recorder.openCamera(config)
     }
 
@@ -242,8 +292,10 @@ class RecordingSession(
 
     private fun closeCamera(next: Phase) {
         timeout?.cancel()
+        opening?.cancel()
         isReopening.value = false
         recorder.closeCamera()
+        rateAnswer.value = RateAnswer.None
         _state.value = _state.value.copy(phase = next, zoom = null)
         isAutomaticRateRefused = false
         showCoolRate(used = null)
@@ -297,13 +349,18 @@ class RecordingSession(
         current.background = Background.Requested
         val wantsSound = settings.value.recordSound
         val isHeld = background.acquire(current.canRecordSound && wantsSound)
-        awaitCamera(current)
         if (current.isFinishing) {
             background.release()
             return
         }
+        // From here on, the end of the attempt gives it back.
         current.background = if (isHeld) Background.Held else Background.Unavailable
-        startRecorder(current, draft, wantsSound && settings.value.recordSound)
+        if (!isHeld && !isAppVisible) {
+            giveUp(current, StopReason.Background)
+            return
+        }
+        awaitCamera(current)
+        if (!current.isFinishing) startRecorder(current, draft, wantsSound && settings.value.recordSound)
     }
 
     private fun startRecorder(current: Attempt, draft: RecordingDraft, wantsSound: Boolean) {
@@ -330,7 +387,7 @@ class RecordingSession(
         current.hasStartedAgain = true
         current.isRecorderStarted = false
         current.nextStorageCheckMs = STORAGE_CHECK_INTERVAL_MS
-        phase = Phase.Starting
+        _state.value = _state.value.copy(phase = Phase.Starting, isStartingAgain = true)
         expectStart(current)
         val endedClips = current.openClips.toList()
         current.openClips.clear()
@@ -355,7 +412,8 @@ class RecordingSession(
         current.draft = draft
         current.openClips += draft
         awaitCamera(current)
-        if (!current.isFinishing) startRecorder(current, draft, settings.value.recordSound)
+        // Without it in the first place, Android would not let this one use the microphone behind another app.
+        if (!current.isFinishing) startRecorder(current, draft, current.wasSoundWanted && settings.value.recordSound)
     }
 
     /** The user could start before it was known that the camera is not ready after all. */
@@ -372,10 +430,18 @@ class RecordingSession(
     }
 
     /** Ends an attempt whose recorder does not run. If it did before, there can be something to save. */
-    private fun giveUp(current: Attempt, reason: StopReason, notice: (SpaceReport) -> Notice? = ::startCancelled) =
-        if (current.hasStartedAgain) save(current, reason) else cancelPreparation(current, notice)
+    private fun giveUp(
+        current: Attempt,
+        reason: StopReason,
+        notice: (SpaceReport) -> Notice? = { startCancelled(reason, it) },
+    ) = if (current.hasStartedAgain) save(current, reason) else cancelPreparation(current, notice)
 
-    private fun startCancelled(space: SpaceReport) = Notice.StartCancelled(space).takeIf { space.deletedClips > 0 }
+    private fun startCancelled(reason: StopReason, space: SpaceReport): Notice? = when {
+        // Somebody who has left believes that it records.
+        !isAppVisible && reason != StopReason.User -> Notice.NotSaved(reason, space)
+        space.deletedClips > 0 -> Notice.StartCancelled(space)
+        else -> null
+    }
 
     private fun cancelPreparation(current: Attempt, notice: (SpaceReport) -> Notice?) {
         finish(current) {
@@ -483,7 +549,7 @@ class RecordingSession(
         scope.launch {
             val notice = settleFiles()
             attempt = null
-            _state.value = _state.value.copy(notice = notice, currentTripId = null)
+            _state.value = _state.value.copy(notice = notice, currentTripId = null, isStartingAgain = false)
             resolveSavedLater()
             settle(current.cameraProblem)
             // While the request is still running, prepare() releases it when it returns.
@@ -589,7 +655,9 @@ class RecordingSession(
     private fun onStarted(sound: RecordedSound) {
         val current = activeAttempt() ?: return
         if (phase != Phase.Starting) return
-        if (current.hasStartedAgain) _state.value = _state.value.copy(notice = Notice.StartedAgain)
+        if (current.hasStartedAgain) {
+            _state.value = _state.value.copy(notice = Notice.StartedAgain, isStartingAgain = false)
+        }
         phase = Phase.Recording(
             elapsedMs = 0,
             sound = soundOf(current, sound),
@@ -702,6 +770,9 @@ class RecordingSession(
         /** The recorder may need several attempts, each with less asked of the camera. */
         val OPEN_TIMEOUT = 15.seconds
         val START_TIMEOUT = 5.seconds
+
+        /** The camera has to be looked at before it opens anyway, so little of this is lost. */
+        val RATE_PATIENCE = 1.seconds
         val STALL_TIMEOUT = 5.seconds
         val STOP_TIMEOUT = 5.seconds
         const val STORAGE_CHECK_INTERVAL_MS = 5_000L

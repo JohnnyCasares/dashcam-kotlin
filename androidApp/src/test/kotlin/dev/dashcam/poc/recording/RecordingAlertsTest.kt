@@ -7,7 +7,9 @@ import dev.dashcam.poc.domain.StopReason
 import dev.dashcam.poc.presentation.Strings
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -78,6 +80,19 @@ class RecordingAlertsTest {
         session.value = SessionState(notice = Notice.Saved(StopReason.User))
         runCurrent()
         assertEquals(1, display.cancelCount)
+    }
+
+    /** The session can hear of the leaving first, and end the recording because of it. */
+    @Test
+    fun anEndCausedByLeavingAlerts() = runTest {
+        val alerts = alerts(visible = true)
+        val notice = Notice.NotSaved(StopReason.Background)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            session.value = SessionState(notice = notice)
+            alerts.setAppVisible(false)
+        }
+        runCurrent()
+        assertEquals(listOf(Strings.notice(notice)), display.shown)
     }
 
     @Test

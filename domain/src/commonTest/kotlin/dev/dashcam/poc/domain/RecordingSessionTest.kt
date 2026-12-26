@@ -19,9 +19,11 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.TimeZone
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.microseconds
@@ -170,10 +172,23 @@ class RecordingSessionTest {
         emit(CameraReopens)
         assertEquals(Phase.Opening, phase)
         assertEquals(null, zoom)
-        start()
-        assertEquals(Phase.Opening, phase)
         emit(CameraReady(zoomRange))
         assertEquals(Phase.Ready, phase)
+        assertEquals(1, recorder.openCount)
+        assertEquals(emptyList(), recorder.started)
+    }
+
+    /** Who presses without looking must not be left without a recording. */
+    @Test
+    fun aPressWhileTheCameraIsOpenedAgainCounts() = sessionTest {
+        toReady()
+        emit(CameraReopens)
+        assertEquals(Phase.Opening, phase)
+        start()
+        assertEquals(Phase.Starting, phase)
+        assertEquals(emptyList(), recorder.started)
+        emit(CameraReady(zoomRange))
+        assertEquals(listOf(DRAFT to true), recorder.started)
         assertEquals(1, recorder.openCount)
     }
 
@@ -630,7 +645,7 @@ class RecordingSessionTest {
         start()
         leaveApp()
         assertEquals(Phase.CameraOff, phase)
-        assertNull(notice)
+        assertEquals(Notice.NotSaved(StopReason.Background), notice, "Nobody sees the page any more")
         repository.freeGate?.complete(Unit)
         settle()
         assertEquals(0, repository.draftCount)
@@ -642,7 +657,6 @@ class RecordingSessionTest {
     fun cancellingWhileThePermitIsRequestedReturnsItOnce() {
         val cancellations = mapOf<String, Harness.() -> Unit>(
             "stop" to { stop() },
-            "leave" to { leaveApp() },
             "camera" to { emit(CameraFailed(CameraProblem.InUse)) },
         )
         cancellations.forEach { (name, cancel) ->
@@ -663,6 +677,89 @@ class RecordingSessionTest {
                 assertEquals(0, recorder.started.size, name)
             }
         }
+    }
+
+    @Test
+    fun leavingWhileThePermitIsRequestedWaitsForTheAnswer() {
+        listOf(true, false).forEach { isGranted ->
+            recorder.started.clear()
+            background.releaseCount = 0
+            background.isAvailable = isGranted
+            background.gate = CompletableDeferred()
+            sessionTest {
+                toReady()
+                start()
+                leaveApp()
+                assertEquals(Phase.Starting, phase)
+                background.gate?.complete(Unit)
+                settle()
+                if (isGranted) {
+                    emit(Started("draft${repository.draftCount}", RecordedSound.On))
+                    assertEquals(recording(0), phase)
+                } else {
+                    assertEquals(emptyList(), recorder.started)
+                    assertEquals(Notice.NotSaved(StopReason.Background), notice)
+                    assertEquals(Phase.CameraOff, phase)
+                    assertEquals(1, background.releaseCount)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aStartWhileTheCameraOpensWaitsForItAlsoBehindAnotherApp() = sessionTest {
+        wanted(true)
+        start()
+        assertEquals(Phase.Starting, phase)
+        assertEquals(1, background.acquiredWithAudio.size)
+        leaveApp()
+        pass(14_000)
+        assertEquals(emptyList(), recorder.started)
+        emit(CameraReady(zoomRange))
+        assertEquals(listOf(DRAFT to true), recorder.started)
+        emit(Started(DRAFT, RecordedSound.On))
+        assertEquals(recording(0), phase)
+        assertEquals(1, recorder.openCount)
+        stop()
+        emit(Finished(DRAFT, FinishCause.Requested))
+        assertEquals(1, background.releaseCount)
+    }
+
+    @Test
+    fun aStartWhoseCameraFailsBehindAnotherAppIsTold() = sessionTest {
+        wanted(true)
+        start()
+        leaveApp()
+        emit(CameraFailed(CameraProblem.InUse))
+        assertEquals(Notice.NotSaved(StopReason.CameraLost), notice)
+        assertEquals(Phase.CameraOff, phase)
+        assertEquals(1, background.releaseCount)
+    }
+
+    @Test
+    fun aStartWhileTheCameraOpensCanBeTakenBack() = sessionTest {
+        wanted(true)
+        start()
+        stop()
+        assertEquals(Phase.Opening, phase)
+        assertNull(notice)
+        emit(CameraReady(zoomRange))
+        assertEquals(Phase.Ready, phase)
+        assertEquals(emptyList(), recorder.started)
+        assertEquals(1, recorder.openCount)
+    }
+
+    @Test
+    fun aStartWhileTheCameraReopensForAHotPhoneIsNotLost() = sessionTest {
+        toReady()
+        automatic(15)
+        assertEquals(Phase.Opening, phase)
+        start()
+        emit(CameraReady(zoomRange, picturesPerSecond = 15))
+        assertEquals(1, recorder.started.size)
+        emit(Started(DRAFT, RecordedSound.On))
+        assertEquals(recording(0), phase)
+        assertEquals(CoolRate(15, isUsed = true), coolRate)
     }
 
     @Test
@@ -1629,6 +1726,35 @@ class RecordingSessionTest {
         assertEquals(1, background.releaseCount)
     }
 
+    /** Opening the navigation right after the start is how the app is used. */
+    @Test
+    fun leavingWhileItStartsAgainDoesNotEndIt() = sessionTest {
+        toRecording()
+        nothingCame()
+        assertTrue(session.state.value.isStartingAgain)
+        leaveApp()
+        assertEquals(Phase.Starting, phase)
+        emit(CameraReady(zoomRange))
+        returnToApp()
+        leaveApp()
+        emit(Started(SECOND, RecordedSound.On))
+        assertEquals(recording(0), phase)
+        assertFalse(session.state.value.isStartingAgain)
+        assertEquals(0, background.releaseCount)
+    }
+
+    @Test
+    fun startingAgainUsesNoMicrophoneThatWasNotAllowedAtTheStart() = sessionTest {
+        settings.value = settings.value.copy(recordSound = false)
+        toRecording()
+        assertEquals(listOf(false), background.acquiredWithAudio)
+        settings.value = settings.value.copy(recordSound = true)
+        settle()
+        nothingCame()
+        emit(CameraReady(zoomRange))
+        assertEquals(listOf(DRAFT to false, SECOND to false), recorder.started)
+    }
+
     @Test
     fun aRecordingThatEndsByItselfWithoutPicturesStartsAgainToo() = sessionTest {
         toRecording()
@@ -1680,6 +1806,7 @@ class RecordingSessionTest {
         nothingCame()
         stop()
         assertEquals(Notice.Saved(StopReason.User), notice)
+        assertFalse(session.state.value.isStartingAgain)
         assertEquals(listOf(DRAFT, SECOND), repository.committed)
         assertEquals(Phase.Opening, phase)
         assertEquals(1, background.releaseCount)

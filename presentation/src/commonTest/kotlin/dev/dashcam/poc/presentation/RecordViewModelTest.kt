@@ -73,8 +73,9 @@ class RecordViewModelTest {
         val location = FakeLocationSource()
         private val tripLogger = tripLogger(session, settings, permissions, test.backgroundScope, location)
         val cool = MutableStateFlow<CoolState?>(null)
+        var isExploredByTouch = false
         val coolStep = MutableStateFlow(CoolLevel.Normal)
-        val viewModel = RecordViewModel(session, permissions, settings, tripLogger, cool, coolStep)
+        val viewModel = RecordViewModel(session, permissions, settings, tripLogger, cool, coolStep) { isExploredByTouch }
         val isDark get() = viewModel.isDark.value
         val state get() = viewModel.uiState.value
         val camera get() = assertIs<RecordUiState.Camera>(state)
@@ -175,6 +176,47 @@ class RecordViewModelTest {
         assertFalse(isDark)
         record(1)
         assertTrue(isDark)
+    }
+
+    @Test
+    fun withAScreenReaderItNeverGoesDarkByItself() = viewModelTest {
+        settings.settings.value = AppSettings(darkensScreen = true)
+        isExploredByTouch = true
+        open()
+        act { onRecordButton() }
+        record(600_000)
+        assertFalse(isDark)
+        act { goDark() }
+        assertTrue(isDark)
+    }
+
+    /** The finger that goes back has already lit the page up. */
+    @Test
+    fun goingBackOnlyLightsUpTheDarkPage() = viewModelTest {
+        open()
+        act { onRecordButton() }
+        record(5_000)
+        assertFalse(viewModel.darkScreenTakesBack.value)
+        act { goDark() }
+        assertTrue(viewModel.darkScreenTakesBack.value)
+        act { lightUp() }
+        record(1_999)
+        assertTrue(viewModel.darkScreenTakesBack.value)
+        record(1)
+        assertFalse(viewModel.darkScreenTakesBack.value)
+    }
+
+    @Test
+    fun aRecordingThatStartsAgainCanBeStopped() = viewModelTest {
+        open()
+        act { onRecordButton() }
+        recorder.finish(FinishCause.NothingAtLowRate, isReopening = true)
+        pass(0)
+        assertEquals(Phase.Starting, camera.phase)
+        assertTrue(camera.isStartingAgain)
+        act { onRecordButton() }
+        assertFalse(camera.isStartingAgain)
+        assertEquals(Notice.Saved(StopReason.User), camera.notice)
     }
 
     @Test

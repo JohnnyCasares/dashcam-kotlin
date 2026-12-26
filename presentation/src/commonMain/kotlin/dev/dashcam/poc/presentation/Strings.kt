@@ -44,6 +44,8 @@ object Strings {
     const val RECORD_SOUND = "Record sound"
     const val ON_WITHOUT_ACCESS = "On, but the microphone is not allowed"
     const val TRY_AGAIN = "Try again"
+    const val STARTING_AGAIN = "Starting again"
+    const val STARTING_WITH_CAMERA = "Starts when the camera is ready"
     const val KEEP_APP_OPEN = "Keep this app open to record"
 
     const val WIDE = "Wide"
@@ -348,12 +350,15 @@ object Strings {
         CoolChoice.Off -> "Off"
     }
 
-    /** [lowRate] is null if the camera has no such rate, did not work with it, or [isRateKnown] is false. */
-    fun coolChoiceDescription(choice: CoolChoice, lowRate: Int?, isRateKnown: Boolean) = when {
+    /** [lowRate] is null if the camera has no such rate, or if [isRateKnown] is false. */
+    fun coolChoiceDescription(choice: CoolChoice, lowRate: LowPictureRate?, isRateKnown: Boolean) = when {
         choice == CoolChoice.Off -> "Colmena only tells you when the phone gets hot."
         isRateKnown && lowRate == null -> "Your camera can only record with 30 pictures per second, so nothing changes there."
+        lowRate?.obstacle == RateObstacle.DoesNotWork ->
+            "The camera did not work with ${lowRate.perSecond} pictures per second, so nothing changes there. To try " +
+                "again, choose ${lowRate.perSecond} once above."
         else ->
-            "A recording that begins on a hot phone uses ${lowRate ?: "fewer"} pictures per second. One that began with 30 keeps " +
+            "A recording that begins on a hot phone uses ${lowRate?.perSecond ?: "fewer"} pictures per second. One that began with 30 keeps " +
                 "them until it ends, however hot the phone gets."
     }
 
@@ -362,7 +367,8 @@ object Strings {
         val whenWarm = if (isEarlierWhenWarm) ", on a warm phone after 10 seconds" else ""
         return "While you record with Colmena on the screen, the screen goes dark a minute after your last " +
             "touch$whenWarm. The moon button does it at once. A tap brings everything back. Turning the screen off " +
-            "with the power button saves more, and recording goes on."
+            "with the power button saves more. Recording goes on then, unless the record page asks you to keep the " +
+            "app open."
     }
 
     /** For a screen reader. */

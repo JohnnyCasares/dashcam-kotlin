@@ -7,6 +7,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.TimeZone
@@ -15,6 +16,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CoolStepsTest {
@@ -25,7 +28,7 @@ class CoolStepsTest {
     private val cool = MutableStateFlow<CoolState?>(null)
     private val problems = mutableListOf<Throwable>()
 
-    private inner class Harness(private val test: TestScope) {
+    private inner class Harness(private val test: TestScope, heatPatience: Duration) {
         val session = RecordingSession(
             recorder,
             repository,
@@ -33,6 +36,7 @@ class CoolStepsTest {
             VideoCleanup(repository, FakeSettingsRepository(settings), FakeCleanupStore(), test.backgroundScope, Clock.System, { TimeZone.UTC }),
             settings,
             test.backgroundScope,
+            heatPatience = heatPatience,
         )
         val steps = CoolSteps(session, settings, cool, camera, test.backgroundScope, problems::add)
         val rates get() = recorder.openedConfigs.map { it.pictureRate }
@@ -63,9 +67,112 @@ class CoolStepsTest {
         }
 
         fun settle() = test.runCurrent()
+
+        fun pass(ms: Long) {
+            test.advanceTimeBy(ms)
+            test.runCurrent()
+        }
     }
 
-    private fun stepsTest(block: Harness.() -> Unit) = runTest { Harness(this).block() }
+    private fun stepsTest(heatPatience: Duration = Duration.ZERO, block: Harness.() -> Unit) =
+        runTest { Harness(this, heatPatience).block() }
+
+    private fun waitingTest(block: Harness.() -> Unit) = stepsTest(heatPatience = 300.milliseconds) {
+        session.setCameraWanted(true)
+        settle()
+        block()
+    }
+
+    @Test
+    fun onAHotPhoneTheCameraIsOpenedOnlyOnce() = waitingTest {
+        assertEquals(Phase.Opening, session.state.value.phase)
+        pass(100)
+        assertEquals(emptyList(), rates)
+        level(CoolLevel.Hot)
+        assertEquals(listOf(PictureRate.Low), rates)
+        ready(15)
+        assertEquals(Phase.Ready, session.state.value.phase)
+        assertEquals(1, recorder.openCount)
+        // The next change does not wait for anything.
+        level(CoolLevel.Normal)
+        assertEquals(listOf(PictureRate.Low, PictureRate.Normal), rates)
+    }
+
+    @Test
+    fun aCoolPhoneOpensAsSoonAsThatIsKnown() = waitingTest {
+        level(CoolLevel.Normal)
+        assertEquals(listOf(PictureRate.Normal), rates)
+    }
+
+    @Test
+    fun withoutAnAnswerTheCameraOpensAnyway() = waitingTest {
+        pass(299)
+        assertEquals(emptyList(), rates)
+        pass(1)
+        assertEquals(listOf(PictureRate.Normal), rates)
+    }
+
+    @Test
+    fun onAHotPhoneItWaitsLongerForWhatTheCameraCan() = waitingTest {
+        val gate = CompletableDeferred<Unit>()
+        camera.gate = gate
+        level(CoolLevel.Hot)
+        pass(500)
+        // Asking anew because of this would begin the waiting again.
+        session.start(canRecordSound = true)
+        settle()
+        pass(400)
+        assertEquals(emptyList(), rates)
+        gate.complete(Unit)
+        settle()
+        assertEquals(listOf(PictureRate.Low), rates)
+        ready(15)
+        assertEquals(1, recorder.started.size)
+    }
+
+    @Test
+    fun aCameraThatDoesNotAnswerIsOpenedAnyway() = waitingTest {
+        camera.gate = CompletableDeferred()
+        level(CoolLevel.Hot)
+        pass(999)
+        assertEquals(emptyList(), rates)
+        pass(1)
+        assertEquals(listOf(PictureRate.Normal), rates)
+    }
+
+    @Test
+    fun ifItIsOffOrOfNoUseNothingIsWaitedFor() {
+        listOf(AppSettings(coolChoice = CoolChoice.Off), AppSettings(pictureRate = PictureRate.Low)).forEach {
+            settings.value = it
+            recorder.openedConfigs.clear()
+            waitingTest { assertEquals(1, recorder.openCount) }
+        }
+    }
+
+    @Test
+    fun leavingMeanwhileOpensNothing() = waitingTest {
+        session.setCameraWanted(false)
+        pass(1_000)
+        assertEquals(0, recorder.openCount)
+        session.setCameraWanted(true)
+        settle()
+        assertEquals(0, recorder.openCount, "What was known before is old")
+        pass(300)
+        assertEquals(1, recorder.openCount)
+    }
+
+    @Test
+    fun pressingRecordMeanwhileIsNotLost() = waitingTest {
+        session.start(canRecordSound = true)
+        settle()
+        assertEquals(0, recorder.openCount)
+        level(CoolLevel.Hot)
+        assertEquals(listOf(PictureRate.Low), rates)
+        ready(15)
+        assertEquals(1, recorder.started.size)
+        session.stop()
+        assertEquals(1, recorder.openCount)
+    }
 
     @Test
     fun onlyAHotPhoneGetsFewerPictures() = stepsTest {

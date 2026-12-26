@@ -42,6 +42,8 @@ sealed interface RecordUiState {
     data class NeedsPermission(val permanent: Boolean) : RecordUiState
     data class Camera(
         val phase: Phase,
+        /** Stopping is possible then, as in a recording. */
+        val isStartingAgain: Boolean,
         val notice: Notice?,
         /** What the user has chosen, which can differ from [sound] while recording. */
         val wantsSound: Boolean,
@@ -69,6 +71,7 @@ class RecordViewModel(
     private val tripLogger: TripLogger,
     cool: StateFlow<CoolState?>,
     coolStep: StateFlow<CoolLevel>,
+    isExploredByTouch: () -> Boolean,
 ) : ViewModel() {
 
     private val permissionState = MutableStateFlow(permissions.current())
@@ -81,8 +84,10 @@ class RecordViewModel(
     private var leaving: Job? = null
     private var hasPinched = false
 
-    private val darkScreen = DarkScreen(session.state, settings.settings, coolStep, viewModelScope)
+    private val darkScreen =
+        DarkScreen(session.state, settings.settings, coolStep, viewModelScope, isExploredByTouch)
     val isDark: StateFlow<Boolean> = darkScreen.isOn
+    val darkScreenTakesBack: StateFlow<Boolean> = darkScreen.takesBack
 
     val uiState: StateFlow<RecordUiState> =
         combine(
@@ -180,7 +185,8 @@ class RecordViewModel(
     }
 
     fun onRecordButton() {
-        if (session.state.value.phase is Phase.Recording) {
+        val state = session.state.value
+        if (state.phase is Phase.Recording || state.isStartingAgain) {
             session.stop()
         } else {
             session.start(canRecordSound = permissionState.value.microphone == PermissionStatus.Granted)
@@ -265,6 +271,7 @@ class RecordViewModel(
         return if (permissions.camera == PermissionStatus.Granted) {
             RecordUiState.Camera(
                 phase = session.phase,
+                isStartingAgain = session.isStartingAgain,
                 notice = session.notice,
                 wantsSound = settings.recordSound,
                 isMicrophoneAllowed = permissions.microphone == PermissionStatus.Granted,

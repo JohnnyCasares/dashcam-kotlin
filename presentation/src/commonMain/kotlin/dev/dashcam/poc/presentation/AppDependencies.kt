@@ -30,5 +30,7 @@ class AppDependencies(
     val cool: StateFlow<CoolState?>,
     /** The same as far as something may be done about it: normal if cool mode is off. */
     val coolStep: StateFlow<CoolLevel>,
+    /** A screen reader is on that reads what the finger touches. */
+    val isExploredByTouch: () -> Boolean,
     val extension: AppExtension? = null,
 )

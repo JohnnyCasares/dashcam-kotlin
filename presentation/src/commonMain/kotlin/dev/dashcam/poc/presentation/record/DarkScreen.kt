@@ -7,14 +7,18 @@ import dev.dashcam.poc.domain.Phase
 import dev.dashcam.poc.domain.SessionState
 import dev.dashcam.poc.domain.Sound
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -24,11 +28,14 @@ import kotlin.time.Duration.Companion.seconds
  * Decides when the record page goes dark: only while it records, when the user says so or some time after the last
  * touch, if that is turned on in Settings. What the user should know lights it up again.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 internal class DarkScreen(
     private val session: StateFlow<SessionState>,
     settings: StateFlow<AppSettings>,
     coolLevel: StateFlow<CoolLevel>,
     scope: CoroutineScope,
+    /** Then the user finds the buttons by touching, and the screen never goes dark by itself. */
+    private val isExploredByTouch: () -> Boolean,
 ) {
     /** What is worth looking at when it changes. */
     private data class News(val isRecording: Boolean, val notice: Notice?, val sound: Sound?, val hasPermit: Boolean?)
@@ -40,6 +47,17 @@ internal class DarkScreen(
 
     private val _isOn = MutableStateFlow(false)
     val isOn: StateFlow<Boolean> = _isOn.asStateFlow()
+
+    /**
+     * Going back only lights the page up, also a moment later: the finger that makes this gesture has already lit it up
+     * when the gesture ends.
+     */
+    val takesBack: StateFlow<Boolean> = isOn
+        .transformLatest { isOn ->
+            if (!isOn) delay(BACK_GUARD)
+            emit(isOn)
+        }
+        .stateIn(scope, SharingStarted.Eagerly, false)
 
     private val isInFront = MutableStateFlow(false)
     private val touch = MutableStateFlow(Touch(isDown = false, count = 0))
@@ -55,7 +73,7 @@ internal class DarkScreen(
                 .distinctUntilChanged()
                 .collectLatest { countdown ->
                     delay(countdown.duration ?: return@collectLatest)
-                    turnOn()
+                    if (!isExploredByTouch()) turnOn()
                 }
         }
     }
@@ -94,5 +112,6 @@ internal class DarkScreen(
     private companion object {
         val PATIENCE = 1.minutes
         val PATIENCE_WHEN_WARM = 10.seconds
+        val BACK_GUARD = 2.seconds
     }
 }

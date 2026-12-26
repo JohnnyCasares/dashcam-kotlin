@@ -24,7 +24,13 @@ class CoolSteps(
     private val onProblem: (Throwable) -> Unit,
 ) {
     /** What the camera has to be asked about, and when to ask again: after each phase it can have failed. */
-    private data class RateQuestion(val isHot: Boolean, val mode: CameraMode, val zoom: Zoom, val phase: Any)
+    private data class RateQuestion(
+        val isHot: Boolean,
+        val isHeatKnown: Boolean,
+        val mode: CameraMode,
+        val zoom: Zoom,
+        val phase: Any,
+    )
 
     /** What the steps go by: [CoolLevel.Normal] if they are turned off, or if nothing is known. */
     val level: StateFlow<CoolLevel> = combine(settings, cool, ::levelFor)
@@ -32,18 +38,25 @@ class CoolSteps(
 
     init {
         scope.launch {
-            combine(level, settings, session.state.map { it.phase::class }.distinctUntilChanged()) { level, settings, phase ->
+            combine(cool, settings, session.state.map { askingPhase(it.phase) }.distinctUntilChanged()) { cool, settings, phase ->
                 RateQuestion(
-                    isHot = level >= CoolLevel.Hot && settings.pictureRate == PictureRate.Normal,
+                    isHot = levelFor(settings, cool) >= CoolLevel.Hot && settings.pictureRate == PictureRate.Normal,
+                    isHeatKnown = cool != null,
                     settings.cameraMode,
                     settings.zoom,
                     phase,
                 )
             }
                 .distinctUntilChanged()
-                .collectLatest { session.setAutomaticRate(if (it.isHot) rateFor(it) else null) }
+                .collectLatest {
+                    if (it.isHot) session.expectAutomaticRate()
+                    session.setAutomaticRate(if (it.isHot) rateFor(it) else null, it.isHeatKnown)
+                }
         }
     }
+
+    /** Pressing "Record" while the camera opens is no reason to ask again, which would only take longer. */
+    private fun askingPhase(phase: Phase): Any = if (phase == Phase.Starting) Phase.Opening::class else phase::class
 
     private fun levelFor(settings: AppSettings, cool: CoolState?): CoolLevel =
         cool?.level?.takeIf { settings.coolChoice == CoolChoice.Automatic } ?: CoolLevel.Normal

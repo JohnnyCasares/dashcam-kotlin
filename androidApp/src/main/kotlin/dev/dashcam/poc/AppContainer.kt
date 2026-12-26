@@ -3,6 +3,7 @@ package dev.dashcam.poc
 import android.content.Context
 import android.os.Environment
 import android.util.Log
+import android.view.accessibility.AccessibilityManager
 import dev.dashcam.poc.data.AndroidLocationSource
 import dev.dashcam.poc.data.AndroidPermissionGateway
 import dev.dashcam.poc.data.AndroidPhoneLogSharing
@@ -47,6 +48,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.io.IOException
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.milliseconds
 
 /** The composition root: the only place where implementations are created and connected. */
 class AppContainer(context: Context, limits: RecordingLimits, recorderOverrides: RecorderOverrides, cleanupClock: Clock) {
@@ -81,8 +83,16 @@ class AppContainer(context: Context, limits: RecordingLimits, recorderOverrides:
 
     val notifications = RecordingNotifications(context)
     val backgroundCapture = ServiceBackgroundCapture(RecordingServiceLauncher(context))
-    private val session =
-        RecordingSession(recorder, repository, backgroundCapture, cleanup, settings.settings, scope, limits)
+    private val session = RecordingSession(
+        recorder,
+        repository,
+        backgroundCapture,
+        cleanup,
+        settings.settings,
+        scope,
+        limits,
+        heatPatience = 300.milliseconds,
+    )
 
     private val alerts = RecordingAlerts(session.state, notifications, scope)
     val permissions = AndroidPermissionGateway(context)
@@ -119,6 +129,7 @@ class AppContainer(context: Context, limits: RecordingLimits, recorderOverrides:
         phoneLogs,
         heatWatch.state,
         coolSteps.level,
+        isExploredByTouch = context.getSystemService(AccessibilityManager::class.java)::isTouchExplorationEnabled,
         extension,
     )
     val platformViews = AndroidPlatformViews(recorder.previewStream, recorder.displayRotation, files)

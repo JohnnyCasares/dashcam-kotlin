@@ -76,7 +76,12 @@ class RecordingService : Service() {
             container.dependencies.settings.settings.value.recordSound -> Sound.Unavailable
             else -> Sound.Off
         }
-        val initial = container.notifications.recording(sound, System.currentTimeMillis())
+        val isCameraReady = container.dependencies.session.state.value.zoom != null
+        val initial = if (isCameraReady) {
+            container.notifications.recording(sound, System.currentTimeMillis())
+        } else {
+            container.notifications.starting(Strings.STARTING_WITH_CAMERA)
+        }
         notification = initial
         this.withAudio = withAudio
         val isForeground = try {
@@ -149,14 +154,18 @@ class RecordingService : Service() {
 
     private suspend fun updateNotification(container: AppContainer) {
         combine(container.dependencies.session.state, container.heatWatch.state) { session, heat ->
-            session.phase to Strings.recordingNotes(
+            session to Strings.recordingNotes(
                 session.notice,
                 heat?.level ?: CoolLevel.Normal,
                 session.coolRate,
             )
         }
-            .distinctUntilChangedBy { (phase, text) -> Triple(phase::class, (phase as? Phase.Recording)?.sound, text) }
-            .collect { (phase, text) ->
+            .distinctUntilChangedBy { (session, text) ->
+                val phase = session.phase
+                listOf(phase::class, (phase as? Phase.Recording)?.sound, session.isStartingAgain, text)
+            }
+            .collect { (session, text) ->
+                val phase = session.phase
                 val updated = when (phase) {
                     is Phase.Recording -> container.notifications.recording(
                         sound = phase.sound,
@@ -164,7 +173,8 @@ class RecordingService : Service() {
                         text = text,
                     )
                     is Phase.Stopping -> container.notifications.saving()
-                    else -> return@collect
+                    else ->
+                        if (session.isStartingAgain) container.notifications.starting(Strings.STARTING_AGAIN) else return@collect
                 }
                 notification = updated
                 container.notifications.updateRecording(updated)

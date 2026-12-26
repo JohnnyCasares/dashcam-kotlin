@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 
 /** Tells a user who is in another app that the recording ended without them asking for it. */
 class RecordingAlerts(
@@ -27,6 +28,8 @@ class RecordingAlerts(
         scope.launch {
             var previous: Notice? = null
             session.map { it.notice }.distinctUntilChanged().collect { notice ->
+                // Leaving the app can be the reason, and this may hear of the leaving only afterwards.
+                yield()
                 if (!isAppVisible && notice != null && isUnexpectedEnd(notice)) {
                     display.showAlert(Strings.notice(notice))
                 } else if (previous is Notice.SavedLater) {

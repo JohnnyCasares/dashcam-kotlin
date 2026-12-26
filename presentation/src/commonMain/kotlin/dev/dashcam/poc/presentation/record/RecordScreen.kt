@@ -129,6 +129,7 @@ private fun CameraContent(
 ) {
     val phase = state.phase
     val isDark by viewModel.isDark.collectAsStateWithLifecycle()
+    val takesBack by viewModel.darkScreenTakesBack.collectAsStateWithLifecycle()
     val screen = Modifier
         .fillMaxSize()
         .onTouch(viewModel::onTouch)
@@ -139,6 +140,7 @@ private fun CameraContent(
         val elapsedMs = phase.elapsedMs ?: 0
         DarkCover(
             isDark = isDark,
+            takesBack = takesBack,
             time = formatTimer(elapsedMs),
             minutes = elapsedMs / 60_000,
             warning = Strings.heat(state.heat, state.coolRate).takeIf { state.heat == CoolLevel.VeryHot },
@@ -216,8 +218,9 @@ private fun LitContent(
             },
             recordButton = {
                 RecordButton(
-                    isRecording = phase is Phase.Recording || phase is Phase.Stopping,
-                    enabled = phase == Phase.Ready || phase is Phase.Recording,
+                    isRecording = phase is Phase.Recording || phase is Phase.Stopping || state.isStartingAgain,
+                    enabled = phase == Phase.Ready || phase == Phase.Opening || phase is Phase.Recording ||
+                        state.isStartingAgain,
                     onClick = viewModel::onRecordButton,
                 )
             },
@@ -326,7 +329,12 @@ private fun StatusLabels(state: RecordUiState.Camera, onAllowSound: () -> Unit) 
     val sound = state.sound.takeIf { phase.isBusy || it == Sound.Unavailable }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (elapsedMs != null) Timer(elapsedMs)
-        if (phase is Phase.Stopping) Label(Strings.SAVING)
+        when {
+            phase is Phase.Stopping -> Label(Strings.SAVING)
+            state.isStartingAgain -> Label(Strings.STARTING_AGAIN)
+            // Pressed before the camera was ready. Otherwise it takes no time worth telling.
+            phase == Phase.Starting && state.zoom == null -> Label(Strings.STARTING_WITH_CAMERA)
+        }
         sound?.let { Strings.soundProblem(it) }?.let { problem ->
             Label(problem, soundColor(sound), onClick = onAllowSound.takeIf { phase == Phase.Ready })
         }

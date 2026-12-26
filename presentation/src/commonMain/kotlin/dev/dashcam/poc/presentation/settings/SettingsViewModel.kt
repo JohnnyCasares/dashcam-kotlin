@@ -14,7 +14,6 @@ import dev.dashcam.poc.domain.PermissionStatus
 import dev.dashcam.poc.domain.Phase
 import dev.dashcam.poc.domain.LowPictureRate
 import dev.dashcam.poc.domain.PictureRate
-import dev.dashcam.poc.domain.RateObstacle
 import dev.dashcam.poc.domain.RetentionPeriod
 import dev.dashcam.poc.domain.RetentionUnit
 import dev.dashcam.poc.domain.SessionState
@@ -97,8 +96,8 @@ data class PictureRateUiState(
 
 data class CoolUiState(
     val selected: CoolChoice,
-    /** What a recording on a hot phone uses. Null if the camera cannot, or if it has not answered yet. */
-    val lowRate: Int?,
+    /** What a recording on a hot phone uses. Null if the camera has no such rate, or has not answered yet. */
+    val lowRate: LowPictureRate?,
     val isLowRateKnown: Boolean,
     val logsTrips: Boolean,
 )
@@ -382,7 +381,7 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
             pictureRate = phone.lowPictureRates[mode]?.let { PictureRateUiState(settings.pictureRate, lowRate = it) },
             cool = CoolUiState(
                 settings.coolChoice,
-                phone.lowPictureRates[mode]?.takeIf { it.obstacle != RateObstacle.DoesNotWork }?.perSecond,
+                phone.lowPictureRates[mode],
                 isLowRateKnown = mode in phone.lowPictureRates,
                 logsTrips = settings.logTrips,
             ),

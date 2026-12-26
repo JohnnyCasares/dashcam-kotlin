@@ -105,7 +105,8 @@ class FakeVideoRecorder : VideoRecorder {
 
     override fun stop() = finish(FinishCause.Requested)
 
-    fun finish(cause: FinishCause) {
+    fun finish(cause: FinishCause, isReopening: Boolean = false) {
+        if (isReopening) channel.trySend(RecorderEvent.CameraReopens)
         channel.trySend(RecorderEvent.Finished(draftId, cause))
     }
 }

@@ -94,6 +94,7 @@ class SettingsViewModelTest {
                 phoneLogs(repository, session.state, test.backgroundScope),
                 cool = MutableStateFlow(null),
                 coolStep = MutableStateFlow(CoolLevel.Normal),
+                isExploredByTouch = { false },
             ),
         )
         val state get() = viewModel.uiState.value
@@ -110,13 +111,19 @@ class SettingsViewModelTest {
     fun coolModeSaysWhatItCanDoWithThisCamera() = settingsTest {
         assertEquals(CoolUiState(CoolChoice.Automatic, lowRate = null, isLowRateKnown = false, logsTrips = false), state.cool)
         viewModel.refresh()
-        assertEquals(CoolUiState(CoolChoice.Automatic, lowRate = 15, isLowRateKnown = true, logsTrips = false), state.cool)
+        assertEquals(CoolUiState(CoolChoice.Automatic, LowPictureRate(15), isLowRateKnown = true, logsTrips = false), state.cool)
         viewModel.selectCoolChoice(CoolChoice.Off)
         assertEquals(CoolChoice.Off, settings.settings.value.coolChoice)
-        capabilities.lowRateOfBoth = LowPictureRate(15, RateObstacle.DoesNotWork)
+        capabilities.lowRateOfBoth = null
         viewModel.refresh()
         viewModel.selectCameraMode(CameraMode.FrontAndRear)
         assertEquals(CoolUiState(CoolChoice.Off, lowRate = null, isLowRateKnown = true, logsTrips = false), state.cool)
+        fun text(rate: LowPictureRate?) = Strings.coolChoiceDescription(CoolChoice.Automatic, rate, isRateKnown = true)
+        assertTrue(text(null).startsWith("Your camera can only record with 30"))
+        assertTrue(text(LowPictureRate(15, RateObstacle.DoesNotWork)).startsWith("The camera did not work with 15"))
+        listOf(LowPictureRate(15), LowPictureRate(15, RateObstacle.SlowStart)).forEach {
+            assertTrue(text(it).startsWith("A recording that begins on a hot phone uses 15"))
+        }
     }
 
     @Test

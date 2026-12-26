@@ -63,12 +63,14 @@ private val AfterTouch = 500.milliseconds
 @Composable
 internal fun DarkCover(
     isDark: Boolean,
+    takesBack: Boolean,
     time: String,
     minutes: Long,
     warning: String?,
     platformViews: PlatformViews,
     onWake: () -> Unit,
 ) {
+    platformViews.BackHandler(enabled = isDark || takesBack, onBack = onWake)
     var isLeaving by remember { mutableStateOf(false) }
     var isTouched by remember { mutableStateOf(false) }
     LaunchedEffect(isDark, isTouched) {
@@ -80,10 +82,7 @@ internal fun DarkCover(
         }
     }
     if (!isDark && !isLeaving) return
-    if (isDark) {
-        platformViews.DarkWindow()
-        platformViews.BackHandler(enabled = true, onBack = onWake)
-    }
+    if (isDark) platformViews.DarkWindow()
     val look = if (isDark) {
         Modifier.background(Color.Black).clearAndSetSemantics {
             role = Role.Button
