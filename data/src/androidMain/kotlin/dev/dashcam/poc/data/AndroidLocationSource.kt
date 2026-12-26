@@ -9,12 +9,15 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import dev.dashcam.poc.domain.LocationSource
 import dev.dashcam.poc.domain.LocationUpdate
 import dev.dashcam.poc.domain.TrackPoint
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
 
 /** Android's own service, so that this works on phones without Google's. */
@@ -28,7 +31,11 @@ class AndroidLocationSource(context: Context, private val clock: TripClock) : Lo
 
     /** Without the permission Android throws, which ends the flow. */
     @SuppressLint("MissingPermission")
-    override fun updates(tripId: Long, isPrecise: Boolean): Flow<LocationUpdate> = callbackFlow {
+    override fun updates(
+        tripId: Long,
+        isPrecise: Boolean,
+        intervalMs: StateFlow<Long>,
+    ): Flow<LocationUpdate> = callbackFlow {
         val provider = if (isPrecise) LocationManager.GPS_PROVIDER else approximateProvider()
         val startOfPhoneMs = clock.startOfPhoneMs(tripId)
         if (startOfPhoneMs == null || provider == null || provider !in manager.allProviders) {
@@ -53,10 +60,25 @@ class AndroidLocationSource(context: Context, private val clock: TripClock) : Lo
             override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
         }
         trySend(LocationUpdate.Switched(manager.isProviderEnabled(provider)))
-        manager.requestLocationUpdates(provider, INTERVAL_MS, 0f, listener, Looper.getMainLooper())
-        intervalMs = INTERVAL_MS
+        fun request(intervalMs: Long) {
+            manager.requestLocationUpdates(provider, intervalMs, 0f, listener, Looper.getMainLooper())
+            this@AndroidLocationSource.intervalMs = intervalMs
+        }
+        request(intervalMs.value)
+        launch {
+            intervalMs.collect { wanted ->
+                if (wanted == this@AndroidLocationSource.intervalMs) return@collect
+                try {
+                    // The same listener, so this takes the place of the request before.
+                    request(wanted)
+                } catch (e: RuntimeException) {
+                    // That one goes on then.
+                    Log.w(TAG, "Cannot change how often the position is asked for: ${e::class.simpleName}")
+                }
+            }
+        }
         awaitClose {
-            intervalMs = null
+            this@AndroidLocationSource.intervalMs = null
             manager.removeUpdates(listener)
         }
     }
@@ -85,7 +107,7 @@ class AndroidLocationSource(context: Context, private val clock: TripClock) : Lo
     }
 
     private companion object {
-        const val INTERVAL_MS = 1_000L
+        const val TAG = "DashCamLocation"
 
         /** 1 January 2026. Old receivers can be off by 1,024 weeks, because satellites count only so far. */
         const val EARLIEST_TIME_MS = 1_767_225_600_000L

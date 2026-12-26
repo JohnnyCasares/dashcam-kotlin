@@ -9,6 +9,7 @@ import dev.dashcam.poc.domain.CameraMode
 import dev.dashcam.poc.domain.CleanupStore
 import dev.dashcam.poc.domain.ClipLength
 import dev.dashcam.poc.domain.CoolChoice
+import dev.dashcam.poc.domain.CoolLevel
 import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.FinishCause
 import dev.dashcam.poc.domain.LateCommit
@@ -190,7 +191,7 @@ class FakeLocationSource : LocationSource {
     var isOn = true
     val updates = MutableSharedFlow<LocationUpdate>()
     override fun isTurnedOn() = isOn
-    override fun updates(tripId: Long, isPrecise: Boolean): Flow<LocationUpdate> = updates
+    override fun updates(tripId: Long, isPrecise: Boolean, intervalMs: StateFlow<Long>): Flow<LocationUpdate> = updates
     override val intervalMs = null
 }
 
@@ -240,7 +241,7 @@ fun tripLogger(
     permissions: PermissionGateway,
     scope: CoroutineScope,
     source: LocationSource = FakeLocationSource(),
-) = TripLogger(session.state, settings.settings, permissions, source, FakeTripLogStore(), scope) { throw it }
+) = TripLogger(session.state, settings.settings, permissions, source, FakeTripLogStore(), MutableStateFlow(CoolLevel.Normal), scope) { throw it }
 
 fun tripLogs(
     repository: RecordingRepository,

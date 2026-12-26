@@ -69,8 +69,8 @@ side, but only one of them can use the camera at a time.
 
 - **Off by default.** Turn it on or off under Settings, Log trips, also during a recording. Android then asks for the
   location "while using the app"; the app never asks for it in the background. The camera and the recording do not need it.
-- **What is stored:** time, position, speed and accuracy, about once a second while you drive, only while you record. It is
-  one [GPX](https://www.topografix.com/gpx.asp) file per trip in the app's private storage, where neither other apps nor a
+- **What is stored:** time, position, speed and accuracy, about once a second while you drive, or every 5 seconds on a warm
+  phone with cool mode on Automatic. Only while you record. It is one [GPX](https://www.topografix.com/gpx.asp) file per trip in the app's private storage, where neither other apps nor a
   computer can read it. It is not part of backups, and the app has no internet permission, so it cannot send it anywhere.
 - **Sharing a log shows where you drove, when and how fast, also places like your home.** "Share trip log" on the page of a trip
   makes a copy for the app that you choose.

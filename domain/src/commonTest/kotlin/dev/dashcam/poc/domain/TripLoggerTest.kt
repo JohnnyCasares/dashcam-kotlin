@@ -27,6 +27,7 @@ class TripLoggerTest {
     private val source = FakeLocationSource()
     private val store = FakeTripLogStore()
     private val problems = mutableListOf<Throwable>()
+    private val coolLevel = MutableStateFlow(CoolLevel.Normal)
     private lateinit var logger: TripLogger
 
     private fun access(location: PermissionStatus, precise: PermissionStatus) = PermissionState(
@@ -34,7 +35,7 @@ class TripLoggerTest {
     )
 
     private fun loggerTest(block: suspend TestScope.() -> Unit) = runTest {
-        logger = TripLogger(session, settings, permissions, source, store, backgroundScope, problems::add)
+        logger = TripLogger(session, settings, permissions, source, store, coolLevel, backgroundScope, problems::add)
         runCurrent()
         block()
     }
@@ -57,6 +58,47 @@ class TripLoggerTest {
 
     /** The times in seconds, by segment. */
     private fun logged() = store.logs[TRIP]?.segments?.map { segment -> segment.map { it.timeMs / 1_000 } }
+
+    @Test
+    fun onAWarmPhoneItAsksLessOftenInTheSameSegment() = loggerTest {
+        start()
+        assertEquals(1_000L, source.intervalMs)
+        position(1)
+        position(2)
+        coolLevel.value = CoolLevel.Warm
+        runCurrent()
+        assertEquals(5_000L, source.intervalMs)
+        for (seconds in 7..27 step 5) {
+            advanceTimeBy(5.seconds)
+            position(seconds)
+            assertEquals(TripLogState.Logging, logger.state.value)
+        }
+        coolLevel.value = CoolLevel.VeryHot
+        runCurrent()
+        assertEquals(5_000L, source.intervalMs)
+        coolLevel.value = CoolLevel.Normal
+        runCurrent()
+        assertEquals(1_000L, source.intervalMs)
+        position(28)
+        assertEquals(1, source.requests.size, "Nothing began anew")
+        session.value = SessionState(Phase.Ready)
+        runCurrent()
+        assertEquals(listOf(listOf(1L, 2L, 7L, 12L, 17L, 22L, 27L, 28L)), logged())
+    }
+
+    @Test
+    fun theSignalIsLostAfterThreeIntervalsButNotBeforeTenSeconds() = loggerTest {
+        start()
+        for ((level, seconds) in listOf(CoolLevel.Normal to 10, CoolLevel.Warm to 15)) {
+            coolLevel.value = level
+            runCurrent()
+            position(seconds)
+            advanceTimeBy(seconds.seconds)
+            assertEquals(TripLogState.Logging, logger.state.value, "$level")
+            runCurrent()
+            assertEquals(TripLogState.Searching, logger.state.value, "$level")
+        }
+    }
 
     @Test
     fun logsOnlyWhileRecording() = loggerTest {

@@ -86,6 +86,9 @@ class AppContainer(context: Context, limits: RecordingLimits, recorderOverrides:
 
     private val alerts = RecordingAlerts(session.state, notifications, scope)
     val permissions = AndroidPermissionGateway(context)
+    private val phoneMonitor = AndroidPhoneMonitor(context, tripClock, repository::freeBytes)
+    val heatWatch = HeatWatch(session.state, phoneMonitor, scope, ::logHeatProblem)
+    private val coolSteps = CoolSteps(session, settings.settings, heatWatch.state, recorder, scope, ::logHeatProblem)
     private val tripLogStore = FileTripLogStore(File(context.noBackupFilesDir, "trip-logs"))
     private val locationSource = AndroidLocationSource(context, tripClock)
     private val tripLogger = TripLogger(
@@ -94,6 +97,7 @@ class AppContainer(context: Context, limits: RecordingLimits, recorderOverrides:
         permissions,
         locationSource,
         tripLogStore,
+        coolSteps.level,
         scope,
         ::logTripLogProblem,
     )
@@ -102,9 +106,6 @@ class AppContainer(context: Context, limits: RecordingLimits, recorderOverrides:
     private val phoneLogStore = FilePhoneLogStore(File(context.noBackupFilesDir, "phone-logs"))
     private val phoneLogs =
         PhoneLogs(phoneLogStore, AndroidPhoneLogSharing(context), repository, session.state, scope, ::logPhoneLogProblem)
-    private val phoneMonitor = AndroidPhoneMonitor(context, tripClock, repository::freeBytes)
-    val heatWatch = HeatWatch(session.state, phoneMonitor, scope, ::logHeatProblem)
-    private val coolSteps = CoolSteps(session, settings.settings, heatWatch.state, recorder, scope, ::logHeatProblem)
     val dependencies = AppDependencies(
         session,
         repository,

@@ -136,6 +136,7 @@ object Strings {
     const val BEHIND = "Colmena in the background"
     const val PICTURES_PER_SECOND = "Pictures per second"
     const val COOL_MODE = "Cool mode"
+    const val COOL_LOCATION = "On a warm phone, the trip log takes your position every 5 seconds instead of every second."
     const val DARK_SCREEN = "Dark screen"
     const val DARKEN_SCREEN = "Go dark by itself"
     const val TAP_TO_LIGHT_UP = "Tap to bring everything back"

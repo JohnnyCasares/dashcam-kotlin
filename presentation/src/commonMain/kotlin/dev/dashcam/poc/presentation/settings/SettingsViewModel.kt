@@ -100,6 +100,7 @@ data class CoolUiState(
     /** What a recording on a hot phone uses. Null if the camera cannot, or if it has not answered yet. */
     val lowRate: Int?,
     val isLowRateKnown: Boolean,
+    val logsTrips: Boolean,
 )
 
 data class SettingsUiState(
@@ -383,6 +384,7 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
                 settings.coolChoice,
                 phone.lowPictureRates[mode]?.takeIf { it.obstacle != RateObstacle.DoesNotWork }?.perSecond,
                 isLowRateKnown = mode in phone.lowPictureRates,
+                logsTrips = settings.logTrips,
             ),
             darkensScreen = settings.darkensScreen,
             sound = SoundUiState(

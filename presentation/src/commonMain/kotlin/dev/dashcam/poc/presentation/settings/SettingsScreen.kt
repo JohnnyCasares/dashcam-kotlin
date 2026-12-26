@@ -167,6 +167,7 @@ private fun LazyGridScope.coolSection(state: CoolUiState, onSelect: (CoolChoice)
             onSelect = { onSelect(choice) },
         ) {
             Detail(Strings.coolChoiceDescription(choice, state.lowRate, state.isLowRateKnown))
+            if (choice == CoolChoice.Automatic && state.logsTrips) Detail(Strings.COOL_LOCATION)
         }
     }
 }

@@ -10,10 +10,11 @@ interface LocationSource {
     fun isTurnedOn(): Boolean
 
     /**
-     * Positions, about one a second, for as long as this is collected. Fails without the permission. The
-     * times within one trip go on evenly, also when the phone's clock is changed.
+     * Positions, for as long as this is collected, about one in every [intervalMs], which can change meanwhile without a
+     * break. Fails without the permission. The times within one trip go on evenly, also when the phone's clock is
+     * changed.
      */
-    fun updates(tripId: Long, isPrecise: Boolean): Flow<LocationUpdate>
+    fun updates(tripId: Long, isPrecise: Boolean, intervalMs: StateFlow<Long>): Flow<LocationUpdate>
 
     /** How often the phone is asked right now. Null while [updates] is not collected. */
     val intervalMs: Long?

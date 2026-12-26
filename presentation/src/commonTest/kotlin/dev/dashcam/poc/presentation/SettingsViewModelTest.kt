@@ -108,15 +108,15 @@ class SettingsViewModelTest {
 
     @Test
     fun coolModeSaysWhatItCanDoWithThisCamera() = settingsTest {
-        assertEquals(CoolUiState(CoolChoice.Automatic, lowRate = null, isLowRateKnown = false), state.cool)
+        assertEquals(CoolUiState(CoolChoice.Automatic, lowRate = null, isLowRateKnown = false, logsTrips = false), state.cool)
         viewModel.refresh()
-        assertEquals(CoolUiState(CoolChoice.Automatic, lowRate = 15, isLowRateKnown = true), state.cool)
+        assertEquals(CoolUiState(CoolChoice.Automatic, lowRate = 15, isLowRateKnown = true, logsTrips = false), state.cool)
         viewModel.selectCoolChoice(CoolChoice.Off)
         assertEquals(CoolChoice.Off, settings.settings.value.coolChoice)
         capabilities.lowRateOfBoth = LowPictureRate(15, RateObstacle.DoesNotWork)
         viewModel.refresh()
         viewModel.selectCameraMode(CameraMode.FrontAndRear)
-        assertEquals(CoolUiState(CoolChoice.Off, lowRate = null, isLowRateKnown = true), state.cool)
+        assertEquals(CoolUiState(CoolChoice.Off, lowRate = null, isLowRateKnown = true, logsTrips = false), state.cool)
     }
 
     @Test

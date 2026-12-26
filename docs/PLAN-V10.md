@@ -206,8 +206,8 @@ Each is a commit of its own. Steps 7 to 12 are built only if a measurement shows
 | 6 | Automatic: a recording starts with 15 pictures at level 2, with one camera or both | Built, without a change during a recording, see section 4 |
 | 7 | Way A, smaller preview | **Not built for one camera**: no certain difference. With both cameras it also makes the pictures of both cameras smaller, so it can be worth building for them alone |
 | 8 | Way B with one camera, preview stream off while behind | Must save enough beyond way A |
-| 9 | Our own code: once a second while behind, and no record page state without a page | Probably small |
-| 10 | Automatic: location every 5 seconds | Probably the least useful |
+| 9 | Our own code: once a second while behind, and no record page state without a page | **Not built**: probably too little to measure |
+| 10 | Automatic: location every 5 seconds | Built. Probably the least useful, and not measured |
 | 11 | Dark screen | Built. For Colmena in front only. The measurement against the lit page follows |
 | 12 | Very hot with both cameras: go on with the rear one | **Not decided**, and only if steps 4 to 7 are not enough |
 

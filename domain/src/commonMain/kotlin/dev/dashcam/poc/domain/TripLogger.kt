@@ -30,6 +30,7 @@ class TripLogger(
     private val permissions: PermissionGateway,
     private val source: LocationSource,
     private val store: TripLogStore,
+    coolLevel: StateFlow<CoolLevel>,
     scope: CoroutineScope,
     private val onProblem: (Throwable) -> Unit,
 ) {
@@ -38,6 +39,9 @@ class TripLogger(
     private data class Task(val tripId: Long, val access: Access)
 
     private val access = MutableStateFlow(currentAccess())
+
+    private val intervalMs = coolLevel.map(::intervalFor)
+        .stateIn(scope, SharingStarted.Eagerly, intervalFor(coolLevel.value))
 
     private val _state = MutableStateFlow(TripLogState.Off)
     val state: StateFlow<TripLogState> = _state.asStateFlow()
@@ -67,6 +71,9 @@ class TripLogger(
     fun refreshAccess() {
         access.value = currentAccess()
     }
+
+    /** Curves get a little shorter on a warm phone, but nothing is missing. */
+    private fun intervalFor(level: CoolLevel) = if (level >= CoolLevel.Warm) INTERVAL_WHEN_WARM_MS else INTERVAL_MS
 
     private fun currentAccess(): Access {
         val permissions = permissions.current()
@@ -122,7 +129,7 @@ class TripLogger(
         try {
             coroutineScope {
                 var signalLoss: Job? = null
-                source.updates(task.tripId, isPrecise).collect { update ->
+                source.updates(task.tripId, isPrecise, intervalMs).collect { update ->
                     when (update) {
                         is LocationUpdate.Switched -> {
                             signalLoss?.cancel()
@@ -137,7 +144,7 @@ class TripLogger(
                                 _state.value = TripLogState.Logging
                                 signalLoss?.cancel()
                                 signalLoss = launch {
-                                    delay(SIGNAL_LOSS)
+                                    delay(maxOf(SIGNAL_LOSS_MS, 3 * intervalMs.value))
                                     _state.value = TripLogState.Searching
                                 }
                             }
@@ -222,8 +229,10 @@ class TripLogger(
     private companion object {
         val WRITE_INTERVAL = 5.seconds
         val RETRY_INTERVAL = 30.seconds
-        val SIGNAL_LOSS = 10.seconds
         val MAX_AGE = 10.seconds
+        const val INTERVAL_MS = 1_000L
+        const val INTERVAL_WHEN_WARM_MS = 5_000L
+        const val SIGNAL_LOSS_MS = 10_000L
         const val MAX_PAUSE_MS = 30_000
         const val STANDING_INTERVAL_MS = 10_000
 

@@ -5,6 +5,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -215,20 +216,23 @@ class FakeLocationSource : LocationSource {
     var error: Exception? = null
     val requests = mutableListOf<Boolean>()
     var isCollected = false
-    override val intervalMs get() = if (isCollected) 1_000L else null
+    private var wantedIntervalMs: StateFlow<Long>? = null
+    override val intervalMs get() = wantedIntervalMs?.value
     private var channel = Channel<LocationUpdate>(Channel.UNLIMITED)
 
     override fun isTurnedOn() = true
 
-    override fun updates(tripId: Long, isPrecise: Boolean): Flow<LocationUpdate> = flow {
+    override fun updates(tripId: Long, isPrecise: Boolean, intervalMs: StateFlow<Long>): Flow<LocationUpdate> = flow {
         requests += isPrecise
         error?.let { throw it }
         channel = Channel(Channel.UNLIMITED)
         isCollected = true
+        wantedIntervalMs = intervalMs
         try {
             emitAll(channel.receiveAsFlow())
         } finally {
             isCollected = false
+            wantedIntervalMs = null
         }
     }
 
