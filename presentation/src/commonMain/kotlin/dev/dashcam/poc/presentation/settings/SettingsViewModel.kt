@@ -11,6 +11,7 @@ import dev.dashcam.poc.domain.ExpiredVideos
 import dev.dashcam.poc.domain.PermissionState
 import dev.dashcam.poc.domain.PermissionStatus
 import dev.dashcam.poc.domain.Phase
+import dev.dashcam.poc.domain.LowPictureRate
 import dev.dashcam.poc.domain.PictureRate
 import dev.dashcam.poc.domain.RetentionPeriod
 import dev.dashcam.poc.domain.RetentionUnit
@@ -50,7 +51,7 @@ data class CamerasUiState(
     /** Null until the phone has answered. */
     val supportsBoth: Boolean?,
     /** The pictures per second that both can do instead of the normal ones, if they can. */
-    val lowRateOfBoth: Int? = null,
+    val lowRateOfBoth: LowPictureRate? = null,
 )
 
 /** What is being chosen, which can be incomplete. */
@@ -89,7 +90,7 @@ data class SoundUiState(
 data class PictureRateUiState(
     val selected: PictureRate,
     /** What [PictureRate.Low] means for this camera. */
-    val lowRate: Int,
+    val lowRate: LowPictureRate,
 )
 
 data class SettingsUiState(
@@ -114,7 +115,7 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
         val permissions: PermissionState,
         val supportsBoth: Boolean? = null,
         val supportedQualities: Map<CameraMode, Set<VideoQuality>> = emptyMap(),
-        val lowPictureRates: Map<CameraMode, Int?> = emptyMap(),
+        val lowPictureRates: Map<CameraMode, LowPictureRate?> = emptyMap(),
         val freeBytes: Long? = null,
         val isLocationOn: Boolean = true,
     ) {
@@ -183,7 +184,8 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
             phone.update { it.copy(supportedQualities = supported) }
         }
         viewModelScope.launch {
-            val lowPictureRates = CameraMode.entries.associateWith { dependencies.capabilities.lowPictureRate(it) }
+            val zoom = dependencies.settings.settings.value.zoom
+            val lowPictureRates = CameraMode.entries.associateWith { dependencies.capabilities.lowPictureRate(it, zoom) }
             phone.update { it.copy(lowPictureRates = lowPictureRates) }
         }
     }

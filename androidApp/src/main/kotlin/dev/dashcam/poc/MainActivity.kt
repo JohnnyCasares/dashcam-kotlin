@@ -8,7 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import dev.dashcam.poc.data.SplitOverrides
+import dev.dashcam.poc.data.RecorderOverrides
 import dev.dashcam.poc.domain.RecordingLimits
 import dev.dashcam.poc.presentation.DashCamApp
 import kotlin.time.Clock
@@ -27,7 +27,7 @@ class MainActivity : ComponentActivity() {
         if (BuildConfig.DEBUG && intent.getBooleanExtra(EXTRA_SYSTEM_ROTATION, false)) {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
-        container = (application as DashCamApplication).container(recordingLimits(), splitOverrides(), cleanupClock())
+        container = (application as DashCamApplication).container(recordingLimits(), recorderOverrides(), cleanupClock())
         container.permissions.attach(this)
         // A later one is a repetition: Android restores the pages itself.
         if (savedInstanceState == null) followLink(intent)
@@ -71,11 +71,12 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    private fun splitOverrides(): SplitOverrides {
-        if (!BuildConfig.DEBUG) return SplitOverrides()
-        return SplitOverrides(
+    private fun recorderOverrides(): RecorderOverrides {
+        if (!BuildConfig.DEBUG) return RecorderOverrides()
+        return RecorderOverrides(
             clipLength = intent.getIntExtra(EXTRA_CLIP_SECONDS, 0).takeIf { it > 0 }?.seconds,
             failingSwitch = intent.getIntExtra(EXTRA_FAIL_SWITCH, 0).takeIf { it > 0 },
+            hidesLowRatePictures = intent.getBooleanExtra(EXTRA_NO_LOW_RATE_PICTURES, false),
         )
     }
 
@@ -98,6 +99,7 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_CLEAN_UNTIL = "clean_until"
         const val EXTRA_CLOCK_OFFSET = "clock_offset_ms"
         const val EXTRA_FAIL_SWITCH = "fail_switch"
+        const val EXTRA_NO_LOW_RATE_PICTURES = "no_low_rate_pictures"
 
         /** Lets adb rotate the screen; fullSensor follows only the physical sensor. */
         const val EXTRA_SYSTEM_ROTATION = "system_rotation"

@@ -139,11 +139,12 @@ private fun LazyGridScope.pictureRateSection(
     }
     items(PictureRate.entries, key = { it }) { rate ->
         OptionCard(
-            title = Strings.pictureRateName(rate, state.lowRate),
+            title = Strings.pictureRateName(rate, state.lowRate.perSecond),
             isSelected = state.selected == rate,
             onSelect = { onSelect(rate) },
         ) {
             Detail(Strings.pictureRateDescription(rate))
+            if (rate == PictureRate.Low && state.lowRate.isGivenUp) Warning(Strings.rateGivenUp(state.lowRate.perSecond))
         }
     }
 }

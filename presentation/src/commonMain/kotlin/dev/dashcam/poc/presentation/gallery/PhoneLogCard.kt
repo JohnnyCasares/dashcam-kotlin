@@ -96,7 +96,8 @@ private fun Notes(summary: PhoneLogSummary, isRunning: Boolean) {
         else -> Unit
     }
     Detail(Strings.PHONE_LOG_IS_ABOUT_THE_PHONE)
-    if (summary.longestGapMs != null) summary.picturesPerSecond?.let { Detail(Strings.normalGap(it)) }
+    val normalRate = summary.wantedPicturesPerSecond?.toDouble() ?: summary.picturesPerSecond
+    if (summary.longestGapMs != null && normalRate != null) Detail(Strings.normalGap(normalRate))
 }
 
 /** At least [leastSpan] high, so that a small change does not look like a large one. */

@@ -17,7 +17,7 @@ import dev.dashcam.poc.data.FileTripLogStore
 import dev.dashcam.poc.data.PreferencesCleanupStore
 import dev.dashcam.poc.data.PreferencesSettingsRepository
 import dev.dashcam.poc.data.RecordingFiles
-import dev.dashcam.poc.data.SplitOverrides
+import dev.dashcam.poc.data.RecorderOverrides
 import dev.dashcam.poc.data.TripClock
 import dev.dashcam.poc.domain.HeatWatch
 import dev.dashcam.poc.domain.Phase
@@ -44,7 +44,7 @@ import java.io.IOException
 import kotlin.time.Clock
 
 /** The composition root: the only place where implementations are created and connected. */
-class AppContainer(context: Context, limits: RecordingLimits, splitOverrides: SplitOverrides, cleanupClock: Clock) {
+class AppContainer(context: Context, limits: RecordingLimits, recorderOverrides: RecorderOverrides, cleanupClock: Clock) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val isAppVisible = MutableStateFlow(false)
     private val files = RecordingFiles { context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) }
@@ -55,7 +55,7 @@ class AppContainer(context: Context, limits: RecordingLimits, splitOverrides: Sp
         DurationCache(File(context.cacheDir, "durations")),
         tripClock,
     )
-    private val recorder = CameraXVideoRecorder(context, files, scope, splitOverrides)
+    private val recorder = CameraXVideoRecorder(context, files, scope, recorderOverrides)
     private val preferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val settings = PreferencesSettingsRepository(preferences)
     val extension = appExtension(context)

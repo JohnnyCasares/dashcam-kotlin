@@ -1,7 +1,7 @@
 package dev.dashcam.poc
 
 import android.app.Application
-import dev.dashcam.poc.data.SplitOverrides
+import dev.dashcam.poc.data.RecorderOverrides
 import dev.dashcam.poc.domain.RecordingLimits
 import dev.dashcam.poc.presentation.ExtensionHost
 import kotlin.time.Clock
@@ -12,10 +12,10 @@ class DashCamApplication : Application(), ExtensionHost {
         private set
 
     /** The first caller's values apply for the life of the process. */
-    fun container(limits: RecordingLimits, splitOverrides: SplitOverrides, cleanupClock: Clock): AppContainer =
-        container ?: AppContainer(this, limits, splitOverrides, cleanupClock).also { container = it }
+    fun container(limits: RecordingLimits, recorderOverrides: RecorderOverrides, cleanupClock: Clock): AppContainer =
+        container ?: AppContainer(this, limits, recorderOverrides, cleanupClock).also { container = it }
 
     override fun startExtension() {
-        container(RecordingLimits(), SplitOverrides(), Clock.System)
+        container(RecordingLimits(), RecorderOverrides(), Clock.System)
     }
 }

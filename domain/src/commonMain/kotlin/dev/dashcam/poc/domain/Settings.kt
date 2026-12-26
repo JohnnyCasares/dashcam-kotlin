@@ -106,8 +106,14 @@ interface CameraCapabilities {
     suspend fun supportsFrontAndRear(): Boolean
 
     /**
-     * The pictures per second of [PictureRate.Low]. With both cameras it is what each of them can do. Null if there
-     * is no such rate, and then [mode] always records as with [PictureRate.Normal].
+     * What [PictureRate.Low] means with the lens that [zoom] uses, or with both cameras what each of them can do.
+     * Null if there is no such rate, and then [mode] always records as with [PictureRate.Normal].
      */
-    suspend fun lowPictureRate(mode: CameraMode): Int?
+    suspend fun lowPictureRate(mode: CameraMode, zoom: Zoom): LowPictureRate?
 }
+
+data class LowPictureRate(
+    val perSecond: Int,
+    /** The camera did not work with it, so until the next launch it records as with [PictureRate.Normal]. */
+    val isGivenUp: Boolean = false,
+)

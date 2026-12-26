@@ -8,6 +8,7 @@ import dev.dashcam.poc.domain.CoolLevel
 import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.HeatStatus
 import dev.dashcam.poc.domain.Notice
+import dev.dashcam.poc.domain.LowPictureRate
 import dev.dashcam.poc.domain.PictureRate
 import dev.dashcam.poc.domain.RetentionPeriod
 import dev.dashcam.poc.domain.RetentionUnit
@@ -303,6 +304,9 @@ object Strings {
         PictureRate.Low -> "$lowRate"
     }
 
+    fun rateGivenUp(lowRate: Int) =
+        "The camera did not work with $lowRate. Recording with 30 until Colmena is started again."
+
     fun pictureRateDescription(rate: PictureRate) = when (rate) {
         PictureRate.Normal -> "Best for fast things"
         PictureRate.Low -> "Keeps the phone cooler. Fast things are recorded less well"
@@ -347,10 +351,15 @@ object Strings {
     fun releaseDetails(period: RetentionPeriod) =
         "This clip is older than ${period(period)} and will be deleted soon."
 
-    /** [lowRate] is what both cameras can do, if they can. */
-    fun dualCost(lowRate: Int?): String {
-        val otherwise = if (lowRate == null) "Rear only" else "Rear only or $lowRate pictures per second"
-        return "Experimental. Two cameras work at once, so the phone gets warmer. If it gets too hot, choose $otherwise."
+    /** Names only what can be chosen: [lowRate] is what both cameras can do, if they can. */
+    fun dualCost(lowRate: LowPictureRate?): String {
+        val fewerPictures = if (lowRate == null || lowRate.isGivenUp) {
+            "."
+        } else {
+            " first, then ${lowRate.perSecond} pictures per second."
+        }
+        return "Experimental. Two cameras work at once, which makes the phone warmer and uses more battery. " +
+            "If the phone gets too hot, try \"Rear only\"$fewerPictures"
     }
 
     fun cameraModeName(mode: CameraMode) = when (mode) {

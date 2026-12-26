@@ -9,6 +9,7 @@ import dev.dashcam.poc.domain.ExpiredVideos
 import dev.dashcam.poc.domain.PermissionStatus.Denied
 import dev.dashcam.poc.domain.PermissionStatus.Granted
 import dev.dashcam.poc.domain.PermissionStatus.PermanentlyDenied
+import dev.dashcam.poc.domain.LowPictureRate
 import dev.dashcam.poc.domain.PictureRate
 import dev.dashcam.poc.domain.RecordingLimits
 import dev.dashcam.poc.domain.RecordingSession
@@ -21,6 +22,7 @@ import dev.dashcam.poc.domain.SpaceReport
 import dev.dashcam.poc.domain.StopReason
 import dev.dashcam.poc.domain.VideoQuality
 import dev.dashcam.poc.domain.WhenFull
+import dev.dashcam.poc.domain.Zoom
 import dev.dashcam.poc.presentation.settings.CamerasUiState
 import dev.dashcam.poc.presentation.settings.PictureRateUiState
 import dev.dashcam.poc.presentation.settings.QualitySupport
@@ -214,23 +216,23 @@ class SettingsViewModelTest {
         assertEquals(true, state.cameras.supportsBoth)
         viewModel.selectCameraMode(CameraMode.FrontAndRear)
         viewModel.selectLayout(DualLayout.Split)
-        assertEquals(CamerasUiState(CameraMode.FrontAndRear, DualLayout.Split, supportsBoth = true, 15), state.cameras)
+        assertEquals(CamerasUiState(CameraMode.FrontAndRear, DualLayout.Split, supportsBoth = true, LowPictureRate(15)), state.cameras)
         assertEquals(CameraMode.FrontAndRear, settings.settings.value.cameraMode)
 
         capabilities.supportsBoth = false
         viewModel.refresh()
-        assertEquals(CamerasUiState(CameraMode.RearOnly, DualLayout.Split, supportsBoth = false, 15), state.cameras)
+        assertEquals(CamerasUiState(CameraMode.RearOnly, DualLayout.Split, supportsBoth = false, LowPictureRate(15)), state.cameras)
     }
 
     @Test
     fun fewerPicturesAreOfferedAsWhatTheCameraReallyDoes() = settingsTest {
-        capabilities.lowRate = 20
+        capabilities.lowRate = LowPictureRate(20)
         assertNull(state.pictureRate, "Not known yet")
         viewModel.refresh()
-        assertEquals(PictureRateUiState(PictureRate.Normal, lowRate = 20), state.pictureRate)
+        assertEquals(PictureRateUiState(PictureRate.Normal, lowRate = LowPictureRate(20)), state.pictureRate)
         viewModel.selectPictureRate(PictureRate.Low)
         assertEquals(PictureRate.Low, settings.settings.value.pictureRate)
-        assertEquals(PictureRateUiState(PictureRate.Low, lowRate = 20), state.pictureRate)
+        assertEquals(PictureRateUiState(PictureRate.Low, lowRate = LowPictureRate(20)), state.pictureRate)
         assertEquals(listOf("30", "20"), PictureRate.entries.map { Strings.pictureRateName(it, lowRate = 20) })
     }
 
@@ -241,7 +243,7 @@ class SettingsViewModelTest {
         viewModel.selectCameraMode(CameraMode.FrontAndRear)
         assertNull(state.pictureRate)
         viewModel.selectCameraMode(CameraMode.RearOnly)
-        assertEquals(15, state.pictureRate?.lowRate)
+        assertEquals(15, state.pictureRate?.lowRate?.perSecond)
         capabilities.lowRate = null
         viewModel.refresh()
         assertNull(state.pictureRate)
@@ -249,22 +251,45 @@ class SettingsViewModelTest {
 
     @Test
     fun bothCamerasOfferWhatBothCanDo() = settingsTest {
-        capabilities.lowRateOfBoth = 20
+        capabilities.lowRateOfBoth = LowPictureRate(20)
         viewModel.refresh()
-        assertEquals(15, state.pictureRate?.lowRate)
-        assertEquals(20, state.cameras.lowRateOfBoth)
+        assertEquals(15, state.pictureRate?.lowRate?.perSecond)
+        assertEquals(LowPictureRate(20), state.cameras.lowRateOfBoth)
         viewModel.selectCameraMode(CameraMode.FrontAndRear)
-        assertEquals(20, state.pictureRate?.lowRate)
+        assertEquals(20, state.pictureRate?.lowRate?.perSecond)
         // A phone that cannot use both records with the rear one, and at its rate.
         capabilities.supportsBoth = false
         viewModel.refresh()
-        assertEquals(15, state.pictureRate?.lowRate)
+        assertEquals(15, state.pictureRate?.lowRate?.perSecond)
+    }
+
+    @Test
+    fun theWideLensHasItsOwnRate() = settingsTest {
+        capabilities.lowRateOfWideLens = null
+        settings.settings.value = settings.settings.value.copy(zoom = Zoom.WideLens)
+        viewModel.refresh()
+        assertNull(state.pictureRate)
+    }
+
+    @Test
+    fun aRateTheCameraDidNotWorkWithStaysVisible() = settingsTest {
+        viewModel.selectPictureRate(PictureRate.Low)
+        capabilities.lowRate = LowPictureRate(15, isGivenUp = true)
+        viewModel.refresh()
+        assertEquals(PictureRateUiState(PictureRate.Low, LowPictureRate(15, isGivenUp = true)), state.pictureRate)
+        assertEquals(
+            "The camera did not work with 15. Recording with 30 until Colmena is started again.",
+            Strings.rateGivenUp(15),
+        )
     }
 
     @Test
     fun theHintAboutHeatNamesOnlyWhatCanBeChosen() {
-        assertTrue(Strings.dualCost(lowRate = 20).endsWith("choose Rear only or 20 pictures per second."))
-        assertTrue(Strings.dualCost(lowRate = null).endsWith("choose Rear only."))
+        val withRate = "try \"Rear only\" first, then 20 pictures per second."
+        assertTrue(Strings.dualCost(LowPictureRate(20)).endsWith(withRate))
+        for (rate in listOf(null, LowPictureRate(20, isGivenUp = true))) {
+            assertTrue(Strings.dualCost(rate).endsWith("try \"Rear only\"."))
+        }
     }
 
     @Test

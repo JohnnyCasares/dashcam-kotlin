@@ -159,6 +159,14 @@ class PhoneLogTest {
     }
 
     @Test
+    fun knowsHowManyPicturesWereAskedFor() {
+        val start = row(0.0, event = PhoneLogEvent.Start)
+        val rows = listOf(start.copy(camera = CameraFigures(wantedPicturesPerSecond = 15)), row(1.0))
+        assertEquals(15, rows.summary()!!.wantedPicturesPerSecond)
+        assertNull(listOf(start).summary()!!.wantedPicturesPerSecond)
+    }
+
+    @Test
     fun aBrokenLineIsLeftOut() {
         val rows = listOf(row(0.0), row(1.0))
         val csv = PhoneLogCsv.head(description, setup, StreamSizes()) + rows.joinToString("", transform = PhoneLogCsv::row)

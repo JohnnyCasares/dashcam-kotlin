@@ -18,6 +18,8 @@ data class PhoneLogSummary(
     val behindMs: Long?,
     /** As recorded, not as wanted. Null if no clip was measured. */
     val picturesPerSecond: Double?,
+    /** Null where the camera decides, and in older logs. */
+    val wantedPicturesPerSecond: Int?,
     /** False if the app was ended during the recording, or the log turned off. */
     val hasEnd: Boolean,
 )
@@ -70,6 +72,7 @@ fun List<PhoneLogRow>.summary(): PhoneLogSummary? {
         inFrontMs = recording.durationWhere(isAppInFront = true),
         behindMs = recording.durationWhere(isAppInFront = false),
         picturesPerSecond = picturesPerSecond(mapNotNull { it.clip }),
+        wantedPicturesPerSecond = recording.firstNotNullOfOrNull { it.camera.wantedPicturesPerSecond },
         hasEnd = recording.last().event == PhoneLogEvent.Stop,
     )
 }

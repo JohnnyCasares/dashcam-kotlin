@@ -17,8 +17,14 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import kotlin.time.Duration
 
-/** For testing on a device: other clip lengths, and one switch to the next clip that fails. */
-class SplitOverrides(val clipLength: Duration? = null, val failingSwitch: Int? = null)
+/** For testing on a device: what a good phone does not do by itself. */
+class RecorderOverrides(
+    val clipLength: Duration? = null,
+    /** The switch to the next clip that fails. */
+    val failingSwitch: Int? = null,
+    /** As if the camera accepted fewer pictures per second, but delivered none. */
+    val hidesLowRatePictures: Boolean = false,
+)
 
 /**
  * Writes one CameraX recording to several files, so that neither camera, encoder nor microphone

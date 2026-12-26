@@ -13,6 +13,7 @@ import dev.dashcam.poc.domain.FinishCause
 import dev.dashcam.poc.domain.LateCommit
 import dev.dashcam.poc.domain.LocationSource
 import dev.dashcam.poc.domain.LocationUpdate
+import dev.dashcam.poc.domain.LowPictureRate
 import dev.dashcam.poc.domain.PermissionGateway
 import dev.dashcam.poc.domain.PermissionState
 import dev.dashcam.poc.domain.PermissionStatus
@@ -377,10 +378,14 @@ class FakeCameraCapabilities : CameraCapabilities {
     override suspend fun supportedQualities(mode: CameraMode) =
         if (mode == CameraMode.FrontAndRear) supportedByBoth else supported
     override suspend fun supportsFrontAndRear() = supportsBoth
-    var lowRate: Int? = 15
-    var lowRateOfBoth: Int? = 15
-    override suspend fun lowPictureRate(mode: CameraMode) =
-        if (mode == CameraMode.FrontAndRear) lowRateOfBoth else lowRate
+    var lowRate: LowPictureRate? = LowPictureRate(15)
+    var lowRateOfWideLens: LowPictureRate? = LowPictureRate(15)
+    var lowRateOfBoth: LowPictureRate? = LowPictureRate(15)
+    override suspend fun lowPictureRate(mode: CameraMode, zoom: Zoom) = when {
+        mode == CameraMode.FrontAndRear -> lowRateOfBoth
+        zoom is Zoom.WideLens -> lowRateOfWideLens
+        else -> lowRate
+    }
 }
 
 fun recording(
