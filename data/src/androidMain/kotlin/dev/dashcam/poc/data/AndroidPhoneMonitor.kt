@@ -34,6 +34,9 @@ class AndroidPhoneMonitor(
     private val power = context.getSystemService(PowerManager::class.java)
     private val activities = context.getSystemService(ActivityManager::class.java)
 
+    /** Android gives no number to an app that asks too often. */
+    private val headroom = SparseReading(HEADROOM_INTERVAL_MS, SystemClock::elapsedRealtime) { orNull(::askForHeadroom) }
+
     override val description: PhoneDescription
         get() = PhoneDescription(
             model = "${Build.MANUFACTURER} ${Build.MODEL}",
@@ -57,9 +60,9 @@ class AndroidPhoneMonitor(
                 isCharging = state?.value(BatteryManager.EXTRA_STATUS)?.let {
                     it == BatteryManager.BATTERY_STATUS_CHARGING || it == BatteryManager.BATTERY_STATUS_FULL
                 },
-                temperature = state?.value(BatteryManager.EXTRA_TEMPERATURE)?.div(10f),
+                temperature = state?.value(BatteryManager.EXTRA_TEMPERATURE)?.let(::batteryTemperatureFor),
                 heat = orNull { heatStatus() },
-                headroom = orNull { headroom() },
+                headroom = headroom.read(),
                 appProcessorMs = Process.getElapsedCpuTime(),
                 freeStorageBytes = freeStorage,
                 freeMemoryBytes = orNull { ActivityManager.MemoryInfo().also(activities::getMemoryInfo).availMem },
@@ -110,13 +113,15 @@ class AndroidPhoneMonitor(
     private fun heatStatus(): HeatStatus? =
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) null else heatStatusFor(power.currentThermalStatus)
 
-    private fun headroom(): Float? = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+    private fun askForHeadroom(): Float? = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
         null
     } else {
         power.getThermalHeadroom(0).takeIf { it.isFinite() }
     }
 
     private companion object {
+        const val HEADROOM_INTERVAL_MS = 10_000L
+
         /** Only what Android itself can send, so the receiver needs no flag that says who else may. */
         val EVENTS = mapOf(
             Intent.ACTION_SCREEN_ON to PhoneLogEvent.ScreenOn,
@@ -135,6 +140,29 @@ private inline fun <T> orNull(ask: () -> T): T? = try {
 } catch (_: Exception) {
     null
 }
+
+/** Asks at most once in [intervalMs] and repeats the last answer in between, also if that was none. */
+internal class SparseReading<T>(
+    private val intervalMs: Long,
+    private val nowMs: () -> Long,
+    private val ask: () -> T?,
+) {
+    private var askedMs: Long? = null
+    private var answer: T? = null
+
+    @Synchronized
+    fun read(): T? {
+        val now = nowMs()
+        if (askedMs?.let { now - it < intervalMs } != true) {
+            askedMs = now
+            answer = ask()
+        }
+        return answer
+    }
+}
+
+/** In degrees Celsius. Null outside 0 to 70, where a reading is more likely an error than a temperature. */
+internal fun batteryTemperatureFor(tenths: Int): Float? = (tenths / 10f).takeIf { it in 0f..70f }
 
 /**
  * Each source gets what to call with its events, and returns what ends it. If one fails, at the start or at the end,

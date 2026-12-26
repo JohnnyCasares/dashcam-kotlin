@@ -50,4 +50,26 @@ class PhoneMappingTest {
         assertEquals(listOf("a", "b"), events.take(2).toList())
         assertEquals(listOf("end a", "end b"), calls)
     }
+
+    @Test
+    fun anUnlikelyTemperatureIsNone() {
+        val expected = mapOf(305 to 30.5f, 0 to 0f, 700 to 70f, 701 to null, -1 to null, -2730 to null, 30_000 to null)
+        expected.forEach { (tenths, celsius) -> assertEquals(celsius, batteryTemperatureFor(tenths), "$tenths") }
+    }
+
+    @Test
+    fun asksOnlyOnceInAWhile() {
+        var now = 0L
+        val answers = mutableListOf(0.5f, null, 0.7f)
+        var askedCount = 0
+        val reading = SparseReading(intervalMs = 10_000, nowMs = { now }) { answers[askedCount++] }
+        fun readAt(ms: Long): Float? {
+            now = ms
+            return reading.read()
+        }
+        assertEquals(listOf<Float?>(0.5f, 0.5f), listOf(readAt(0), readAt(9_999)))
+        assertEquals(listOf<Float?>(null, null), listOf(readAt(10_000), readAt(19_000)))
+        assertEquals(0.7f, readAt(20_000))
+        assertEquals(3, askedCount)
+    }
 }
