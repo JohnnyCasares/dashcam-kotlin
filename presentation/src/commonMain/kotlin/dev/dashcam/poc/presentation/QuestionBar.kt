@@ -23,7 +23,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dashcam.poc.domain.VideoCleanup
 import kotlinx.coroutines.launch
 
-/** What the user has to answer before clean-up deletes anything; one question at a time, or none. */
+/** What the user has to answer before clean-up deletes anything, or has to know; one at a time, or none. */
 @Composable
 fun CleanupQuestion(cleanup: VideoCleanup, onOpenSettings: () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -46,6 +46,12 @@ fun CleanupQuestion(cleanup: VideoCleanup, onOpenSettings: () -> Unit) {
             dismiss = Strings.NOT_NOW,
             onDismiss = cleanup::postponeAge,
         )
+    } else if (state.tellsHalfIsKept) {
+        QuestionBar(
+            text = Strings.HALF_IS_KEPT,
+            confirm = Strings.OK,
+            onConfirm = { scope.launch { cleanup.confirmHalfIsKept() } },
+        )
     }
 }
 
@@ -55,8 +61,8 @@ private fun QuestionBar(
     text: String,
     confirm: String,
     onConfirm: () -> Unit,
-    dismiss: String,
-    onDismiss: () -> Unit,
+    dismiss: String? = null,
+    onDismiss: () -> Unit = {},
 ) {
     Column(
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -72,7 +78,7 @@ private fun QuestionBar(
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            TextButton(onDismiss, Modifier.heightIn(min = 48.dp)) { Text(dismiss) }
+            if (dismiss != null) TextButton(onDismiss, Modifier.heightIn(min = 48.dp)) { Text(dismiss) }
             Button(onConfirm, Modifier.heightIn(min = 48.dp)) { Text(confirm) }
         }
     }

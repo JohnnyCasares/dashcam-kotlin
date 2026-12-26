@@ -197,6 +197,15 @@ class PreferencesSettingsRepositoryTest {
     }
 
     @Test
+    fun whetherTheUserKnowsThatHalfIsKeptSurvivesARestart() = runTest {
+        assertFalse(PreferencesCleanupStore(preferences).knowsHalfIsKept())
+        for (knows in listOf(true, false)) {
+            PreferencesCleanupStore(preferences).setKnowsHalfIsKept(knows)
+            assertEquals(knows, PreferencesCleanupStore(preferences).knowsHalfIsKept())
+        }
+    }
+
+    @Test
     fun oneFileNewsSurvivesARestartAndDamageMeansThatItIsTold() = runTest {
         assertEquals(OneFileNews.NotNeeded, PreferencesMomentNewsStore(preferences).oneFileNews())
         OneFileNews.entries.forEach {

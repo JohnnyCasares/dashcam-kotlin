@@ -148,7 +148,11 @@ class FakeRecordingRepository(private val calls: MutableList<String> = mutableLi
         deleteGate?.await()
         return true
     }
-    override suspend fun setKept(id: String, kept: Boolean) = true
+    val keptChanges = mutableListOf<Pair<String, Boolean>>()
+    override suspend fun setKept(id: String, kept: Boolean): Boolean {
+        keptChanges += id to kept
+        return true
+    }
 
     var keepMomentsCount = 0
     var onKeepMoments: suspend () -> Boolean = { true }
@@ -173,6 +177,14 @@ class FakeCleanupStore : CleanupStore {
 
     override suspend fun setSpaceNews(news: SpaceNews) {
         spaceNews = news
+    }
+
+    var knowsHalfIsKept = false
+
+    override suspend fun knowsHalfIsKept() = knowsHalfIsKept
+
+    override suspend fun setKnowsHalfIsKept(knows: Boolean) {
+        knowsHalfIsKept = knows
     }
 }
 

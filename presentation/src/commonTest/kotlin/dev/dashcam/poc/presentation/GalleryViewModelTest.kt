@@ -1,6 +1,7 @@
 package dev.dashcam.poc.presentation
 
 import dev.dashcam.poc.domain.AppSettings
+import dev.dashcam.poc.domain.LateCommit
 import dev.dashcam.poc.domain.Moment
 import dev.dashcam.poc.domain.MomentCause
 import dev.dashcam.poc.domain.Notice
@@ -14,6 +15,7 @@ import dev.dashcam.poc.domain.tripsOf
 import dev.dashcam.poc.presentation.gallery.DeleteRequest
 import dev.dashcam.poc.presentation.gallery.GalleryViewModel
 import dev.dashcam.poc.presentation.gallery.ReleaseRequest
+import dev.dashcam.poc.presentation.gallery.whyNotPlayable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -80,6 +82,21 @@ class GalleryViewModelTest {
         moments.value = mapOf(100L to listOf(moment))
         assertEquals(mapOf(100L to listOf(moment)), viewModel.uiState.value.moments)
         assertEquals(listOf(true, false), listOf(100L, 1L).map(viewModel.uiState.value::hasDetails))
+    }
+
+    @Test
+    fun aMomentSaysThatItsVideosAreDeletedOnlyIfThatIsSo() = galleryTest { viewModel ->
+        val moment = Moment(tripId = 100, timeMs = 130, MomentCause.Button)
+        val damaged = tripClips[1].copy(tripId = 100, createdAtEpochMs = 100, durationMs = null)
+        fun reason(clips: List<Recording>, isRunning: Boolean = false) =
+            whyNotPlayable(moment, clips, isRunning, viewModel.uiState.value.hasUnsavedVideos)
+        assertEquals(Strings.MOMENT_GONE, reason(emptyList()))
+        assertEquals(Strings.MOMENT_NOT_PLAYABLE, reason(listOf(damaged)))
+        assertEquals(Strings.MOMENT_NOT_READY, reason(emptyList(), isRunning = true))
+        repository.lateCommits.value = mapOf("a" to LateCommit.Saved, "b" to LateCommit.Waiting)
+        assertEquals(Strings.MOMENT_NOT_PLAYABLE, reason(emptyList()))
+        repository.lateCommits.value = mapOf("a" to LateCommit.Saved, "b" to LateCommit.Dropped)
+        assertEquals(Strings.MOMENT_GONE, reason(emptyList()))
     }
 
     @Test

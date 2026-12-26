@@ -564,6 +564,38 @@ class VideoCleanupTest {
     }
 
     @Test
+    fun whenHalfOfTheSpaceIsKeptTheUserIsToldOnce() = runTest {
+        fun space(kept: Long, other: Long, free: Long) {
+            repository.free = free
+            videos(clip("kept", 1.days).copy(sizeBytes = kept, isKept = true), clip("other", 2.days).copy(sizeBytes = other))
+        }
+        space(kept = 49, other = 11, free = 40)
+        val cleanup = cleanup()
+        cleanup.setAppVisible(true)
+        runCurrent()
+        assertFalse(cleanup.state.value.tellsHalfIsKept)
+        space(kept = 50, other = 10, free = 40)
+        runCurrent()
+        assertTrue(cleanup.state.value.tellsHalfIsKept)
+
+        val nextLaunch = cleanup()
+        nextLaunch.setAppVisible(true)
+        runCurrent()
+        assertTrue(nextLaunch.state.value.tellsHalfIsKept, "Until it is read")
+        nextLaunch.confirmHalfIsKept()
+        assertFalse(nextLaunch.state.value.tellsHalfIsKept)
+        space(kept = 60, other = 0, free = 40)
+        runCurrent()
+        assertFalse(nextLaunch.state.value.tellsHalfIsKept, "Known already")
+
+        space(kept = 10, other = 50, free = 40)
+        runCurrent()
+        space(kept = 55, other = 5, free = 40)
+        runCurrent()
+        assertTrue(nextLaunch.state.value.tellsHalfIsKept, "It had been solved in between")
+    }
+
+    @Test
     fun withoutVideosThereIsNoNews() = runTest {
         videos()
         store.spaceNews = SpaceNews.Undecided

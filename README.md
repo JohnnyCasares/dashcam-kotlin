@@ -5,19 +5,20 @@ every recording appears in the gallery, where it can be played and deleted. It w
 the shared code already compiles for iOS, but there is no iOS app yet.
 
 - **Recording continues in the background**: use navigation or music, or switch the screen off. A
-  notification shows the running time and has a Stop button. Swiping the app away from the recent
-  apps does not stop the recording either.
+  notification shows the running time, has a "Save moment" button and, after unfolding it, a Stop button. Swiping the app
+  away from the recent apps does not stop the recording either.
 - **Long recordings become short clips** of 1, 3, 5 or 10 minutes, without a gap between them, or stay one file if
   you prefer. The gallery shows them as one trip, and the player goes on from clip to clip.
 - **Old videos make room for new ones.** When storage runs low, the oldest clips are deleted and recording goes on; in
   Settings you can have it stop instead. You can also have clips deleted after some days, weeks, months or years,
   which is off until you choose it.
-- **Keep** a clip with the lock next to it, and it is never deleted automatically.
+- **Keep** a clip with the lock next to it, and it is never deleted automatically. Kept clips can fill the storage: when
+  they use half of the space, Colmena says so, and when only kept clips are left, recording stops.
 - **Save moment**: a button on the record page and in the recording notification, there also while navigation is on the
   screen or the phone is locked. It keeps the clips with the 30 seconds before and after, so usually one or two, until you
   decide otherwise. The page of the trip lists its moments, and a tap plays from 30 seconds before. A recording that is not
-  split is kept as a whole. Meant for a passenger, or for when the car stands: the notification has to be pulled down, and
-  on some phones opened, first.
+  split is kept as a whole, unless you decide against it. From another app it takes one swipe down and one tap. Meant for
+  a passenger, or for when the car stands.
 - **Settings** offers three video qualities, from about 4.5 GB down to 1 GB per hour, and shows how
   much recording time is left with each. A change during a recording applies to the next one.
 - **15 instead of 30 pictures per second**, if the camera can do that, so that the phone stays cooler. On our test phone,

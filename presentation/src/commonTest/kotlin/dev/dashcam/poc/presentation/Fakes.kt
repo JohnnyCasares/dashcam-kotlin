@@ -419,6 +419,14 @@ class FakeCleanupStore : CleanupStore {
     override suspend fun setSpaceNews(news: SpaceNews) {
         spaceNews = news
     }
+
+    var knowsHalfIsKept = false
+
+    override suspend fun knowsHalfIsKept() = knowsHalfIsKept
+
+    override suspend fun setKnowsHalfIsKept(knows: Boolean) {
+        knowsHalfIsKept = knows
+    }
 }
 
 val TestTime = Instant.parse("2026-12-23T12:00:00Z")

@@ -70,7 +70,7 @@ sealed interface RecordUiState {
 data class MomentUiState(
     /** What became of the moment that was saved last. */
     val result: MomentState? = null,
-    /** Whether to save one although all of the recording is kept then. */
+    /** It keeps all of the recording, and the user can still decide against that. */
     val asksAboutOneFile: Boolean = false,
     /** All of a recording was kept already, and the user has not been told why. */
     val tellsAboutOneFile: Boolean = false,
@@ -145,7 +145,7 @@ class RecordViewModel(
         }
         viewModelScope.launch {
             session.state.map { it.canStop }.distinctUntilChanged().collect { canStop ->
-                if (!canStop) asksAboutOneFile.value = false
+                if (!canStop) closeOneFileQuestion()
             }
         }
     }
@@ -224,22 +224,25 @@ class RecordViewModel(
         }
     }
 
-    /** Asks first if all of the recording is kept then and the user does not know that yet. */
+    /** Saves it at once. If all of the recording is kept then and the user does not know that yet, asks afterwards. */
     fun saveMoment() {
-        if (session.state.value.isOneFile && momentKeeper.oneFileNews.value != OneFileNews.Known) {
-            asksAboutOneFile.value = true
-        } else {
-            momentKeeper.save(MomentCause.Button)
-        }
+        val isNews = session.state.value.isOneFile && momentKeeper.oneFileNews.value != OneFileNews.Known
+        momentKeeper.save(MomentCause.Button)
+        asksAboutOneFile.value = isNews
     }
 
-    fun confirmOneFile() {
+    fun keepOneFile() {
         asksAboutOneFile.value = false
         momentKeeper.confirmOneFileNews()
-        momentKeeper.save(MomentCause.Button)
     }
 
-    fun cancelOneFile() {
+    fun takeBackOneFile() {
+        asksAboutOneFile.value = false
+        momentKeeper.takeBackOneFile()
+    }
+
+    /** Without an answer it stays saved, and the page goes on saying so. */
+    fun closeOneFileQuestion() {
         asksAboutOneFile.value = false
     }
 

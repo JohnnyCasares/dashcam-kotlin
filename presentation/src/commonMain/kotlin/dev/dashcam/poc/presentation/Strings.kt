@@ -173,6 +173,8 @@ object Strings {
     const val WHEN_FULL = "When storage is full"
     const val SPACE_NEWS = "New: when storage runs low, the oldest videos are deleted. " +
         "Keep the ones you need, or change this in Settings."
+    const val HALF_IS_KEPT = "Kept videos use half of the space. They are never deleted by themselves, and when only " +
+        "kept videos are left, recording stops."
     const val OK = "OK"
     private const val ONLY_KEPT_LEFT = "Storage is full, and only kept videos are left."
     const val NEVER = "Never"
@@ -180,10 +182,10 @@ object Strings {
     const val SAVE = "Save"
     const val NOT_NOW = "Not now"
     const val NOTIFICATION_SECTION = "Recording notification"
-    const val NOTIFICATION_TEXT = "Turn on to see and stop a recording from other apps"
+    const val NOTIFICATION_TEXT = "Turn on to save moments and stop a recording while another app is open"
     const val TURN_ON = "Turn on"
 
-    private const val RECORDING = "Recording"
+    const val RECORDING = "Recording"
     private const val RECORDING_SOUND_OFF = "Recording, sound off"
     private const val RECORDING_WITHOUT_SOUND = "Recording without sound: microphone not available"
     const val STOP = "Stop"
@@ -191,9 +193,11 @@ object Strings {
     const val MOMENTS = "Saved moments"
     const val MOMENT_NOT_READY = "Can be played when its clip is saved"
     const val MOMENT_GONE = "Its videos are deleted"
+    const val MOMENT_NOT_PLAYABLE = "Cannot be played"
     const val ONE_FILE_TITLE = "Keep the whole recording?"
-    const val ONE_FILE_TEXT = "This recording is not split, so saving a moment keeps all of it. Kept videos are never " +
-        "deleted by themselves. With shorter clips, only those around the moment are kept."
+    const val ONE_FILE_TEXT = "The moment is saved. This recording is not split, so all of it is kept. Kept videos are " +
+        "never deleted by themselves. With shorter clips, only those around the moment are kept."
+    const val DO_NOT_KEEP = "Do not keep"
     const val ONE_FILE_NEWS = "Saving a moment has kept a whole recording, because it was not split. Kept videos are " +
         "never deleted by themselves. With shorter clips, only those around the moment are kept."
     const val RECORDING_CHANNEL = "Recording"
@@ -311,10 +315,8 @@ object Strings {
     }
 
     /** What the notification says besides that it records. Null if there is nothing to tell. */
-    fun recordingNotes(notice: Notice?, heat: CoolLevel, rate: CoolRate?, moment: MomentState?): String? =
+    fun recordingNotes(notice: Notice?, heat: CoolLevel, rate: CoolRate?): String? =
         listOfNotNull(
-            // The answer to the button that was just pressed.
-            moment?.let(::moment),
             heat(heat, rate),
             notice?.takeIf { it == Notice.StartedAgain }?.let(::notice),
         )
@@ -328,7 +330,7 @@ object Strings {
     fun moment(state: MomentState) = when (state) {
         MomentState.Saving -> "Saving moment"
         is MomentState.Saved -> "Moment saved, ${formatHourAndMinute(state.timeMs)}"
-        MomentState.NotNoted -> "Moment is protected while Colmena runs, but could not be noted"
+        MomentState.Incomplete -> "Moment is protected, but not everything could be saved yet"
     }
 
     fun recordingTime(time: String) = "Recording $time"

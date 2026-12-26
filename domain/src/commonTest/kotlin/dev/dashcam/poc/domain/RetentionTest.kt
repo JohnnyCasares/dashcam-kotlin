@@ -5,6 +5,8 @@ import kotlinx.datetime.TimeZoneContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
@@ -129,5 +131,15 @@ class RetentionTest {
         assertEquals(AgeCheck.Run, ageCheck(now, now - 60.days, hasExpired = false))
         assertEquals(AgeCheck.Ask, ageCheck(now, lastRun = null, hasExpired = true))
         assertEquals(AgeCheck.Run, ageCheck(now, lastRun = null, hasExpired = false))
+    }
+
+    @Test
+    fun keptVideosAreHalfWhenNothingElseCouldTakeMoreThanThey() {
+        val kept = clip("kept", 1.days).copy(sizeBytes = 100, isKept = true)
+        val other = clip("other", 1.days).copy(sizeBytes = 40)
+        assertTrue(isHalfKept(listOf(kept, other), freeBytes = 60))
+        assertFalse(isHalfKept(listOf(kept, other), freeBytes = 61))
+        assertFalse(isHalfKept(listOf(other), freeBytes = 0))
+        assertFalse(isHalfKept(emptyList(), freeBytes = 0))
     }
 }

@@ -50,6 +50,12 @@ fun clipsForSpace(
     .filter { it.isDeletable(now, inUse) && it.sizeBytes > 0 }
     .sortedWith(compareBy({ it.tripId == runningTripId }, { it.id in needed }, { it.createdAtEpochMs }))
 
+/** Whether videos that are never deleted by themselves take half of what is there for videos. */
+fun isHalfKept(clips: List<Recording>, freeBytes: Long): Boolean {
+    val kept = clips.filter { it.isKept }.sumOf { it.sizeBytes }
+    return kept > 0 && kept * 2 >= clips.sumOf { it.sizeBytes } + freeBytes
+}
+
 enum class AgeCheck {
     Run,
 

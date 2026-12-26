@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="notification_button">#8FD3FF</color>
+    <color name="notification_button_text">#00263B</color>
+</resources>

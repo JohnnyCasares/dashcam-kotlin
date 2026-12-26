@@ -80,7 +80,7 @@ class RecordingService : Service() {
         }
         val isCameraReady = container.dependencies.session.state.value.zoom != null
         val initial = if (isCameraReady) {
-            container.notifications.recording(sound, System.currentTimeMillis())
+            container.notifications.recording(sound, elapsedMs = 0)
         } else {
             container.notifications.starting(Strings.STARTING_WITH_CAMERA)
         }
@@ -161,25 +161,26 @@ class RecordingService : Service() {
             container.momentKeeper.state,
         ) { session, heat, moment ->
             val level = heat?.level ?: CoolLevel.Normal
-            session to Strings.recordingNotes(session.notice, level, session.coolRate, moment)
+            Triple(session, moment?.let(Strings::moment), Strings.recordingNotes(session.notice, level, session.coolRate))
         }
-            .distinctUntilChangedBy { (session, text) ->
+            .distinctUntilChangedBy { (session, answer, notes) ->
                 val phase = session.phase
-                listOf(phase::class, (phase as? Phase.Recording)?.sound, session.isStartingAgain, text)
+                listOf(phase::class, (phase as? Phase.Recording)?.sound, session.isStartingAgain, answer, notes)
             }
-            .collect { (session, text) ->
+            .collect { (session, answer, notes) ->
                 val phase = session.phase
                 val updated = when (phase) {
                     is Phase.Recording -> container.notifications.recording(
                         sound = phase.sound,
-                        startedAtEpochMs = System.currentTimeMillis() - phase.elapsedMs,
-                        text = text,
+                        elapsedMs = phase.elapsedMs,
+                        answer = answer,
+                        notes = notes,
                     )
                     is Phase.Stopping -> container.notifications.saving()
                     else -> when {
-                        session.isStartingAgain -> container.notifications.starting(Strings.STARTING_AGAIN, text)
+                        session.isStartingAgain -> container.notifications.starting(Strings.STARTING_AGAIN, answer, notes)
                         session.isWaitingForCamera ->
-                            container.notifications.starting(Strings.STARTING_WITH_CAMERA, text)
+                            container.notifications.starting(Strings.STARTING_WITH_CAMERA, answer, notes)
                         else -> return@collect
                     }
                 }

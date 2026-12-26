@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- What a folded notification has room for before Android 12, below the line with the app's name. -->
+    <dimen name="notification_content">40dp</dimen>
+</resources>

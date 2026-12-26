@@ -82,7 +82,7 @@ fun TripScreen(
                     val moments = state.moments[tripId].orEmpty()
                     if (trip != null && moments.isNotEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
-                            MomentsCard(moments, trip.clips, isRunning, onPlay)
+                            MomentsCard(moments, trip.clips, isRunning, state.hasUnsavedVideos, onPlay)
                         }
                     }
                     // There from the start: a card that comes later pushes itself out of view, above the clips.

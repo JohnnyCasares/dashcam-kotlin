@@ -23,11 +23,13 @@ import kotlin.time.Duration.Companion.seconds
 sealed interface MomentState {
     data object Saving : MomentState
 
-    /** Its finished clips are kept, and it is written down for those that are not finished yet. */
+    /**
+     * There is a video of it, its finished clips are kept, and it is written down for those that are not finished yet.
+     */
     data class Saved(val timeMs: Long) : MomentState
 
-    /** Nothing deletes its clips while the app runs, but the next launch might not know about it. */
-    data object NotNoted : MomentState
+    /** Nothing deletes its clips while the app runs, but the next launch might not know about it. Tried again. */
+    data object Incomplete : MomentState
 }
 
 /**
@@ -99,6 +101,18 @@ class MomentKeeper(
     /** The user has been told. */
     fun confirmOneFileNews() = setOneFileNews(OneFileNews.Known)
 
+    /** The user does not want to keep all of the running recording, although it is not split. */
+    fun takeBackOneFile() {
+        val tripId = session.value.currentTripId ?: return
+        securing?.cancel()
+        _state.value = null
+        setOneFileNews(OneFileNews.NotNeeded)
+        scope.launch {
+            // It can have been finished a moment ago.
+            for (clipId in moments.takeBack(tripId)) repository.setKept(clipId, false)
+        }
+    }
+
     private suspend fun tellAboutOneFile() {
         readingNews.join()
         if (_oneFileNews.value == OneFileNews.NotNeeded) setOneFileNews(OneFileNews.Due)
@@ -128,9 +142,11 @@ class MomentKeeper(
         show(moment, MomentState.Saving)
         val pauses = RETRY_AFTER.iterator()
         while (!isSecured()) {
-            show(moment, MomentState.NotNoted)
+            show(moment, MomentState.Incomplete)
             awaitClipOr(if (pauses.hasNext()) pauses.next() else Duration.INFINITE)
         }
+        // Until there are pictures, the start can still fail, and then there is nothing.
+        session.first { it.currentTripId != moment.tripId || it.phase.recordedMs() > 0 }
         show(moment, MomentState.Saved(moment.timeMs))
         delay(SHOWN_FOR)
         show(moment, null)

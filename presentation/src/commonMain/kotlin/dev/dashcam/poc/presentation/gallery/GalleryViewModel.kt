@@ -2,6 +2,7 @@ package dev.dashcam.poc.presentation.gallery
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.dashcam.poc.domain.LateCommit
 import dev.dashcam.poc.domain.Moment
 import dev.dashcam.poc.domain.Notice
 import dev.dashcam.poc.domain.Recording
@@ -48,6 +49,8 @@ data class GalleryUiState(
     val phoneLoggedTrips: Set<Long> = emptySet(),
     /** The saved moments of each trip, oldest first. */
     val moments: Map<Long, List<Moment>> = emptyMap(),
+    /** Some videos could not be saved yet, so they are not in the list. */
+    val hasUnsavedVideos: Boolean = false,
     val storageUnavailable: Boolean = false,
     val deleteRequest: DeleteRequest? = null,
     val failedDeletions: Int = 0,
@@ -99,15 +102,16 @@ class GalleryViewModel(
             repository.recordings.map { recordings -> recordings?.let(::tripsOf) },
             session.map { it.currentTripId }.distinctUntilChanged(),
             combine(loggedTrips, phoneLoggedTrips, ::Pair),
-            moments,
+            combine(moments, repository.lateCommits, ::Pair),
             screenState,
-        ) { trips, runningTripId, (logged, phoneLogged), moments, state ->
+        ) { trips, runningTripId, (logged, phoneLogged), (moments, lateCommits), state ->
             state.copy(
                 trips = trips,
                 runningTripId = runningTripId,
                 loggedTrips = logged.orEmpty(),
                 phoneLoggedTrips = phoneLogged.orEmpty(),
                 moments = moments,
+                hasUnsavedVideos = LateCommit.Waiting in lateCommits.values,
             )
         }
             .stateIn(

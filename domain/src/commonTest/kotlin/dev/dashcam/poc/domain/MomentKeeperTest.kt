@@ -11,6 +11,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.TimeZone
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
@@ -121,9 +122,42 @@ class MomentKeeperTest {
         assertEquals(MomentState.Saving, state)
         show(Phase.Starting)
         assertEquals(TRIP, saved().single().timeMs)
-        assertEquals(MomentState.Saved(TRIP), state)
+        assertEquals(MomentState.Saving, state)
         record(5_000)
         assertEquals(MomentState.Saved(TRIP), state)
+    }
+
+    @Test
+    fun withoutAnyPictureItIsNotCalledSaved() = keeperTest {
+        record(elapsedMs = 0)
+        tap()
+        after(60_000)
+        assertEquals(MomentState.Saving, state)
+        assertEquals(1, saved().size, "It counts all the same")
+        // The camera gave nothing, and the recording begins again.
+        show(Phase.Starting)
+        show(Phase.Starting, startMs = 5_600)
+        record(elapsedMs = 0, startMs = 5_600)
+        assertEquals(MomentState.Saving, state)
+        record(elapsedMs = 40, startMs = 5_600)
+        assertEquals(MomentState.Saved(TRIP), state)
+        after(5_000)
+        assertNull(state)
+    }
+
+    @Test
+    fun ifThereNeverIsAPictureNothingIsCalledSaved() = keeperTest {
+        moments.load()
+        repository.recordings.value = emptyList()
+        repository.unlistedTrips = setOf(TRIP)
+        record(elapsedMs = 0)
+        tap()
+        repository.unlistedTrips = emptySet()
+        show(Phase.Ready, tripId = null)
+        assertNull(state)
+        after(60_000)
+        assertNull(state)
+        assertEquals(emptyList(), saved())
     }
 
     @Test
@@ -167,7 +201,7 @@ class MomentKeeperTest {
         store.writeError = IllegalStateException("full")
         record(5_000)
         tap()
-        assertEquals(MomentState.NotNoted, state)
+        assertEquals(MomentState.Incomplete, state)
         val attempts = mutableListOf(store.writeCount)
         for (pause in listOf(1_000L, 5_000L, 30_000L, 600_000L)) {
             after(pause)
@@ -177,7 +211,7 @@ class MomentKeeperTest {
         repository.recordings.value = listOf(clip("a", 0))
         after(0)
         assertEquals(5, store.writeCount, "A new clip is another occasion")
-        assertEquals(MomentState.NotNoted, state)
+        assertEquals(MomentState.Incomplete, state)
         store.writeError = null
         repository.recordings.value = listOf(clip("a", 0), clip("b", 60_000))
         after(0)
@@ -189,7 +223,7 @@ class MomentKeeperTest {
         repository.onKeepMoments = { false }
         record(5_000)
         tap()
-        assertEquals(MomentState.NotNoted, state)
+        assertEquals(MomentState.Incomplete, state)
         repository.onKeepMoments = { true }
         after(1_000)
         assertEquals(MomentState.Saved(TRIP + 5_000), state)
@@ -246,6 +280,38 @@ class MomentKeeperTest {
         keeper.confirmOneFileNews()
         tap()
         assertEquals(OneFileNews.Known to OneFileNews.Known, keeper.oneFileNews.value to newsStore.stored)
+    }
+
+    @Test
+    fun whatKeepsAllOfARecordingCanBeTakenBack() = keeperTest {
+        moments.load()
+        record(5_000)
+        session.value = session.value.copy(isOneFile = true)
+        tap()
+        val clip = clip("all", 0)
+        assertTrue(moments.mayNeed(clip))
+        keeper.takeBackOneFile()
+        after(0)
+        assertNull(state)
+        assertEquals(emptyList(), saved())
+        assertFalse(moments.mayNeed(clip))
+        assertEquals(OneFileNews.NotNeeded to OneFileNews.NotNeeded, keeper.oneFileNews.value to newsStore.stored)
+        assertEquals(emptyMap(), Moments(store, problems::add).apply { load() }.byTrip.first())
+
+        // A clip that was finished at that very moment, and locked.
+        tap()
+        assertTrue(moments.claim(clip))
+        keeper.takeBackOneFile()
+        after(0)
+        assertEquals(listOf("all" to false), repository.keptChanges)
+
+        // After the recording it is too late, and everything stays kept.
+        tap()
+        show(Phase.Ready, tripId = null)
+        keeper.takeBackOneFile()
+        after(0)
+        assertEquals(1, saved().size)
+        assertEquals(OneFileNews.Due, keeper.oneFileNews.value)
     }
 
     @Test

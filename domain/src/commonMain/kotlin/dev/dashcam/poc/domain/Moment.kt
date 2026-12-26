@@ -51,7 +51,7 @@ data class PlaybackStart(val clipId: String, val startMs: Long)
 
 /** Whether the user knows that a moment keeps all of a recording that is not split. */
 enum class OneFileNews {
-    /** There was no such moment yet. */
+    /** There was no such moment yet, or it was taken back. */
     NotNeeded,
 
     /** All of a recording was kept, and nobody has said why yet. */
@@ -79,6 +79,7 @@ internal object MomentCsv {
     private const val SAVED = "saved"
     private const val LOCKED = "locked"
     private const val FREED = "freed"
+    private const val TAKEN_BACK = "taken back"
 
     fun saved(moment: Moment) =
         "$SAVED,${moment.timeMs},${moment.cause.key},${moment.fromMs},${moment.untilMs}\n"
@@ -87,6 +88,8 @@ internal object MomentCsv {
 
     fun freed(moment: Moment, clipId: String) = "$FREED,${moment.timeMs},$clipId\n"
 
+    fun takenBack(moment: Moment) = "$TAKEN_BACK,${moment.timeMs}\n"
+
     /** Oldest first. A line that says nothing, such as a damaged one, is skipped. */
     fun parse(tripId: Long, text: String): List<Moment> {
         val moments = mutableMapOf<Long, Moment>()
@@ -94,10 +97,12 @@ internal object MomentCsv {
             val fields = line.split(',')
             val timeMs = fields.getOrNull(1)?.toLongOrNull() ?: continue
             val known = moments[timeMs]
+            if (fields[0] == TAKEN_BACK) moments -= timeMs
             moments[timeMs] = when (fields[0]) {
                 SAVED -> parseSaved(tripId, timeMs, fields)?.copy(lockedClips = known?.lockedClips.orEmpty())
                 LOCKED -> known?.copy(lockedClips = known.lockedClips + fields.drop(2))
                 FREED -> known?.copy(freedClips = known.freedClips + fields.drop(2))
+                TAKEN_BACK -> null
                 else -> known
             } ?: continue
         }

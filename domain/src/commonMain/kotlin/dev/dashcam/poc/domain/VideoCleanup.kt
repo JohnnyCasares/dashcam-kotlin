@@ -1,5 +1,6 @@
 package dev.dashcam.poc.domain
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -30,6 +31,11 @@ interface CleanupStore {
     suspend fun spaceNews(): SpaceNews
 
     suspend fun setSpaceNews(news: SpaceNews)
+
+    /** Whether the user has been told that half of the space is kept, since that has been so. */
+    suspend fun knowsHalfIsKept(): Boolean
+
+    suspend fun setKnowsHalfIsKept(knows: Boolean)
 }
 
 /** Whether the user knows that the oldest videos are deleted when storage runs low. */
@@ -50,6 +56,8 @@ data class CleanupState(
     val hasSpaceNews: Boolean = false,
     /** Waits for [VideoCleanup.confirmAge] or [VideoCleanup.postponeAge]. */
     val ageQuestion: ExpiredVideos? = null,
+    /** Waits for [VideoCleanup.confirmHalfIsKept]. Kept videos can fill the storage, and then recording stops. */
+    val tellsHalfIsKept: Boolean = false,
 )
 
 /** Everyone who can need a video that is not kept. */
@@ -97,6 +105,7 @@ class VideoCleanup(
         visibleJob = scope.launch {
             val videos = repository.recordings.filterNotNull().first()
             decideSpaceNews(hasVideos = videos.isNotEmpty())
+            launch { repository.recordings.filterNotNull().collect(::decideHalfIsKept) }
             neededVideos.filterNotNull().first()
             val now = clock.now()
             val isRecent = lastVisibleRun?.let { now - it in ZERO_TO_ONE_HOUR } ?: false
@@ -248,6 +257,24 @@ class VideoCleanup(
             store.setSpaceNews(if (hasVideos) SpaceNews.Unanswered else SpaceNews.Answered)
         }
         _state.value = _state.value.copy(hasSpaceNews = store.spaceNews() == SpaceNews.Unanswered)
+    }
+
+    suspend fun confirmHalfIsKept() {
+        store.setKnowsHalfIsKept(true)
+        _state.value = _state.value.copy(tellsHalfIsKept = false)
+    }
+
+    private suspend fun decideHalfIsKept(clips: List<Recording>) {
+        val isHalfKept = try {
+            isHalfKept(clips, repository.freeBytes())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The next change of the videos is another occasion.
+            return
+        }
+        if (!isHalfKept) store.setKnowsHalfIsKept(false)
+        _state.value = _state.value.copy(tellsHalfIsKept = isHalfKept && !store.knowsHalfIsKept())
     }
 
     private suspend fun mayMakeRoom() =

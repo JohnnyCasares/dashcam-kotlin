@@ -22,12 +22,20 @@ import dev.dashcam.poc.presentation.Strings
 import dev.dashcam.poc.presentation.formatTime
 import dev.dashcam.poc.presentation.settings.Detail
 
+/** Of a moment without anything to play among [clips]. */
+internal fun whyNotPlayable(moment: Moment, clips: List<Recording>, isRunning: Boolean, hasUnsavedVideos: Boolean) = when {
+    isRunning -> Strings.MOMENT_NOT_READY
+    hasUnsavedVideos || clips.any(moment::touches) -> Strings.MOMENT_NOT_PLAYABLE
+    else -> Strings.MOMENT_GONE
+}
+
 /** The saved moments of one trip. A tap plays from shortly before. */
 @Composable
 internal fun MomentsCard(
     moments: List<Moment>,
     clips: List<Recording>,
     isRunning: Boolean,
+    hasUnsavedVideos: Boolean,
     onPlay: (PlaybackStart) -> Unit,
 ) {
     Column(
@@ -55,11 +63,8 @@ internal fun MomentsCard(
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Detail(
-                    when {
-                        start != null -> Strings.momentCause(moment.cause)
-                        isRunning -> Strings.MOMENT_NOT_READY
-                        else -> Strings.MOMENT_GONE
-                    },
+                    if (start != null) Strings.momentCause(moment.cause)
+                    else whyNotPlayable(moment, clips, isRunning, hasUnsavedVideos),
                 )
             }
         }

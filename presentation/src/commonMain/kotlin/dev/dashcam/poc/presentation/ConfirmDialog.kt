@@ -19,9 +19,12 @@ fun ConfirmDialog(
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
     isDestructive: Boolean = true,
+    cancel: String = Strings.CANCEL,
+    /** Left without an answer. */
+    onDismiss: () -> Unit = onCancel,
 ) {
     AlertDialog(
-        onDismissRequest = onCancel,
+        onDismissRequest = onDismiss,
         title = { Text(title) },
         // Large letters or a low screen leave room for a part of it only.
         text = { Text(text, Modifier.verticalScroll(rememberScrollState())) },
@@ -38,6 +41,6 @@ fun ConfirmDialog(
                 },
             ) { Text(confirm) }
         },
-        dismissButton = { TextButton(onCancel) { Text(Strings.CANCEL) } },
+        dismissButton = { TextButton(onCancel) { Text(cancel) } },
     )
 }

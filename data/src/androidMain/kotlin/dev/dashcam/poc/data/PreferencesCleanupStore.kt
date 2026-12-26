@@ -29,9 +29,16 @@ class PreferencesCleanupStore(private val preferences: SharedPreferences) : Clea
         preferences.edit().putString(SPACE_NEWS, stored).apply()
     }
 
+    override suspend fun knowsHalfIsKept(): Boolean = preferences.getBoolean(KNOWS_HALF_IS_KEPT, false)
+
+    override suspend fun setKnowsHalfIsKept(knows: Boolean) {
+        preferences.edit().putBoolean(KNOWS_HALF_IS_KEPT, knows).apply()
+    }
+
     private companion object {
         const val LAST_AGE_CHECK = "last_age_check"
         const val SPACE_NEWS = "space_news"
+        const val KNOWS_HALF_IS_KEPT = "knows_half_is_kept"
         const val UNANSWERED = "unanswered"
         const val ANSWERED = "answered"
     }

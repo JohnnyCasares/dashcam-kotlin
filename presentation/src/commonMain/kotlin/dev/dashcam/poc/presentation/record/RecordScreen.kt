@@ -39,6 +39,9 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -212,12 +215,20 @@ private fun LitContent(
                 val result = moment.result
                 val notice = state.notice
                 val hint = state.hint
+                // The answer to the button beside it goes by itself, except for a problem.
+                val showsResult = result != null &&
+                    (result != MomentState.Incomplete || notice == null && hint == null)
+                // Always there, because a screen reader only reads out what changes inside.
+                Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+                    if (showsResult) {
+                        val isProblem = result == MomentState.Incomplete
+                        Label(Strings.moment(result), if (isProblem) DashCamColors.Warning else DashCamColors.Text)
+                    }
+                }
                 when {
-                    // The answer to the button beside it, which goes by itself.
-                    result == MomentState.Saving || result is MomentState.Saved -> Label(Strings.moment(result))
+                    showsResult -> Unit
                     notice != null -> MessageBar(Strings.notice(notice), viewModel::dismissNotice)
                     hint != null -> MessageBar(Strings.hint(hint), viewModel::dismissHint)
-                    result != null -> Label(Strings.moment(result), DashCamColors.Warning)
                     moment.tellsAboutOneFile -> MessageBar(Strings.ONE_FILE_NEWS, viewModel::dismissOneFileNews)
                     !phase.isBusy -> question()
                 }
@@ -243,10 +254,12 @@ private fun LitContent(
         ConfirmDialog(
             title = Strings.ONE_FILE_TITLE,
             text = Strings.ONE_FILE_TEXT,
-            confirm = Strings.SAVE_MOMENT,
+            confirm = Strings.KEEP,
             isDestructive = false,
-            onConfirm = viewModel::confirmOneFile,
-            onCancel = viewModel::cancelOneFile,
+            onConfirm = viewModel::keepOneFile,
+            cancel = Strings.DO_NOT_KEEP,
+            onCancel = viewModel::takeBackOneFile,
+            onDismiss = viewModel::closeOneFileQuestion,
         )
     }
 }
@@ -337,7 +350,7 @@ private fun ControlsLayout(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
                     ) {
-                        message()
+                        Box(contentAlignment = Alignment.Center) { message() }
                         momentButton(Modifier.align(Alignment.Start))
                         zoomControl(false)
                     }

@@ -103,6 +103,27 @@ class MomentsTest {
     }
 
     @Test
+    fun whatIsTakenBackIsForgottenForGood() = runTest {
+        moments.load()
+        val clip = clipOf(tripId = 1, startMs = 0)
+        val released = clipOf(tripId = 1, startMs = 60_000)
+        moments.add(1, 50_000, MomentCause.Button)
+        moments.add(1, 100_000, MomentCause.Button)
+        moments.add(2, 5_000, MomentCause.Button)
+        assertTrue(moments.claim(clip) && moments.claim(released))
+        moments.free(released)
+        assertEquals(setOf(clip.id), moments.takeBack(1), "Only what is still kept, and only because of them")
+        assertEquals(emptySet(), moments.takeBack(1))
+        for (process in listOf(moments, newProcess().apply { load() })) {
+            assertEquals(0 to 1, process.of(1).size to process.of(2).size)
+            assertFalse(process.mayNeed(clip))
+        }
+        moments.add(1, 50_000, MomentCause.Button)
+        assertTrue(moments.write())
+        assertEquals(emptySet(), newProcess().apply { load() }.of(1).single().lockedClips, "The same time again is a new one")
+    }
+
+    @Test
     fun nothingMayBeDeletedWhileTheMarksAreNotKnown() = runTest {
         val other = clipOf(tripId = 2, startMs = 0)
         moments.add(TRIP, 10_000, MomentCause.Button)

@@ -273,7 +273,7 @@ class RecordViewModelTest {
     }
 
     @Test
-    fun beforeAllOfARecordingIsKeptTheUserIsAskedOnce() = viewModelTest {
+    fun ifAllOfARecordingIsKeptTheUserCanDecideAgainstItOnce() = viewModelTest {
         settings.settings.value = AppSettings(clipLength = ClipLength.DoNotSplit)
         open()
         act { onRecordButton() }
@@ -281,13 +281,15 @@ class RecordViewModelTest {
         settings.settings.value = AppSettings(clipLength = ClipLength.OneMinute)
         record(5_000)
         act { saveMoment() }
-        assertEquals(MomentUiState(asksAboutOneFile = true), moment)
-        act { cancelOneFile() }
+        assertEquals(MomentUiState(MomentState.Saved(1 + 5_000), asksAboutOneFile = true), moment, "Saved before any answer")
+        assertTrue(moments.hasAny(1))
+        act { takeBackOneFile() }
         assertEquals(MomentUiState(), moment)
         assertFalse(moments.hasAny(1))
+        record(5_000)
         act { saveMoment() }
-        act { confirmOneFile() }
-        assertEquals(MomentUiState(MomentState.Saved(1 + 5_000)), moment)
+        act { keepOneFile() }
+        assertEquals(MomentUiState(MomentState.Saved(1 + 10_000)), moment, "The time of the tap")
         record(5_000)
         act { saveMoment() }
         assertIs<MomentState.Saved>(moment.result)
@@ -299,11 +301,15 @@ class RecordViewModelTest {
         settings.settings.value = AppSettings(clipLength = ClipLength.DoNotSplit)
         open()
         act { onRecordButton() }
+        record(5_000)
         act { saveMoment() }
         assertTrue(moment.asksAboutOneFile)
         recorder.finish(FinishCause.SourceLost)
         pass(0)
-        assertFalse(moment.asksAboutOneFile)
+        assertEquals(MomentUiState(tellsAboutOneFile = true), moment)
+        assertTrue(moments.hasAny(1), "Kept without an answer, and explained")
+        act { takeBackOneFile() }
+        assertTrue(moments.hasAny(1), "Too late")
     }
 
     @Test
@@ -311,13 +317,15 @@ class RecordViewModelTest {
         settings.settings.value = AppSettings(clipLength = ClipLength.DoNotSplit)
         open()
         act { onRecordButton() }
+        record(5_000)
         act { momentKeeper.save(MomentCause.Button) }
         assertTrue(moment.tellsAboutOneFile)
         assertIs<MomentState.Saved>(moment.result)
         record(60_000)
         act { saveMoment() }
         assertTrue(moment.asksAboutOneFile && !moment.tellsAboutOneFile, "Not twice at the same time")
-        act { cancelOneFile() }
+        act { closeOneFileQuestion() }
+        assertTrue(moment.tellsAboutOneFile && moments.hasAny(1), "Not an answer")
         act { dismissOneFileNews() }
         assertFalse(moment.tellsAboutOneFile)
     }
@@ -334,6 +342,8 @@ class RecordViewModelTest {
         act { retryCamera() }
         recorder.openCamera(checkNotNull(recorder.lastConfig))
         pass(0)
+        assertEquals(MomentUiState(MomentState.Saving, tellsAboutOneFile = true), moment)
+        record(5_000)
         assertEquals(MomentUiState(MomentState.Saved(1), tellsAboutOneFile = true), moment)
     }
 

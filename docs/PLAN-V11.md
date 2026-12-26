@@ -10,9 +10,9 @@ The recording already exists, so nothing has to be recorded "before and after". 
 
 | Situation | Behaviour |
 |---|---|
-| Recording notification, while any app is in front | Second button beside "Stop": **Save moment**. Also on the lock screen |
+| Recording notification, while any app is in front | **Save moment**, a large button that shows without unfolding the notification: one swipe down, one tap. "Stop" shows only after unfolding, in a line of its own. Also on the lock screen. The notification is above the silent ones, but makes no sound. Newer Android versions can show only its icon on the lock screen: one tap more |
 | Record page | The same button, in the lower left corner of the picture, away from "Stop". Not on the dark page: the first tap there only lights it up, so the notification is quicker |
-| After a tap | "Saving moment", then "Moment saved, 14:05" for a few seconds, in the notification and on the page. No sound, no window over the map |
+| After a tap | "Saving moment", then "Moment saved, 14:05" for a few seconds, in the notification, also folded, and on the page. Not before there is a picture: until then the start can still fail. No sound, no window over the map |
 | A tap while nothing is being recorded, on a notification that was left over | Nothing happens |
 | What is kept | Every clip that contains any of the 30 seconds before and the 30 seconds after. Whole clips, so usually one or two |
 | Trip page | The moments with their time and cause; a tap plays from 30 seconds before, or from the first thing after it that is left. If nothing of it can be played yet, or any more, the page says so |
@@ -20,7 +20,7 @@ The recording already exists, so nothing has to be recorded "before and after". 
 | Impact noticed | The same as after a tap: "Moment saved after an impact, 14:05". It asks nothing and does nothing else |
 | Next time Colmena is opened | "2 moments were saved after an impact. Look at them soon: only the newest 10 stay protected, fewer if storage runs low." With "Look at them", and there "Keep" or "Not needed" |
 
-The button is for a passenger or for when the car stands. The notification has to be pulled down, and on some phones opened, before the button shows. The help text says so.
+The button is for a passenger or for when the car stands. The notification has to be pulled down first. The help text says so.
 
 ## 2. One path for both
 
@@ -31,7 +31,7 @@ Protecting never waits for writing. On `save`, in this order:
 1. **Hold, at once.** Every finished clip in the window is reported to the clean-up as in use (`setInUse`, with a holder of its own), and nothing deletes a clip by itself that a mark needs. A clip that is still being written is unknown to the clean-up.
 2. **Lock what is finished**: `keepMoments` moves each finished clip in the window to `recordings-kept`.
 3. **At the same time, write the mark**: one line in `no_backup/moments/<trip id>.csv` with time, cause, and for an impact its figures, written through to the storage (`FileDescriptor.sync`). On its own thread, never on the one that writes the video. If it fails, again after 1, 5 and 30 seconds and with every new clip.
-4. **"Moment saved" appears only when the finished clips are locked and the mark is on the storage.** The seconds after a tap always lie in the clip that is still being written. Until that one is finished, only the mark protects it against the app being killed. If the mark cannot be written: "Moment is protected while Colmena runs, but could not be noted".
+4. **"Moment saved" appears only when the finished clips are locked and the mark is on the storage.** The seconds after a tap always lie in the clip that is still being written. Until that one is finished, only the mark protects it against the app being killed. If the mark cannot be written or a clip cannot be locked: "Moment is protected, but not everything could be saved yet".
 
 **The rest is locked when it is saved.** `commitFile` moves a marked clip straight from `recordings-pending` to `recordings-kept`, so there is no moment in which it lies unprotected. This covers all three ways: saved normally, saved late, and recovered after an interruption. A clip whose length cannot be read is locked if it could overlap.
 
@@ -52,7 +52,7 @@ Protecting never waits for writing. On `save`, in this order:
 | Colmena is killed | The mark is on the storage. At the next launch the recovered clip goes straight to the kept ones |
 | The phone loses power | As above. But the last seconds of the *video* can be missing, up to about half a minute, because the system writes it out later: also at the end of a clip that was just finished, and all of a clip that is shorter. If nothing is left of a trip, its marks go too. Writing the video through after a mark would help, but it is **not built**: section 6 |
 | The impact itself destroys the phone, or ends the power before the mark | Nothing can be promised. If the phone starts again: a recording without an end counts as a moment, cause "cut off", and its last clip is kept. Only with the automatic part on |
-| "Do not split" | The button keeps the whole recording. On the record page it says so before the first time. From the notification **it locks first**, and Colmena explains when it is next opened, until the text was tapped. So does a tap before the recording has begun. The automatic part is not available: "Needs shorter clips" |
+| "Do not split" | The button keeps the whole recording, **at once**. On the record page Colmena then asks, the first time: "Keep" or "Do not keep", which takes back every moment of this recording. Without an answer it stays kept. After a tap in the notification, or before the recording has begun, Colmena explains it when it is next opened, until the text was tapped. The automatic part is not available: "Needs shorter clips" |
 
 **A mark is a file of the trip**, like the trip log: private, no location in it, deleted with the last video of the trip.
 
@@ -67,7 +67,7 @@ Kept clips are never deleted automatically, and if only kept clips are left, a f
 - **At most a tenth of the storage** that videos can use, for both together; "cut off" ones go first.
 - **When the storage is full**, moments nobody has looked at are given up only inside `makeRoom`, only after all other clips that may go, oldest first, and never the newest one. With "Stop recording" as the choice for a full storage, none is given up: the recording stops, as the user wanted.
 - "Keep" or "Stop keeping" on such a clip in the gallery counts as having looked at it.
-- **Moments saved with the button have no limit.** When kept videos pass half of the space for videos, Colmena says so once: "Kept videos use half of the space. They are never deleted by themselves."
+- **Moments saved with the button have no limit.** When kept videos pass half of the space for videos, Colmena says so on its pages, until it was read, and again only if they had been below that: "Kept videos use half of the space. They are never deleted by themselves, and when only kept videos are left, recording stops." Not while recording: the driver could do nothing about it. (Built with step 3.)
 
 Ten moments with two clips each: about 1 GB with clips of 3 minutes at "Space saver", 4.6 GB at "High", and 15 GB with clips of 10 minutes at "High".
 
@@ -193,7 +193,7 @@ On the emulator. Its console can set the sensor (`sensor set acceleration`), but
 
 | No. | Test |
 |---|---|
-| 143 | Another app in front, activity destroyed: button in the notification, clip kept, text silent. Portrait, landscape, lock screen. A tap after the recording has ended does nothing |
+| 143 | Another app in front, activity destroyed: button in the notification, folded and unfolded, clip kept, text silent. Portrait, landscape, lock screen, dark, large text. Android 9, 13 and 17. A tap after the recording has ended does nothing |
 | 144 | Tap 10 seconds after the start, 10 seconds before the end, and 5 seconds before and after the border of two clips |
 | 145 | Tap five times in 20 seconds: one moment |
 | 146 | Tap, then kill the app at once, before and after "Moment saved": at the next launch the recovered clip is kept if the mark was written, also with "delete after" due. Stop keeping it, start again: it stays not kept |
@@ -201,7 +201,7 @@ On the emulator. Its console can set the sensor (`sensor set acceleration`), but
 | 148 | Automatic off: the sensor is not in use (`dumpsys sensorservice`). On: only while recording |
 | 149 | Impact through the console, another app in front and with the screen off: moment saved |
 | 150 | Eleven impacts: ten are kept. One looked at and kept stays, whatever follows. Five recordings cut off: no impact is given up for them |
-| 151 | "Do not split": the button on the page explains first, that in the notification locks first and explains later; the automatic part is not available |
+| 151 | "Do not split": both buttons lock first. That on the page asks afterwards, and "Do not keep" takes it back; that in the notification explains later; the automatic part is not available |
 | 152 | Delete the videos of a trip: its marks go with the last one |
 | 153 | Update from 6.3: kept clips stay kept, the setting is off |
 | 154 | 200 % text and screen reader; the text of section 5 is there in full |

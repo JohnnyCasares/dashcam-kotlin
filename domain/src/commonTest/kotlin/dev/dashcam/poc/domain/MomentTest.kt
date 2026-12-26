@@ -79,6 +79,15 @@ class MomentTest {
     }
 
     @Test
+    fun aMomentTakenBackIsGoneAndTheOthersStay() {
+        val first = momentAt(10_000)
+        val second = momentAt(90_000)
+        val text = MomentCsv.saved(first) + MomentCsv.saved(second) + MomentCsv.takenBack(first)
+        assertEquals("taken back,10001\n", MomentCsv.takenBack(first))
+        assertEquals(listOf(second), MomentCsv.parse(TRIP, text))
+    }
+
+    @Test
     fun aLineThatSaysNothingIsSkipped() {
         val moment = momentAt(10_000)
         val broken = listOf("", "saved", "saved,x,button,1,2", "saved,5,nonsense,1,2", "saved,5,button,1", "locked,7,a", "other,10001,a")
