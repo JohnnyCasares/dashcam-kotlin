@@ -50,7 +50,7 @@ Protecting never waits for writing. On `save`, in this order:
 | The recording starts again by itself, because the camera gave nothing with fewer pictures | Same trip, same moment: the clip before and the one after are kept, as far as they lie in the window. A tap in between counts from the start of the recording, which is a few seconds earlier |
 | Another tap or impact while the window is still open | One moment, whose end moves on. A shaking car makes one moment, not twenty |
 | Colmena is killed | The mark is on the storage. At the next launch the recovered clip goes straight to the kept ones |
-| The phone loses power | As above. But the last seconds of the *video* can be missing, up to about half a minute, because the system writes it out later. So after a mark the open clip is written through as well: at once, after 5 and after 30 seconds. Only if a measurement shows no pause in the video |
+| The phone loses power | As above. But the last seconds of the *video* can be missing, up to about half a minute, because the system writes it out later: also at the end of a clip that was just finished, and all of a clip that is shorter. If nothing is left of a trip, its marks go too. Writing the video through after a mark would help, but it is **not built**: section 6 |
 | The impact itself destroys the phone, or ends the power before the mark | Nothing can be promised. If the phone starts again: a recording without an end counts as a moment, cause "cut off", and its last clip is kept. Only with the automatic part on |
 | "Do not split" | The button keeps the whole recording. On the record page it says so before the first time. From the notification **it locks first**, and Colmena explains when it is next opened, until the text was tapped. So does a tap before the recording has begun. The automatic part is not available: "Needs shorter clips" |
 
@@ -147,20 +147,32 @@ Never used, in the app, on its pages or in a store: "crash detection", "detects 
 | How much a holder changes an impact | Not by us. No crash with a phone is tried. This stays unknown, and is why the text above says so |
 | Light crashes | Hardly in the public data: the tests there are mostly at 32 km/h and more |
 | How often it is wrong | Step 5: how many hours of driving would have had a false moment. **Aim: at most one in 20 hours, otherwise it is not published.** 20 hours without any do not show that: the true rate could still be one in 7. It takes **60 hours without any, or 95 hours with one**, to be 95 % sure. And that holds only for the cars, phones and holders that were tried |
-| Whether writing the clip through causes a pause | Longest pause per clip in the log |
+| Whether writing the open clip through after a mark causes a pause | **It holds up the recorder** (below). Whether pictures are lost by that must be measured on a phone, with its amounts of data |
 | Whether the phone's own crash detection still gets sound while Colmena records sound | Not tested. No official statement found |
+
+**Writing the open clip through, measured on an emulator with Android 13** (ext4, almost still picture, about 0.05 MB a second; a phone writes about 1.25 MB a second at "High"). The power was cut by ending the emulator the hard way, 2 seconds after "Moment saved".
+
+| | Without | With, at once, after 5 and after 30 seconds |
+|---|---|---|
+| Longest time the recorder waited for one write, 4 moments in 2.5 minutes | 11 ms | 34 ms, and 4 times more than 20 ms |
+| Left of the 27 s of a clip after the power was cut | 12 s in one run, nothing in another | 24 s |
+| Left of 42 s | 33 s | Not tried |
+| Tap 2 s after the border: left of the 60 s before it, and of the clip after it | 53 s, and nothing | 53 s, and 2 s |
+| The mark, and the lock on what was left | There each time | There each time |
+
+A write waits until the storage is done with the same part of the file, so the more there is to write out, the longer it takes: on a phone perhaps 20 times as much at once. The encoder can bridge a short wait, but how long has not been measured. So it stays out until a phone shows that no picture is lost.
 
 ## 7. Steps to build
 
 Each is a commit of its own.
 
-Steps 1 and 2 are built.
+Steps 1 to 3 are built, step 3 without the writing through.
 
 | No. | Step | |
 |---|---|---|
 | 1 | `MomentKeeper`, the file of marks, locking at once and when saving (normal, late, recovered), and the button in the notification | **Smallest step that already helps, also behind navigation** |
 | 2 | The button on the record page, and the moments on the trip page | |
-| 3 | Writing the open clip through after a mark, if it causes no pause | Protects the video itself when the power fails |
+| 3 | After an interruption: recover, lock, clean up. Writing the open clip through after a mark, if it causes no pause | The second part would protect the video itself when the power fails |
 | 4 | `ImpactDetector` with its tests. Nothing uses it yet | |
 | 5 | Only watching: with the battery and heat log on, the log gets the strongest jolt and the largest change of speed of every 30 seconds, and whether the rule would have acted. Changes the rule of plan v9 that the log uses no sensor, so its text in the settings changes too | Data from normal drives. Takes the longest |
 | 6 | The setting, the limits of section 3, "cut off", and the notice at the next opening | Only after step 5 has met the aim and the limit is decided |

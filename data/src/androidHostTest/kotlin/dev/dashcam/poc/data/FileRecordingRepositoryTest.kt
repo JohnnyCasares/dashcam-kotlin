@@ -597,6 +597,30 @@ class FileRecordingRepositoryTest {
         assertEquals(listOf(wanted), shown)
     }
 
+    /** The marks are written through at once, but the storage can forget that a clip was moved, and what was written last. */
+    @Test
+    fun afterTheLossOfPowerClipsAreKeptWhereverTheyAre() = runTest {
+        val before = repository(moments())
+        val clips = before.recordTrip(2)
+        val open = clipName(1_120_000, tripMs = 1_000_000)
+        files.pending(open).writeText("")
+        momentDirectory.mkdirs()
+        momentDirectory.resolve("1000000.csv")
+            .writeText("saved,1125000,button,1095000,1155000\nlocked,1125000,${clips[1]}\nlocked,11250")
+        files.openDrafts.clear()
+
+        val next = repository(moments())
+        assertEquals(0, next.recoverInterrupted(), "Nothing was written of the clip that was open")
+        next.refresh()
+        assertEquals(listOf(clips[1]), keptIds())
+        assertEquals(listOf(clips[0]), finishedDirectory.list()?.toList())
+        assertEquals(emptyList(), files.listPending())
+        assertTrue(next.setKept(clips[1], false))
+        val afterThat = repository(moments())
+        afterThat.refresh()
+        assertEquals(emptyList(), keptIds())
+    }
+
     @Test
     fun aClipStaysProtectedIfTheMarkCannotBeWritten() = runTest {
         momentDirectory.writeText("a file in its place")
