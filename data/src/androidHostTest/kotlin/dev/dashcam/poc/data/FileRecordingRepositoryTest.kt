@@ -1,12 +1,17 @@
 package dev.dashcam.poc.data
 
 import dev.dashcam.poc.domain.LateCommit
+import dev.dashcam.poc.domain.MomentCause
+import dev.dashcam.poc.domain.Moments
 import dev.dashcam.poc.domain.RecorderEvent
 import dev.dashcam.poc.domain.RecordingDraft
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -53,15 +58,22 @@ class FileRecordingRepositoryTest {
     private var sinceStart = 5_000L
     private val tripClock = TripClock({ clock++ }, { sinceStart })
 
+    private val problems = mutableListOf<Throwable>()
     private val cacheFile = File(root, "durations")
     private val finishedDirectory = File(root, "recordings")
     private val pendingDirectory = File(root, "recordings-pending")
     private val keptDirectory = File(root, "recordings-kept")
 
-    private fun TestScope.repository() = FileRecordingRepository(
+    private val momentDirectory = File(root, "moments")
+
+    /** What a new process knows. */
+    private fun moments() = Moments(FileMomentStore(momentDirectory), problems::add)
+
+    private fun TestScope.repository(moments: Moments = moments()) = FileRecordingRepository(
         files,
         inspector,
         DurationCache(cacheFile),
+        moments,
         tripClock,
         UnconfinedTestDispatcher(testScheduler),
     )
@@ -497,6 +509,145 @@ class FileRecordingRepositoryTest {
         assertFalse(repository.deleteUnlessKept(id))
         assertEquals("10", files.kept(id).readText())
         assertEquals("2000", files.unkept(id).readText())
+    }
+
+    // Saved moments
+
+    /** One minute each. */
+    private suspend fun FileRecordingRepository.recordTrip(clips: Int, tripId: Long = 1_000_000): List<String> =
+        List(clips) { index ->
+            val id = clipName(tripId + index * 60_000L, tripId)
+            files.openDrafts += id
+            files.pending(id).writeText("60000")
+            assertNotNull(commit(RecordingDraft(id, tripId))).id
+        }
+
+    private fun keptIds() = keptDirectory.list().orEmpty().sorted()
+
+    @Test
+    fun finishedClipsOfAMomentAreKept() = runTest {
+        val moments = moments()
+        val repository = repository(moments)
+        repository.refresh()
+        val clips = repository.recordTrip(3)
+        val other = repository.recordTrip(1, tripId = 9_000_000)
+        assertTrue(repository.keepMoments())
+        assertEquals(emptyList(), keptIds())
+        moments.add(1_000_000, 1_000_000 + 125_000, MomentCause.Button)
+        assertEquals(listOf(true, false, false, true), (clips + other).map { repository.deleteUnlessKept(it) })
+        assertTrue(repository.keepMoments())
+        assertEquals(clips.drop(1), keptIds())
+        assertEquals(clips.drop(1).toSet(), repository.recordings.value?.filter { it.isKept }?.map { it.id }?.toSet())
+        assertEquals(clips.drop(1).toSet(), moments.byTrip.first().getValue(1_000_000).single().lockedClips)
+    }
+
+    @Test
+    fun aClipThatIsFinishedLaterGoesStraightToTheKeptOnes() = runTest {
+        val moments = moments()
+        val repository = repository(moments)
+        repository.refresh()
+        moments.add(1_000_000, 1_000_000 + 45_000, MomentCause.Button)
+        val clips = repository.recordTrip(3)
+        assertEquals(clips.take(2), keptIds())
+        assertEquals(clips.drop(2), finishedDirectory.list()?.toList())
+        assertEquals(listOf(false, true, true), repository.recordings.value?.map { it.isKept })
+        assertEquals(clips.take(2).toSet(), moments().apply { load() }.byTrip.first().getValue(1_000_000).single().lockedClips)
+    }
+
+    @Test
+    fun aRestartInTheMiddleOfAMomentKeepsTheClipBeforeAndTheOneAfter() = runTest {
+        val moments = moments()
+        val repository = repository(moments)
+        repository.refresh()
+        val before = repository.createDraft()
+        files.pending(before.id).writeText("4700")
+        moments.add(before.tripId, before.startMs + 3_000, MomentCause.Button)
+        sinceStart += 5_600
+        val after = repository.createDraft(before.tripId)
+        assertEquals(before.startMs + 5_600, after.startMs)
+        assertEquals(true, repository.commit(before)?.isKept)
+        files.pending(after.id).writeText("60000")
+        assertEquals(true, repository.commit(after)?.isKept)
+        sinceStart += 60_000
+        val later = repository.createDraft(before.tripId)
+        files.pending(later.id).writeText("60000")
+        assertEquals(false, repository.commit(later)?.isKept)
+        assertEquals(listOf(before.id, after.id), keptIds())
+    }
+
+    @Test
+    fun whatIsLeftOfAnInterruptedMomentIsKeptBeforeTheVideosAreFirstShown() = runTest {
+        val clips = repository().recordTrip(3)
+        val open = clipName(1_180_000, tripMs = 1_000_000)
+        files.pending(open).writeText("20000")
+        moments().run {
+            add(1_000_000, 1_000_000 + 190_000, MomentCause.Button)
+            assertTrue(write())
+        }
+        files.openDrafts.clear()
+
+        val next = repository(moments())
+        val shown = mutableListOf<List<Pair<String, Boolean>>>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            next.recordings.filterNotNull().collect { videos -> shown += videos.map { it.id to it.isKept } }
+        }
+        next.refresh()
+        val wanted = listOf(open to true, clips[2] to true, clips[1] to false, clips[0] to false)
+        assertEquals(listOf(wanted), shown)
+    }
+
+    @Test
+    fun aClipStaysProtectedIfTheMarkCannotBeWritten() = runTest {
+        momentDirectory.writeText("a file in its place")
+        val moments = moments()
+        val repository = repository(moments)
+        repository.refresh()
+        moments.add(1_000_000, 1_000_000 + 5_000, MomentCause.Button)
+        val clips = repository.recordTrip(1)
+        assertEquals(clips, keptIds())
+        assertTrue(problems.isNotEmpty())
+    }
+
+    @Test
+    fun whatTheUserStopsKeepingIsNotLockedAgain() = runTest {
+        val moments = moments()
+        val repository = repository(moments)
+        repository.refresh()
+        moments.add(1_000_000, 1_000_000 + 45_000, MomentCause.Button)
+        val clips = repository.recordTrip(2)
+        assertTrue(repository.setKept(clips[0], false))
+        for (process in listOf(repository, repository(moments()).apply { refresh() })) {
+            assertTrue(process.keepMoments())
+            assertEquals(clips.drop(1), keptIds())
+        }
+        assertTrue(repository.deleteUnlessKept(clips[0]))
+    }
+
+    @Test
+    fun nothingIsDeletedByItselfWhileTheMarksCannotBeRead() = runTest {
+        momentDirectory.writeText("a file in its place")
+        val repository = repository()
+        repository.refresh()
+        val id = repository.record(10)
+        assertFalse(repository.deleteUnlessKept(id))
+        assertEquals(listOf(id), repository.recordings.value?.map { it.id })
+        momentDirectory.delete()
+        assertTrue(repository.deleteUnlessKept(id))
+    }
+
+    @Test
+    fun aClipThatCannotBeMovedIsReportedAndStillNotDeleted() = runTest {
+        val moments = moments()
+        val repository = repository(moments)
+        repository.refresh()
+        val clips = repository.recordTrip(1)
+        moments.add(1_000_000, 1_000_000 + 5_000, MomentCause.Button)
+        finishedDirectory.setWritable(false)
+        assertFalse(repository.keepMoments())
+        assertFalse(repository.deleteUnlessKept(clips.single()))
+        finishedDirectory.setWritable(true)
+        assertTrue(repository.keepMoments())
+        assertEquals(clips, keptIds())
     }
 
     // Durations across launches

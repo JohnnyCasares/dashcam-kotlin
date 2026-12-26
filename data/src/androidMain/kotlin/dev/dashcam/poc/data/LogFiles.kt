@@ -43,6 +43,37 @@ internal class LogFiles(
         _trips.update { it?.plus(tripId) }
     }
 
+    /**
+     * Adds whole [lines] to the end, or after [head] if there is nothing yet. [isWrittenThrough]: they are safe then
+     * even if the phone loses its power next.
+     */
+    suspend fun appendLines(tripId: Long, lines: String, head: String = "", isWrittenThrough: Boolean = false) =
+        change(tripId) { file ->
+            val end = endOfLines(file)
+            try {
+                file.replaceFrom(end, if (end == 0L) head + lines else lines)
+                if (isWrittenThrough) file.fd.sync()
+            } catch (e: IOException) {
+                try {
+                    file.setLength(end)
+                } catch (_: IOException) {
+                    // Then the next write cuts off the broken end.
+                }
+                throw e
+            }
+        }
+
+    /** A line that was cut off is left out. Null if there is none. */
+    suspend fun readLines(tripId: Long): String? = read(tripId)?.let { it.take(it.lastIndexOf('\n') + 1) }
+
+    /** Where new lines belong; losing power can leave a broken one behind. */
+    private fun endOfLines(file: RandomAccessFile): Long {
+        val length = file.length()
+        if (length == 0L) return 0
+        file.seek(length - 1)
+        return if (file.read() == '\n'.code) length else file.readAllAsBytes().lastIndexOf('\n') + 1L
+    }
+
     /** Null if there is none. */
     suspend fun read(tripId: Long): String? = locked { file(tripId).takeIf { it.isFile }?.readText() }
 

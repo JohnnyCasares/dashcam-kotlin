@@ -13,6 +13,7 @@ import android.util.Log
 import dev.dashcam.poc.AppContainer
 import dev.dashcam.poc.DashCamApplication
 import dev.dashcam.poc.domain.CoolLevel
+import dev.dashcam.poc.domain.MomentCause
 import dev.dashcam.poc.domain.Phase
 import dev.dashcam.poc.domain.Sound
 import dev.dashcam.poc.presentation.Strings
@@ -55,6 +56,7 @@ class RecordingService : Service() {
                 withAudio = intent.getBooleanExtra(EXTRA_WITH_AUDIO, false),
             )
             intent?.action == ACTION_STOP -> container.dependencies.session.stop()
+            intent?.action == ACTION_SAVE_MOMENT -> container.momentKeeper.save(MomentCause.Button)
             intent?.action == ACTION_REPOST -> notification?.let(container.notifications::updateRecording)
         }
         // Only if no newer start is on its way: that one belongs to the next recording.
@@ -153,12 +155,13 @@ class RecordingService : Service() {
     }
 
     private suspend fun updateNotification(container: AppContainer) {
-        combine(container.dependencies.session.state, container.heatWatch.state) { session, heat ->
-            session to Strings.recordingNotes(
-                session.notice,
-                heat?.level ?: CoolLevel.Normal,
-                session.coolRate,
-            )
+        combine(
+            container.dependencies.session.state,
+            container.heatWatch.state,
+            container.momentKeeper.state,
+        ) { session, heat, moment ->
+            val level = heat?.level ?: CoolLevel.Normal
+            session to Strings.recordingNotes(session.notice, level, session.coolRate, moment)
         }
             .distinctUntilChangedBy { (session, text) ->
                 val phase = session.phase
@@ -173,8 +176,12 @@ class RecordingService : Service() {
                         text = text,
                     )
                     is Phase.Stopping -> container.notifications.saving()
-                    else ->
-                        if (session.isStartingAgain) container.notifications.starting(Strings.STARTING_AGAIN) else return@collect
+                    else -> when {
+                        session.isStartingAgain -> container.notifications.starting(Strings.STARTING_AGAIN, text)
+                        session.isWaitingForCamera ->
+                            container.notifications.starting(Strings.STARTING_WITH_CAMERA, text)
+                        else -> return@collect
+                    }
                 }
                 notification = updated
                 container.notifications.updateRecording(updated)
@@ -186,6 +193,7 @@ class RecordingService : Service() {
         private const val WAKE_LOCK_TAG = "DashCam:recording"
         private const val ACTION_START = "dev.dashcam.poc.START"
         private const val ACTION_STOP = "dev.dashcam.poc.STOP"
+        private const val ACTION_SAVE_MOMENT = "dev.dashcam.poc.SAVE_MOMENT"
         private const val ACTION_REPOST = "dev.dashcam.poc.REPOST"
         private const val EXTRA_TOKEN = "token"
         private const val EXTRA_WITH_AUDIO = "with_audio"
@@ -196,6 +204,8 @@ class RecordingService : Service() {
             .putExtra(EXTRA_WITH_AUDIO, withAudio)
 
         fun stopIntent(context: Context): Intent = intent(context).setAction(ACTION_STOP)
+
+        fun saveMomentIntent(context: Context): Intent = intent(context).setAction(ACTION_SAVE_MOMENT)
 
         fun repostIntent(context: Context): Intent = intent(context).setAction(ACTION_REPOST)
 

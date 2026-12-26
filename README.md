@@ -13,6 +13,9 @@ the shared code already compiles for iOS, but there is no iOS app yet.
   Settings you can have it stop instead. You can also have clips deleted after some days, weeks, months or years,
   which is off until you choose it.
 - **Keep** a clip with the lock next to it, and it is never deleted automatically.
+- **Save moment**: a button in the recording notification, also while navigation is on the screen or the phone is locked.
+  It keeps the clips with the 30 seconds before and after, so usually one or two, until you decide otherwise. Meant for a
+  passenger, or for when the car stands: the notification has to be pulled down, and on some phones opened, first.
 - **Settings** offers three video qualities, from about 4.5 GB down to 1 GB per hour, and shows how
   much recording time is left with each. A change during a recording applies to the next one.
 - **15 instead of 30 pictures per second**, if the camera can do that, so that the phone stays cooler. On our test phone,
@@ -46,7 +49,8 @@ The design and the reasons behind it are in [docs/PLAN.md](docs/PLAN.md) and, fo
 recording and settings, [docs/PLAN-V2.md](docs/PLAN-V2.md), which wins where they differ. Zoom and
 recording with both cameras are in [docs/PLAN-V3.md](docs/PLAN-V3.md), clips, trips and clean-up in
 [docs/PLAN-V5.md](docs/PLAN-V5.md), the trip log in [docs/PLAN-V7.md](docs/PLAN-V7.md), and the battery and heat log in
-[docs/PLAN-V9.md](docs/PLAN-V9.md). What comes next against heat is planned in [docs/PLAN-V10.md](docs/PLAN-V10.md).
+[docs/PLAN-V9.md](docs/PLAN-V9.md). What is done against heat is in [docs/PLAN-V10.md](docs/PLAN-V10.md), and
+saved moments are in [docs/PLAN-V11.md](docs/PLAN-V11.md).
 
 ## Download
 

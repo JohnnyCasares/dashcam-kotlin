@@ -13,6 +13,13 @@ class FormatTest {
         ((hours * 60L + minutes) * 60 + seconds) * 1_000
 
     @Test
+    fun hourAndMinuteHaveTwoDigits() {
+        val zone = UtcOffset(hours = 1).asTimeZone()
+        assertEquals("01:05", formatHourAndMinute(ms(minutes = 5, seconds = 59), zone))
+        assertEquals("14:05", formatHourAndMinute(ms(hours = 13, minutes = 5), zone))
+    }
+
+    @Test
     fun timerAlwaysShowsHours() {
         assertEquals("00:00:00", formatTimer(0))
         assertEquals("00:00:00", formatTimer(999))

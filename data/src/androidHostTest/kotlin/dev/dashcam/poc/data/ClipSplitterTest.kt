@@ -155,7 +155,9 @@ class ClipSplitterTest {
         splitter.run(0, 35_000)
         splitter.close()
         assertEquals(listOf(0L, 10_000L, 20_000L, 30_000L), starts())
-        val clips = writers.map { RecordingDraft(it.file.name, TRIP_START) }
+        val clips = writers.zip(starts()) { writer, startMs ->
+            RecordingDraft(writer.file.name, TRIP_START, TRIP_START + startMs)
+        }
         assertEquals(
             (1..3).flatMap {
                 listOf(

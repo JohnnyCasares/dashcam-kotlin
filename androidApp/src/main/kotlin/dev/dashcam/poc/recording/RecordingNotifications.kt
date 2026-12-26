@@ -40,15 +40,19 @@ class RecordingNotifications(private val context: Context) : RecordingAlerts.Ale
             .setWhen(startedAtEpochMs)
             .setShowWhen(true)
             .setUsesChronometer(true)
-            .addAction(stopAction())
+            .withActions()
             .build()
 
     /** Before a recording runs, or while it starts again. */
-    fun starting(title: String): Notification =
-        ongoing(title).setShowWhen(false).addAction(stopAction()).build()
+    fun starting(title: String, text: String? = null): Notification =
+        ongoing(title, text).setShowWhen(false).withActions().build()
 
-    private fun stopAction() =
-        Notification.Action.Builder(null, Strings.STOP, serviceIntent(RecordingService.stopIntent(context))).build()
+    private fun Notification.Builder.withActions() =
+        addAction(action(Strings.STOP, RecordingService.stopIntent(context)))
+            .addAction(action(Strings.SAVE_MOMENT, RecordingService.saveMomentIntent(context)))
+
+    private fun action(title: String, intent: Intent) =
+        Notification.Action.Builder(null, title, serviceIntent(intent)).build()
 
     fun saving(): Notification = ongoing(Strings.SAVING).setShowWhen(false).build()
 

@@ -1,0 +1,201 @@
+# Plan v11: saved moments (version 6.4)
+
+Extends the earlier plans; what is not mentioned stays. A **saved moment** is a point in time that must not be lost: the clips around it are kept, so that no clean-up deletes them. The user saves one with a button. Colmena can also do it by itself after a hard impact, if the user turns that on. **Moments saved with the button are kept until the user decides otherwise. Of those saved by itself, only the newest 10 that nobody has looked at stay protected, fewer if storage runs low (section 3).**
+
+That last limit is **not decided yet**. Until it is, only steps 1 to 4 are built.
+
+The recording already exists, so nothing has to be recorded "before and after". A moment is a mark, and a lock on the clips that contain it. Both must work with another app in front: the main case is navigation on the screen and Colmena behind it.
+
+## 1. What the user gets
+
+| Situation | Behaviour |
+|---|---|
+| Recording notification, while any app is in front | Second button beside "Stop": **Save moment**. Also on the lock screen |
+| Record page | The same button, on the other side from "Stop" |
+| After a tap | "Saving moment", then "Moment saved, 14:05" for a few seconds, in the notification and on the page. No sound, no window over the map |
+| A tap while nothing is being recorded, on a notification that was left over | Nothing happens |
+| What is kept | Every clip that contains any of the 30 seconds before and the 30 seconds after. Whole clips, so usually one or two |
+| Trip page | The moments with their time and cause; a tap plays from 30 seconds before |
+| Settings, **Save after a hard impact** | Off by default, with the text of section 5 |
+| Impact noticed | The same as after a tap: "Moment saved after an impact, 14:05". It asks nothing and does nothing else |
+| Next time Colmena is opened | "2 moments were saved after an impact. Look at them soon: only the newest 10 stay protected, fewer if storage runs low." With "Look at them", and there "Keep" or "Not needed" |
+
+The button is for a passenger or for when the car stands. The notification has to be pulled down, and on some phones opened, before the button shows. The help text says so.
+
+## 2. One path for both
+
+`MomentKeeper` in `:domain` has one function, `save(cause)`. The time is that of the video when it is called. The button and the detector call it. It lives with the recording, not with a page, and is reached through the foreground service, as "Stop" is today.
+
+Protecting never waits for writing. On `save`, in this order:
+
+1. **Hold, at once.** Every finished clip in the window is reported to the clean-up as in use (`setInUse`, with a holder of its own), and nothing deletes a clip by itself that a mark needs. A clip that is still being written is unknown to the clean-up.
+2. **Lock what is finished**: `keepMoments` moves each finished clip in the window to `recordings-kept`.
+3. **At the same time, write the mark**: one line in `no_backup/moments/<trip id>.csv` with time, cause, and for an impact its figures, written through to the storage (`FileDescriptor.sync`). On its own thread, never on the one that writes the video. If it fails, again after 1, 5 and 30 seconds and with every new clip.
+4. **"Moment saved" appears only when the finished clips are locked and the mark is on the storage.** The seconds after a tap always lie in the clip that is still being written. Until that one is finished, only the mark protects it against the app being killed. If the mark cannot be written: "Moment is protected while Colmena runs, but could not be noted".
+
+**The rest is locked when it is saved.** `commitFile` moves a marked clip straight from `recordings-pending` to `recordings-kept`, so there is no moment in which it lies unprotected. This covers all three ways: saved normally, saved late, and recovered after an interruption. A clip whose length cannot be read is locked if it could overlap.
+
+**At the next launch** the marks are applied to finished clips before the list of videos is published for the first time. The clean-up waits for that list, so it cannot come first.
+
+**Each mark is applied once.** The file also notes which clips the moment locked itself, written before the clip is moved, and whether the moment was looked at or released. Otherwise a clip that the user no longer wants to keep would be locked again at every launch. Releasing a moment frees **only the clips that this moment locked itself, and only if no other moment names them**. A clip the user had kept before stays kept.
+
+**Time** is that of the trip (`TripClock`), as in the names of the clips and in the logs, not the phone's clock.
+
+| Edge | What happens |
+|---|---|
+| The window crosses the border of two clips | Both are kept |
+| Less than 30 seconds after the start | From the start |
+| The recording ends within the 30 seconds after | Until the end. A new recording is not added |
+| "Record" was pressed, but the camera is still opening | "Saving moment". It counts from the first picture of the recording |
+| The recording starts again by itself, because the camera gave nothing with fewer pictures | Same trip, same moment: the clip before and the one after are kept, as far as they lie in the window. A tap in between counts from the start of the recording, which is a few seconds earlier |
+| Another tap or impact while the window is still open | One moment, whose end moves on. A shaking car makes one moment, not twenty |
+| Colmena is killed | The mark is on the storage. At the next launch the recovered clip goes straight to the kept ones |
+| The phone loses power | As above. But the last seconds of the *video* can be missing, up to about half a minute, because the system writes it out later. So after a mark the open clip is written through as well: at once, after 5 and after 30 seconds. Only if a measurement shows no pause in the video |
+| The impact itself destroys the phone, or ends the power before the mark | Nothing can be promised. If the phone starts again: a recording without an end counts as a moment, cause "cut off", and its last clip is kept. Only with the automatic part on |
+| "Do not split" | The button keeps the whole recording. On the record page it says so before the first time. From the notification **it locks first**, and Colmena explains when it is next opened. The automatic part is not available: "Needs shorter clips" |
+
+**A mark is a file of the trip**, like the trip log: private, no location in it, deleted with the last video of the trip.
+
+**A separate short file** is not needed to protect anything. It would be good for sharing: a cut at full seconds needs no new encoding, because there is a complete picture every second. It costs the space twice, so it is made on request on the trip page, never by itself. Last step, optional.
+
+## 3. Limits, so that false alarms cannot fill the storage
+
+Kept clips are never deleted automatically, and if only kept clips are left, a full storage stops the recording. So what Colmena locks by itself needs a limit. **A moment that is given up becomes a normal clip again, and a normal clip can be deleted.** The texts say so.
+
+- **At most 10 moments after an impact that nobody has looked at.** With the eleventh, the oldest is given up. The newest is the likeliest to matter, and after a real crash the user looks soon.
+- **"Cut off" moments are counted on their own**, at most 3. An empty battery or a forced stop also cuts a recording off, and that must not push out an impact.
+- **At most a tenth of the storage** that videos can use, for both together; "cut off" ones go first.
+- **When the storage is full**, moments nobody has looked at are given up only inside `makeRoom`, only after all other clips that may go, oldest first, and never the newest one. With "Stop recording" as the choice for a full storage, none is given up: the recording stops, as the user wanted.
+- "Keep" or "Stop keeping" on such a clip in the gallery counts as having looked at it.
+- **Moments saved with the button have no limit.** When kept videos pass half of the space for videos, Colmena says so once: "Kept videos use half of the space. They are never deleted by themselves."
+
+Ten moments with two clips each: about 1 GB with clips of 3 minutes at "Space saver", 4.6 GB at "High", and 15 GB with clips of 10 minutes at "High".
+
+## 4. Noticing an impact
+
+**What the phone gives.** [Android's sensor page](https://developer.android.com/develop/sensors-and-location/sensors/sensors_overview): no permission is needed up to 200 values a second, and in the background only an app with a foreground service gets values; ours has one. [Android's rules for phone makers](https://source.android.com/docs/compatibility/14/android-14-cdd) ask for at least 4 g on every axis and 100 values a second on a handheld device. **So on some phones everything above 4 g looks like 4 g.** Therefore the peak alone is a poor sign; length and change of speed count.
+
+**What sources say:**
+
+| Event | Figure | Source |
+|---|---|---|
+| Event recorders in US cars start | Speed changes by 8 km/h within 150 ms | [49 CFR 563.5](https://www.law.cornell.edu/cfr/text/49/563.5) |
+| Rapid braking | Studied from 0.35 g; "very few" events of 0.75 g or more | [AAA LongROAD study](https://aaafoundation.org/predictors-of-rapid-deceleration-events-among-older-drivers-aaa-longroad-study) |
+| Phone dropped inside a car | About 2 g on each axis, nearly 3 g on one | [WreckWatch](https://www.dre.vanderbilt.edu/~schmidt/PDF/wreckwatchj.pdf). One phone of 2009, one shown fall, onto the seat |
+| Limit used against false alarms | 4 g, together with speed | WreckWatch. Chosen by its authors, not found by crash tests |
+| Potholes | Found by phones from about 0.4 g up and down | [Mednis and others](https://www.edi.lv/publications/real-time-pothole-detection-using-android-smartphones-with-accelerometers/), taken from their slides |
+
+We found no study that compares a phone in a holder with the car in a real crash.
+
+**What public crash tests show.** Three tests of the US road safety authority NHTSA, worked out by us from sensors on the car's body away from the point of impact, averaged over 10 ms as a phone would roughly see it:
+
+| Test | Highest | Time above 4 g | Change of speed in 150 ms | The same, if the sensor stops at 4 g |
+|---|---|---|---|---|
+| 10000, front, 57 km/h | 33 to 35 g | 90 ms | 64 km/h | 13 to 15 km/h |
+| 5366, front, 40 km/h | 20 to 21 g | 90 ms | 42 to 44 km/h | 12 km/h |
+| 6284, side against a pole, 32 km/h | 11 to 18 g | 110 to 150 ms | 35 to 42 km/h | 15 to 20 km/h |
+
+So these severe crashes are **long**: about a tenth of a second. A sensor that stops at 4 g still shows 12 to 20 km/h, which is above 8, but not by much. A weaker or shorter crash can fall below on such a phone.
+
+Gravity takes part of the range. On a level road it is across the force of a crash, and in any position of the phone about 12 km/h remain from 90 ms. If the force comes along gravity, as in a rollover or a hard landing, only 3 g are left before a 4 g sensor stops: 9.5 km/h.
+
+**The rule to start with.** `ImpactDetector` in `:domain`, pure, 100 values a second. It only begins to calculate when the total passes 2.2 g. Gravity is then the median, per axis, of the 10 seconds before. A median is not moved by potholes, and unlike a value that is frozen in unrest it does not depend on a smooth road. With less than 2 seconds of values nothing is decided.
+
+**Each value counts with the time the sensor gave it**, not when it arrived, because values come in packets. Android defines that time on the same clock as the trip's. Then all of these:
+
+1. The speed changes by 8 km/h or more within 150 ms, over all axes, because nobody knows how the phone is turned.
+2. For at least 40 ms of that time: more than 2 g without gravity, **and more than 2.2 g in total with it**. Turning the phone by 100 degrees or more meets rule 1 on its own, because gravity then points elsewhere; but the total stays near 1 g.
+3. No fall just before: less than 0.3 g in total, for 150 ms or more, within the last second. A falling phone is weightless; a car is not.
+4. Not if the car has stood for the last 5 minutes. **This rejects only if the position was known all that time**, so never without the trip log, without a signal or with only the approximate location. The settings say that it works better with the trip log. Speed at the moment itself is no condition, because a standing car can be hit too.
+
+| Not a crash | Why it should not count | How sure |
+|---|---|---|
+| Hard braking | 1 g for 150 ms is only 5.3 km/h | Sure |
+| Phone falls down | Weightless before, then very short. From 1 m it falls for 0.45 s | Likely. It can hit something twice on the way |
+| Pothole, speed bump | Short, and up and down cancel out | Must be measured. A loose holder can swing |
+| Door, boot | Short and weak | Must be measured |
+| Taken out of the holder, turned over | Long, but the total stays near 1 g | Likely. Must be measured |
+
+| A crash that it misses | |
+|---|---|
+| Slow ones, such as parking bumps | Below 8 km/h by design |
+| The car leaves the road or rolls over | It can be weightless for a moment, which rule 3 takes for a falling phone |
+| The phone flies out of its holder first | It then measures itself, not the car, and may be weightless too |
+| A phone whose sensor stops at 4 g, and a crash that is not severe | Too little is left above the limit |
+| A soft holder, a bag, a pocket | Stretches the impact and makes it weaker. WreckWatch says the same |
+| The recording is not running | Nothing is noticed |
+
+**Power.** The sensor runs only while recording with the setting on. Values are handed over in packets of half a second, so the processor is not woken a hundred times a second. What it costs is measured with the battery and heat log.
+
+**The phone's own crash detection is something else.** [Google's page](https://support.google.com/pixelphone/answer/7055029) says that it uses location, motion and sound, "may not be able to detect all crashes", and can be set off by other "high-impact activities". Colmena neither uses nor replaces it.
+
+## 5. What the user reads
+
+Under the switch, always visible, not behind a link:
+
+> **Save after a hard impact.** If the phone feels a hard impact while recording, Colmena keeps the clips around it. Look at them soon: only the newest 10 stay protected, fewer if storage runs low. It will miss some crashes, and it can react to other things, such as a dropped phone. **It never calls for help and tells nobody.** In an emergency, call the emergency number yourself.
+
+The sentence that begins with "Look at them soon" depends on the limit, which is not decided yet.
+
+Never used, in the app, on its pages or in a store: "crash detection", "detects crashes", "safety", "protects you".
+
+## 6. What is not known
+
+| Question | Answered by |
+|---|---|
+| How strong potholes, doors and handling are in a holder | Step 5, on normal drives |
+| How much a holder changes an impact | Not by us. No crash with a phone is tried. This stays unknown, and is why the text above says so |
+| Light crashes | Hardly in the public data: the tests there are mostly at 32 km/h and more |
+| How often it is wrong | Step 5: how many hours of driving would have had a false moment. **Aim: at most one in 20 hours, otherwise it is not published.** 20 hours without any do not show that: the true rate could still be one in 7. It takes **60 hours without any, or 95 hours with one**, to be 95 % sure. And that holds only for the cars, phones and holders that were tried |
+| Whether writing the clip through causes a pause | Longest pause per clip in the log |
+| Whether the phone's own crash detection still gets sound while Colmena records sound | Not tested. No official statement found |
+
+## 7. Steps to build
+
+Each is a commit of its own.
+
+| No. | Step | |
+|---|---|---|
+| 1 | `MomentKeeper`, the file of marks, locking at once and when saving (normal, late, recovered), and the button in the notification | **Smallest step that already helps, also behind navigation** |
+| 2 | The button on the record page, and the moments on the trip page | |
+| 3 | Writing the open clip through after a mark, if it causes no pause | Protects the video itself when the power fails |
+| 4 | `ImpactDetector` with its tests. Nothing uses it yet | |
+| 5 | Only watching: with the battery and heat log on, the log gets the strongest jolt and the largest change of speed of every 30 seconds, and whether the rule would have acted. Changes the rule of plan v9 that the log uses no sensor, so its text in the settings changes too | Data from normal drives. Takes the longest |
+| 6 | The setting, the limits of section 3, "cut off", and the notice at the next opening | Only after step 5 has met the aim and the limit is decided |
+| 7 | A tile in Android's quick settings: one swipe and one tap from any app | Optional |
+| 8 | Short file for sharing | Optional |
+
+## 8. Tests
+
+**Data for the detector**
+
+- **Crash tests:** NHTSA's [vehicle database](https://nrd.api.nhtsa.dot.gov/nhtsa/vehicle/swagger-ui/index.html) is free and open; the signals of one test are 2 to 8 MB. Ten tests: front, side, rear, different speeds. Only the few channels needed go into the tests, reduced to 100 values a second, with the number of the test. **What they mean:** those sensors are screwed to the car. They show what the car feels, not what a phone in a holder feels. So they can prove that the rule misses a severe crash, but never that it finds all.
+- Each signal is also tried turned to any position, with gravity added, cut off at 4, 8 and 16 g, and made weaker and longer, to see where the rule stops noticing. Also along gravity, and with a weightless moment before.
+- **Not crashes:** the drives of step 5; and with a phone nobody minds: falls onto a car seat and a floor mat, in and out of the holder, doors.
+
+Unit tests: detector as above, turning the phone by any angle, missing and uneven values, packets that arrive late, position known only partly, no sensor; window over one, two and three clips, start, end, merging; locking when saved normally, late and recovered, and with an unknown length; the mark fails, then succeeds; a mark is applied once; release with a clip that two moments name, or that the user had kept before; every limit, "cut off" beside impacts; `makeRoom` with both choices for a full storage; "Do not split".
+
+On the emulator. Its console can set the sensor (`sensor set acceleration`), but holds each value far longer than 10 ms, so it tests the path and not the rule:
+
+| No. | Test |
+|---|---|
+| 143 | Another app in front, activity destroyed: button in the notification, clip kept, text silent. Portrait, landscape, lock screen. A tap after the recording has ended does nothing |
+| 144 | Tap 10 seconds after the start, 10 seconds before the end, and 5 seconds before and after the border of two clips |
+| 145 | Tap five times in 20 seconds: one moment |
+| 146 | Tap, then kill the app at once, before and after "Moment saved": at the next launch the recovered clip is kept if the mark was written, also with "delete after" due. Stop keeping it, start again: it stays not kept |
+| 147 | Storage nearly full, "Delete oldest": normal clips go first, then unseen automatic moments, never the newest and never what the user kept. "Stop recording": nothing is given up. Storage too full for the mark: the text says so, the clip stays while the app runs |
+| 148 | Automatic off: the sensor is not in use (`dumpsys sensorservice`). On: only while recording |
+| 149 | Impact through the console, another app in front and with the screen off: moment saved |
+| 150 | Eleven impacts: ten are kept. One looked at and kept stays, whatever follows. Five recordings cut off: no impact is given up for them |
+| 151 | "Do not split": the button on the page explains first, that in the notification locks first and explains later; the automatic part is not available |
+| 152 | Delete the videos of a trip: its marks go with the last one |
+| 153 | Update from 6.3: kept clips stay kept, the setting is off |
+| 154 | 200 % text and screen reader; the text of section 5 is there in full |
+
+On a real phone:
+
+| No. | Test |
+|---|---|
+| 155 | 20 moments during one recording: longest pause as without them |
+| 156 | 40 minutes with the sensor on and off: battery and temperature |
+| 157 | Normal driving, watching only: 60 hours without a false moment, or 95 with one. For each: what was it? |

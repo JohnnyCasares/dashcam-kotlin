@@ -42,11 +42,17 @@ interface RecordingRepository {
     /** Also deletes a kept video. */
     suspend fun delete(id: String): Boolean
 
-    /** For automatic deletion: false, without touching it, if the video is kept or gone. */
+    /** For automatic deletion: false, without touching it, if the video is kept, needed for a moment or gone. */
     suspend fun deleteUnlessKept(id: String): Boolean
 
-    /** Protects a video from automatic deletion, or stops doing so. */
+    /** Protects a video from automatic deletion, or stops doing so, also for the moments that need it. */
     suspend fun setKept(id: String, kept: Boolean): Boolean
+
+    /**
+     * Keeps every finished video that a saved moment needs. One that is finished later is kept when it is saved.
+     * False if that was not possible for all.
+     */
+    suspend fun keepMoments(): Boolean
 
     /** A JPEG image, or null if none can be produced. */
     suspend fun thumbnail(id: String): ByteArray?

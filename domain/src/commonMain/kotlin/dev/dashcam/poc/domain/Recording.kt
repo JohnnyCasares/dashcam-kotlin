@@ -17,4 +17,9 @@ data class Recording(
 )
 
 /** A video that is being written and is not part of the gallery yet. */
-data class RecordingDraft(val id: String, val tripId: Long)
+data class RecordingDraft(
+    val id: String,
+    val tripId: Long,
+    /** Where its footage begins, in the time of the trip. */
+    val startMs: Long = tripId,
+)

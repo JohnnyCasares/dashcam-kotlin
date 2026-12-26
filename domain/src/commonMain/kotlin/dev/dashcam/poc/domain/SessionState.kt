@@ -7,6 +7,8 @@ data class SessionState(
     val zoom: ZoomState? = null,
     /** Null unless a trip is being recorded or saved. */
     val currentTripId: Long? = null,
+    /** Where the recording of [currentTripId] began. Later than the trip itself if it has started again. */
+    val recordingStartMs: Long? = null,
     /** In [Phase.Starting]: the trip was already being recorded, and goes on with another recording. */
     val isStartingAgain: Boolean = false,
     /** Null unless a hot phone changes how many pictures are recorded. */

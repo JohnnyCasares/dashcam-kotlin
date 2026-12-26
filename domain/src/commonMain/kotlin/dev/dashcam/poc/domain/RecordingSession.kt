@@ -374,7 +374,7 @@ class RecordingSession(
     private fun startRecorder(current: Attempt, draft: RecordingDraft, wantsSound: Boolean) {
         current.isRecorderStarted = true
         current.wasSoundWanted = wantsSound
-        _state.value = _state.value.copy(currentTripId = draft.tripId)
+        _state.value = _state.value.copy(currentTripId = draft.tripId, recordingStartMs = draft.startMs)
         recorder.start(draft, current.canRecordSound && wantsSound, settings.value.clipLength.duration)
     }
 
@@ -557,7 +557,12 @@ class RecordingSession(
         scope.launch {
             val notice = settleFiles()
             attempt = null
-            _state.value = _state.value.copy(notice = notice, currentTripId = null, isStartingAgain = false)
+            _state.value = _state.value.copy(
+                notice = notice,
+                currentTripId = null,
+                recordingStartMs = null,
+                isStartingAgain = false,
+            )
             resolveSavedLater()
             settle(current.cameraProblem)
             // While the request is still running, prepare() releases it when it returns.

@@ -12,6 +12,7 @@ import dev.dashcam.poc.data.AndroidTripLogSharing
 import dev.dashcam.poc.data.AndroidVideoInspector
 import dev.dashcam.poc.data.CameraXVideoRecorder
 import dev.dashcam.poc.data.DurationCache
+import dev.dashcam.poc.data.FileMomentStore
 import dev.dashcam.poc.data.FilePhoneLogStore
 import dev.dashcam.poc.data.FileRecordingRepository
 import dev.dashcam.poc.data.FileTripLogStore
@@ -24,6 +25,8 @@ import dev.dashcam.poc.data.TripClock
 import dev.dashcam.poc.data.installedVersion
 import dev.dashcam.poc.domain.CoolSteps
 import dev.dashcam.poc.domain.HeatWatch
+import dev.dashcam.poc.domain.MomentKeeper
+import dev.dashcam.poc.domain.Moments
 import dev.dashcam.poc.domain.Phase
 import dev.dashcam.poc.domain.PhoneLogger
 import dev.dashcam.poc.domain.PhoneLogs
@@ -56,10 +59,12 @@ class AppContainer(context: Context, limits: RecordingLimits, recorderOverrides:
     private val isAppVisible = MutableStateFlow(false)
     private val files = RecordingFiles { context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) }
     private val tripClock = TripClock()
+    private val moments = Moments(FileMomentStore(File(context.noBackupFilesDir, "moments")), ::logMomentProblem)
     private val repository = FileRecordingRepository(
         files,
         AndroidVideoInspector(),
         DurationCache(File(context.cacheDir, "durations")),
+        moments,
         tripClock,
     )
     private val preferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -94,6 +99,7 @@ class AppContainer(context: Context, limits: RecordingLimits, recorderOverrides:
         heatPatience = 300.milliseconds,
     )
 
+    val momentKeeper = MomentKeeper(session.state, repository, cleanup, moments, scope)
     private val alerts = RecordingAlerts(session.state, notifications, scope)
     val permissions = AndroidPermissionGateway(context)
     private val phoneMonitor = AndroidPhoneMonitor(context, tripClock, repository::freeBytes)
@@ -151,6 +157,7 @@ class AppContainer(context: Context, limits: RecordingLimits, recorderOverrides:
         scope.launch { logSession() }
         scope.launch { logCooling() }
         scope.launch { tripLogger.state.collect { Log.i(TAG, "tripLog=$it") } }
+        scope.launch { momentKeeper.state.collect { Log.i(TAG, "moment=$it") } }
         scope.launch { loadRecordings() }
     }
 
@@ -181,6 +188,10 @@ class AppContainer(context: Context, limits: RecordingLimits, recorderOverrides:
 
     private fun logPhoneLogProblem(problem: Throwable) {
         Log.w(TAG, "The battery log has a problem: ${problem::class.simpleName}")
+    }
+
+    private fun logMomentProblem(problem: Throwable) {
+        Log.w(TAG, "A saved moment has a problem: ${problem::class.simpleName}")
     }
 
     private fun logHeatProblem(problem: Throwable) {

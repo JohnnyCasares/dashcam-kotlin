@@ -28,6 +28,12 @@ private val dateFormat = LocalDateTime.Format {
     minute()
 }
 
+private val hourAndMinuteFormat = LocalDateTime.Format {
+    hour()
+    char(':')
+    minute()
+}
+
 private val timeFormat = LocalDateTime.Format {
     hour()
     char(':')
@@ -74,6 +80,10 @@ fun formatSize(bytes: Long): String = when {
 /** "22 Dec 2026, 17:42" */
 fun formatDate(epochMs: Long, timeZone: TimeZone = TimeZoneContext.System.currentTimeZone()): String =
     dateFormat.format(Instant.fromEpochMilliseconds(epochMs).toLocalDateTime(timeZone))
+
+/** "17:42" */
+fun formatHourAndMinute(epochMs: Long, timeZone: TimeZone = TimeZoneContext.System.currentTimeZone()): String =
+    hourAndMinuteFormat.format(Instant.fromEpochMilliseconds(epochMs).toLocalDateTime(timeZone))
 
 /** "17:42:08" */
 fun formatTime(epochMs: Long, timeZone: TimeZone = TimeZoneContext.System.currentTimeZone()): String =

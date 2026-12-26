@@ -53,7 +53,7 @@ data class CleanupState(
 )
 
 /** Everyone who can need a video that is not kept. */
-enum class VideoHolder { Player }
+enum class VideoHolder { Player, Moments }
 
 /**
  * Deletes old videos, and the oldest ones when storage runs low. Whenever something is uncertain, it deletes nothing.

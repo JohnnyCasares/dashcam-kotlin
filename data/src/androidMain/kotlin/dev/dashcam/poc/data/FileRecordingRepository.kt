@@ -1,6 +1,7 @@
 package dev.dashcam.poc.data
 
 import dev.dashcam.poc.domain.LateCommit
+import dev.dashcam.poc.domain.Moments
 import dev.dashcam.poc.domain.Recording
 import dev.dashcam.poc.domain.RecordingDraft
 import dev.dashcam.poc.domain.RecordingRepository
@@ -25,6 +26,7 @@ class FileRecordingRepository(
     private val files: RecordingFiles,
     private val inspector: VideoInspector,
     private val durations: DurationCache,
+    private val moments: Moments,
     private val clock: TripClock = TripClock(),
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : RecordingRepository {
@@ -44,6 +46,7 @@ class FileRecordingRepository(
     private val mutex = Mutex()
 
     override suspend fun refresh() = withContext(io) {
+        moments.load()
         // Reading many videos is slow, so it happens before taking the lock: a recording can
         // start meanwhile, and publishing then finds the durations in the cache.
         if (!isDurationCacheLoaded) durations.load()
@@ -51,6 +54,7 @@ class FileRecordingRepository(
         files.listFinished().forEach(::durationOf)
         mutex.withLock {
             recoverDrafts()
+            keepNeeded()
             publish()
             durations.save(files.listFinished().mapTo(mutableSetOf()) { it.name })
         }
@@ -67,7 +71,7 @@ class FileRecordingRepository(
             val id = name.toFileName()
             files.openDrafts += id
             if (tripId == null) clock.start(startEpochMs)
-            RecordingDraft(id, name.tripStartEpochMs)
+            RecordingDraft(id, name.tripStartEpochMs, startEpochMs)
         }
     }
 
@@ -98,6 +102,7 @@ class FileRecordingRepository(
     }
 
     override suspend fun recoverInterrupted(): Int = withContext(io) {
+        moments.load()
         mutex.withLock {
             val recovered = recoverDrafts()
             publishIfLoaded()
@@ -120,10 +125,11 @@ class FileRecordingRepository(
     }
 
     override suspend fun deleteUnlessKept(id: String): Boolean = withContext(io) {
+        moments.load()
         mutex.withLock {
             val deleted = try {
                 val file = files.unkept(id)
-                !files.kept(id).exists() && file.isFile && file.delete()
+                !files.kept(id).exists() && file.isFile && !moments.mayNeed(recordingOf(file)) && file.delete()
             } catch (_: IOException) {
                 false
             }
@@ -140,6 +146,7 @@ class FileRecordingRepository(
             val moved = try {
                 val target = if (kept) files.kept(id) else files.unkept(id)
                 val source = if (kept) files.unkept(id) else files.kept(id)
+                if (!kept) moments.free(recordingOf(source))
                 // A rename would silently replace a file that is already there.
                 if (target.exists()) !source.exists() else source.renameTo(target)
             } catch (_: IOException) {
@@ -148,6 +155,10 @@ class FileRecordingRepository(
             publishIfLoaded()
             moved
         }
+    }
+
+    override suspend fun keepMoments(): Boolean = withContext(io) {
+        mutex.withLock { keepNeeded().also { publishIfLoaded() } }
     }
 
     override suspend fun thumbnail(id: String): ByteArray? = withContext(io) {
@@ -192,9 +203,23 @@ class FileRecordingRepository(
             file.delete()
             return null
         }
-        val target = files.unkept(file.name)
+        val recording = recordingOf(file)
+        // Straight to the kept ones, so that it never lies where it could be deleted.
+        val isKept = moments.claim(recording)
+        val target = if (isKept) files.kept(file.name) else files.unkept(file.name)
         if (!file.renameTo(target)) throw IOException("Cannot move $file to $target")
-        return recordingOf(target)
+        return recording.copy(isKept = isKept)
+    }
+
+    /** False if a video could not be moved. */
+    private suspend fun keepNeeded(): Boolean = try {
+        files.listUnkept()
+            .filter { file -> ClipName.parse(file.name)?.let { moments.hasAny(it.tripStartEpochMs) } == true }
+            .filter { moments.claim(recordingOf(it)) }
+            .map { it.renameTo(files.kept(it.name)) }
+            .all { it }
+    } catch (_: IOException) {
+        false
     }
 
     /** Reading can also fail because the phone is busy, and that must not cost a short video. */

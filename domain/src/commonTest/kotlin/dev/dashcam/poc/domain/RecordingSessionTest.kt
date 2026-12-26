@@ -1787,6 +1787,22 @@ class RecordingSessionTest {
     }
 
     @Test
+    fun itTellsWhereTheRunningRecordingBegan() = sessionTest {
+        fun start() = session.state.value.recordingStartMs
+        assertNull(start())
+        toRecording()
+        assertEquals(TRIP, start())
+        repository.nextStartMs = 5_600
+        nothingCame()
+        emit(CameraReady(zoomRange))
+        emit(Started(SECOND, RecordedSound.On))
+        assertEquals(TRIP to TRIP + 5_600, session.state.value.currentTripId to start())
+        stop()
+        emit(Finished(SECOND, FinishCause.Requested))
+        assertNull(start())
+    }
+
+    @Test
     fun startingAgainUsesNoMicrophoneThatWasNotAllowedAtTheStart() = sessionTest {
         settings.value = settings.value.copy(recordSound = false)
         toRecording()

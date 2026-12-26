@@ -33,8 +33,8 @@ android {
         applicationId = APPLICATION_ID
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 12
-        versionName = "6.3"
+        versionCode = 13
+        versionName = "6.4"
     }
 
     buildTypes {

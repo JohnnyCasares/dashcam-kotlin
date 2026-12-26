@@ -87,6 +87,9 @@ class FakeRecordingRepository(private val calls: MutableList<String> = mutableLi
     val undeletable = mutableSetOf<String>()
 
     var draftCount = 0
+
+    /** How long after the trip the next draft begins. */
+    var nextStartMs = 0L
     var freeCheckCount = 0
     val committed = mutableListOf<String>()
     val discarded = mutableListOf<String>()
@@ -111,7 +114,7 @@ class FakeRecordingRepository(private val calls: MutableList<String> = mutableLi
         draftGate?.await()
         draftError?.let { throw it }
         calls += "createDraft"
-        return RecordingDraft("draft${++draftCount}", tripId ?: TRIP)
+        return RecordingDraft("draft${++draftCount}", tripId ?: TRIP, startMs = (tripId ?: TRIP) + nextStartMs)
     }
 
     override suspend fun commit(draft: RecordingDraft): Recording? {
@@ -146,6 +149,13 @@ class FakeRecordingRepository(private val calls: MutableList<String> = mutableLi
         return true
     }
     override suspend fun setKept(id: String, kept: Boolean) = true
+
+    var keepMomentsCount = 0
+    var onKeepMoments: suspend () -> Boolean = { true }
+    override suspend fun keepMoments(): Boolean {
+        keepMomentsCount++
+        return onKeepMoments()
+    }
     override suspend fun thumbnail(id: String): ByteArray? = null
 }
 
@@ -283,6 +293,41 @@ class FakeTripLogStore : TripLogStore {
 
     override suspend fun delete(tripId: Long): Boolean {
         logs -= tripId
+        load()
+        return true
+    }
+}
+
+/** Keeps the lines in memory, with the same rules. */
+class FakeMomentStore : MomentStore {
+    override val trips = MutableStateFlow<Set<Long>?>(null)
+    val files = mutableMapOf<Long, String>()
+    var writeError: Throwable? = null
+    var writeGate: CompletableDeferred<Unit>? = null
+    var writeCount = 0
+    var listError: Throwable? = null
+    val unreadable = mutableSetOf<Long>()
+
+    override suspend fun load() {
+        listError?.let { throw it }
+        trips.value = files.keys.toSet()
+    }
+
+    override suspend fun append(tripId: Long, lines: String) {
+        writeCount++
+        writeGate?.await()
+        writeError?.let { throw it }
+        files[tripId] = files[tripId].orEmpty() + lines
+        if (trips.value != null) load()
+    }
+
+    override suspend fun read(tripId: Long): String? {
+        check(tripId !in unreadable) { "cannot read" }
+        return files[tripId]
+    }
+
+    override suspend fun delete(tripId: Long): Boolean {
+        files -= tripId
         load()
         return true
     }

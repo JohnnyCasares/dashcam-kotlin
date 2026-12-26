@@ -9,6 +9,7 @@ import dev.dashcam.poc.domain.CoolLevel
 import dev.dashcam.poc.domain.CoolRate
 import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.HeatStatus
+import dev.dashcam.poc.domain.MomentState
 import dev.dashcam.poc.domain.Notice
 import dev.dashcam.poc.domain.LowPictureRate
 import dev.dashcam.poc.domain.PictureRate
@@ -185,6 +186,7 @@ object Strings {
     private const val RECORDING_SOUND_OFF = "Recording, sound off"
     private const val RECORDING_WITHOUT_SOUND = "Recording without sound: microphone not available"
     const val STOP = "Stop"
+    const val SAVE_MOMENT = "Save moment"
     const val RECORDING_CHANNEL = "Recording"
     const val ALERT_CHANNEL = "Recording problems"
 
@@ -300,10 +302,21 @@ object Strings {
     }
 
     /** What the notification says besides that it records. Null if there is nothing to tell. */
-    fun recordingNotes(notice: Notice?, heat: CoolLevel, rate: CoolRate?): String? =
-        listOfNotNull(heat(heat, rate), notice?.takeIf { it == Notice.StartedAgain }?.let(::notice))
+    fun recordingNotes(notice: Notice?, heat: CoolLevel, rate: CoolRate?, moment: MomentState?): String? =
+        listOfNotNull(
+            // The answer to the button that was just pressed.
+            moment?.let(::moment),
+            heat(heat, rate),
+            notice?.takeIf { it == Notice.StartedAgain }?.let(::notice),
+        )
             .joinToString("\n")
             .ifEmpty { null }
+
+    fun moment(state: MomentState) = when (state) {
+        MomentState.Saving -> "Saving moment"
+        is MomentState.Saved -> "Moment saved, ${formatHourAndMinute(state.timeMs)}"
+        MomentState.NotNoted -> "Moment is protected while Colmena runs, but could not be noted"
+    }
 
     fun recordingTime(time: String) = "Recording $time"
 

@@ -35,8 +35,14 @@ class RecordingFiles(private val root: () -> File?) {
     /** A name in both directories is listed once, as kept. */
     fun listFinished(): List<File> {
         val kept = listKept()
+        return kept + unkeptBeside(kept)
+    }
+
+    fun listUnkept(): List<File> = unkeptBeside(listKept())
+
+    private fun unkeptBeside(kept: List<File>): List<File> {
         val keptNames = kept.mapTo(mutableSetOf()) { it.name }
-        return kept + directory("recordings").videos().filter { it.name !in keptNames }
+        return directory("recordings").videos().filter { it.name !in keptNames }
     }
 
     fun listKept(): List<File> = directory("recordings-kept").videos()

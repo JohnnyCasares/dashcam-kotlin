@@ -11,7 +11,7 @@ internal class TripClips(
     private val emit: (RecorderEvent) -> Unit,
 ) {
     private val firstName = requireNotNull(ClipName.parse(firstId))
-    val first = RecordingDraft(firstId, firstName.tripStartEpochMs)
+    val first = RecordingDraft(firstId, firstName.tripStartEpochMs, firstName.startEpochMs)
 
     /**
      * [open] creates the file. The start in the name is counted from the start of the recording, because
@@ -19,7 +19,7 @@ internal class TripClips(
      */
     fun <T> start(startUs: Long, open: (RecordingDraft, File) -> T): T {
         val name = firstName.copy(startEpochMs = firstName.startEpochMs + startUs / US_PER_MS)
-        val clip = RecordingDraft(name.toFileName(), first.tripId)
+        val clip = RecordingDraft(name.toFileName(), first.tripId, name.startEpochMs)
         val file = files.pending(clip.id)
         files.openDrafts += clip.id
         val opened = try {
