@@ -212,11 +212,41 @@ class RecordViewModelTest {
         open()
         act { onRecordButton() }
         assertTrue(camera.isWaitingForCamera && camera.canStop)
+        pass(1_000)
         act { onRecordButton() }
         assertEquals(Phase.Opening, camera.phase)
         assertFalse(camera.canStop)
         assertNull(camera.notice)
         assertNull(recorder.recordingWithAudio)
+    }
+
+    @Test
+    fun aDoubleTapOnRecordDoesNotTakeAnEarlyPressBack() = viewModelTest {
+        recorder.openResult = null
+        open()
+        act { onRecordButton() }
+        pass(300)
+        act { onRecordButton() }
+        assertTrue(camera.isWaitingForCamera)
+        pass(699)
+        act { onRecordButton() }
+        assertTrue(camera.isWaitingForCamera, "A second has not passed since the first press")
+        pass(1)
+        act { onRecordButton() }
+        assertEquals(Phase.Opening, camera.phase, "Presses in between do not make it longer")
+    }
+
+    @Test
+    fun aDoubleTapOnRecordDoesNotStopWhatHasJustBegun() = viewModelTest {
+        open()
+        act { onRecordButton() }
+        assertTrue(camera.phase is Phase.Recording)
+        pass(300)
+        act { onRecordButton() }
+        assertTrue(camera.phase is Phase.Recording)
+        pass(700)
+        act { onRecordButton() }
+        assertEquals(Notice.Saved(StopReason.User), camera.notice)
     }
 
     @Test
@@ -227,6 +257,7 @@ class RecordViewModelTest {
         pass(0)
         assertEquals(Phase.Starting, camera.phase)
         assertTrue(camera.isStartingAgain)
+        pass(1_000)
         act { onRecordButton() }
         assertFalse(camera.isStartingAgain)
         assertEquals(Notice.Saved(StopReason.User), camera.notice)
@@ -408,6 +439,7 @@ class RecordViewModelTest {
         open()
         act { onRecordButton() }
         assertEquals(Phase.Recording(0, Sound.On, continuesInBackground = true), camera.phase)
+        pass(1_000)
         act { onRecordButton() }
         assertEquals(Phase.Ready, camera.phase)
         assertEquals(Notice.Saved(StopReason.User), camera.notice)
@@ -445,6 +477,7 @@ class RecordViewModelTest {
     fun normalSavedNoticeDisappearsByItself() = viewModelTest {
         open()
         act { onRecordButton() }
+        pass(1_000)
         act { onRecordButton() }
         pass(3_999)
         assertEquals(Notice.Saved(StopReason.User), camera.notice)
@@ -612,6 +645,7 @@ class RecordViewModelTest {
         assertEquals(Sound.Unavailable, camera.sound)
         act { onRecordButton() }
         assertEquals(Sound.Unavailable, camera.sound)
+        pass(1_000)
         act { onRecordButton() }
         act { setSound(false) }
         assertEquals(Sound.Off, camera.sound)
@@ -665,6 +699,7 @@ class RecordViewModelTest {
         assertEquals(TripLogState.Off, camera.tripLog)
         act { onRecordButton() }
         assertEquals(TripLogState.Searching, camera.tripLog)
+        pass(1_000)
         act { onRecordButton() }
         assertEquals(TripLogState.Off, camera.tripLog)
     }

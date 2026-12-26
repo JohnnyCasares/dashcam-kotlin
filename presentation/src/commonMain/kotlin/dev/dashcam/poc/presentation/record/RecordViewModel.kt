@@ -86,6 +86,9 @@ class RecordViewModel(
     private var leaving: Job? = null
     private var hasPinched = false
 
+    /** Runs for a moment after "Record", in which another press belongs to a double tap. */
+    private var doubleTap: Job? = null
+
     private val darkScreen =
         DarkScreen(session.state, settings.settings, coolStep, viewModelScope, isExploredByTouch)
     val isDark: StateFlow<Boolean> = darkScreen.isOn
@@ -187,10 +190,12 @@ class RecordViewModel(
     }
 
     fun onRecordButton() {
-        if (session.state.value.canStop) {
-            session.stop()
-        } else {
+        val isDoubleTap = doubleTap?.isActive == true
+        if (!session.state.value.canStop) {
             session.start(canRecordSound = permissionState.value.microphone == PermissionStatus.Granted)
+            if (!isDoubleTap) doubleTap = viewModelScope.launch { delay(DOUBLE_TAP) }
+        } else if (!isDoubleTap) {
+            session.stop()
         }
     }
 
@@ -305,5 +310,6 @@ class RecordViewModel(
     private companion object {
         val MESSAGE_DURATION = 4.seconds
         val CAMERA_LINGER = 1.seconds
+        val DOUBLE_TAP = 1.seconds
     }
 }

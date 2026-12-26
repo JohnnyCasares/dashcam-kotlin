@@ -27,8 +27,8 @@ the shared code already compiles for iOS, but there is no iOS app yet.
   the lowest brightness and only the time in dim figures. A tap brings everything back, and so do the end of the
   recording, a message on the record page and a change of the sound. In Settings you can let it go dark by itself, a
   minute after your last touch, or on a warm phone after 10 seconds. On our test phone the dark screen kept the case
-  about 7 °C cooler after 20 minutes of recording than the lit record page. Turning the screen off with the power button
-  saves more. Recording goes on then, unless the record page asks you to keep the app open.
+  about 7 °C cooler after 20 minutes of recording than the record page at full brightness. Turning the screen off with
+  the power button saves more. Recording goes on then, unless the record page asks you to keep the app open.
 - **Slide** right for the gallery and left for the settings, or use the buttons. A running recording goes on.
 - **Record without sound** if you prefer: the microphone button on the record screen, or the switch in Settings, turns
   sound off and on, also in the middle of a recording.
