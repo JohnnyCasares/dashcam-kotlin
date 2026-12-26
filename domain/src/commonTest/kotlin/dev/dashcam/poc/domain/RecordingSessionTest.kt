@@ -2283,10 +2283,12 @@ class RecordingSessionTest {
     fun clipLengthOfTheSettingIsUsedFromTheNextRecording() = sessionTest {
         toRecording()
         settings.value = settings.value.copy(clipLength = ClipLength.DoNotSplit)
+        assertFalse(session.state.value.isOneFile, "Only the next one")
         stop()
         emit(Finished(DRAFT, FinishCause.Requested))
         start()
         assertEquals(listOf(3.minutes, null), recorder.clipLengths)
+        assertTrue(session.state.value.isOneFile)
     }
 
     @Test

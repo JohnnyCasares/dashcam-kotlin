@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.dashcam.poc.domain.PlaybackStart
 import dev.dashcam.poc.domain.Recording
 import dev.dashcam.poc.presentation.AppExtension
 import dev.dashcam.poc.presentation.PlatformViews
@@ -40,6 +41,7 @@ fun TripScreen(
     onOpenExtension: () -> Unit,
     recordingBar: @Composable () -> Unit,
     onOpenClip: (Recording) -> Unit,
+    onPlay: (PlaybackStart) -> Unit,
     onBack: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -76,6 +78,12 @@ fun TripScreen(
                 CardGrid {
                     if (trip != null && extension != null) {
                         item(span = { GridItemSpan(maxLineSpan) }) { extension.TripLine(trip, onOpenExtension) }
+                    }
+                    val moments = state.moments[tripId].orEmpty()
+                    if (trip != null && moments.isNotEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            MomentsCard(moments, trip.clips, isRunning, onPlay)
+                        }
                     }
                     // There from the start: a card that comes later pushes itself out of view, above the clips.
                     if (trip != null && hasTripLog) {

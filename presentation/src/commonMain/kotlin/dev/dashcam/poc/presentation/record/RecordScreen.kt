@@ -20,8 +20,10 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -44,11 +46,13 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dashcam.poc.domain.CoolLevel
+import dev.dashcam.poc.domain.MomentState
 import dev.dashcam.poc.domain.Phase
 import dev.dashcam.poc.domain.Sound
 import dev.dashcam.poc.domain.TripLogState
 import dev.dashcam.poc.domain.isBusy
 import dev.dashcam.poc.presentation.CenteredMessage
+import dev.dashcam.poc.presentation.ConfirmDialog
 import dev.dashcam.poc.presentation.DashCamColors
 import dev.dashcam.poc.presentation.MessageBar
 import dev.dashcam.poc.presentation.PanelShape
@@ -60,6 +64,7 @@ import dev.dashcam.poc.presentation.soundColor
 
 private val ControlStripSize = 168.dp
 private val RecordButtonSpace = 112.dp
+private val StripButtonHeight = 56.dp
 private val SmallestButtonText = 12.dp
 
 @Composable
@@ -174,6 +179,7 @@ private fun LitContent(
     onOpenSettings: () -> Unit,
 ) {
     val phase = state.phase
+    val moment by viewModel.moment.collectAsStateWithLifecycle()
     Box(Modifier.fillMaxSize()) {
         // Needed while opening too: the camera is ready only once it can draw into the preview.
         platformViews.CameraPreview(Modifier.fillMaxSize())
@@ -203,15 +209,21 @@ private fun LitContent(
             },
             darkButton = { if (phase is Phase.Recording) DarkButton(viewModel::goDark) },
             message = {
+                val result = moment.result
                 val notice = state.notice
                 val hint = state.hint
-                if (notice != null) {
-                    MessageBar(Strings.notice(notice), viewModel::dismissNotice)
-                } else if (hint != null) {
-                    MessageBar(Strings.hint(hint), viewModel::dismissHint)
-                } else if (!phase.isBusy) {
-                    question()
+                when {
+                    // The answer to the button beside it, which goes by itself.
+                    result == MomentState.Saving || result is MomentState.Saved -> Label(Strings.moment(result))
+                    notice != null -> MessageBar(Strings.notice(notice), viewModel::dismissNotice)
+                    hint != null -> MessageBar(Strings.hint(hint), viewModel::dismissHint)
+                    result != null -> Label(Strings.moment(result), DashCamColors.Warning)
+                    moment.tellsAboutOneFile -> MessageBar(Strings.ONE_FILE_NEWS, viewModel::dismissOneFileNews)
+                    !phase.isBusy -> question()
                 }
+            },
+            momentButton = { modifier ->
+                if (state.canStop) StripButton(Strings.SAVE_MOMENT, viewModel::saveMoment, modifier)
             },
             zoomControl = { isVertical ->
                 state.zoom?.let { ZoomControl(it, phase.isBusy, isVertical, viewModel::selectZoom) }
@@ -227,13 +239,24 @@ private fun LitContent(
             settingsButton = { StripButton(Strings.SETTINGS, onOpenSettings) },
         )
     }
+    if (moment.asksAboutOneFile) {
+        ConfirmDialog(
+            title = Strings.ONE_FILE_TITLE,
+            text = Strings.ONE_FILE_TEXT,
+            confirm = Strings.SAVE_MOMENT,
+            isDestructive = false,
+            onConfirm = viewModel::confirmOneFile,
+            onCancel = viewModel::cancelOneFile,
+        )
+    }
 }
 
 /**
  * Places the controls in a strip at the bottom (portrait) or at the end edge (landscape), with the
  * record button always in the middle of that strip. The zoom control lies on the content, beside the
  * strip and centred on the record button; a message never covers it, nor the sound button above it. The dark button is
- * where there is more room, below the sound button (portrait) or beside it (landscape).
+ * where there is more room, below the sound button (portrait) or beside it (landscape). The moment button is in the lower
+ * start corner of the content, away from the record button, which would stop the recording.
  */
 @Composable
 private fun ControlsLayout(
@@ -245,11 +268,16 @@ private fun ControlsLayout(
     soundButton: @Composable () -> Unit = {},
     darkButton: @Composable () -> Unit = {},
     message: @Composable () -> Unit = {},
+    momentButton: @Composable (Modifier) -> Unit = {},
     zoomControl: @Composable (isVertical: Boolean) -> Unit = {},
 ) {
     val topRow = @Composable { isLandscape: Boolean ->
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-            Box(Modifier.weight(1f)) { status() }
+            // What does not fit above the moment button can be scrolled.
+            val scroll = rememberScrollState()
+            val canScroll = isLandscape && scroll.maxValue > 0
+            val statusModifier = if (isLandscape) Modifier.verticalScroll(scroll, enabled = canScroll) else Modifier
+            Box(Modifier.weight(1f).then(statusModifier)) { status() }
             if (isLandscape) {
                 darkButton()
                 soundButton()
@@ -278,8 +306,17 @@ private fun ControlsLayout(
                             contentAlignment = Alignment.BottomCenter,
                             modifier = Modifier.weight(1f).fillMaxHeight().padding(vertical = 16.dp),
                         ) {
-                            Box(Modifier.align(Alignment.TopStart)) { topRow(true) }
-                            message()
+                            Box(Modifier.align(Alignment.TopStart).padding(bottom = StripButtonHeight + 12.dp)) {
+                                topRow(true)
+                            }
+                            Row(
+                                verticalAlignment = Alignment.Bottom,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                momentButton(Modifier)
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f)) { message() }
+                            }
                         }
                         zoomControl(true)
                     }
@@ -298,9 +335,10 @@ private fun ControlsLayout(
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.align(Alignment.BottomCenter),
+                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
                     ) {
                         message()
+                        momentButton(Modifier.align(Alignment.Start))
                         zoomControl(false)
                     }
                 }
@@ -405,7 +443,7 @@ private fun Label(
 
 /** The text shrinks to fit when the user has chosen very large text. */
 @Composable
-private fun StripButton(text: String, onClick: () -> Unit) {
+private fun StripButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val style = MaterialTheme.typography.titleMedium
     val smallest = with(LocalDensity.current) { SmallestButtonText.toSp() }
     Button(
@@ -415,7 +453,7 @@ private fun StripButton(text: String, onClick: () -> Unit) {
             contentColor = DashCamColors.Text,
         ),
         contentPadding = PaddingValues(horizontal = 16.dp),
-        modifier = Modifier.height(56.dp),
+        modifier = modifier.height(StripButtonHeight),
     ) {
         Text(
             text,

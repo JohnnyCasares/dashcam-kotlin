@@ -9,6 +9,8 @@ data class SessionState(
     val currentTripId: Long? = null,
     /** Where the recording of [currentTripId] began. Later than the trip itself if it has started again. */
     val recordingStartMs: Long? = null,
+    /** The user has chosen that this recording is not split. */
+    val isOneFile: Boolean = false,
     /** In [Phase.Starting]: the trip was already being recorded, and goes on with another recording. */
     val isStartingAgain: Boolean = false,
     /** Null unless a hot phone changes how many pictures are recorded. */

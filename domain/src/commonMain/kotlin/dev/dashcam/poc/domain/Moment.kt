@@ -32,6 +32,12 @@ data class Moment(
 
     fun needs(clip: Recording): Boolean = clip.id !in freedClips && touches(clip)
 
+    /** Where to begin watching: at [fromMs], or at the first thing after it that is left. Null if nothing can be played. */
+    fun startIn(clips: List<Recording>): PlaybackStart? = clips
+        .filter { it.durationMs != null && touches(it) }
+        .minByOrNull { it.createdAtEpochMs }
+        ?.let { PlaybackStart(it.id, (fromMs - it.createdAtEpochMs).coerceAtLeast(0)) }
+
     /** Saved again before it was over: still one moment, which needs all of its clips again. */
     fun extendedAt(timeMs: Long): Moment = copy(untilMs = maxOf(untilMs, timeMs + AFTER_MS), freedClips = emptySet())
 
@@ -39,6 +45,24 @@ data class Moment(
         val BEFORE_MS = 30.seconds.inWholeMilliseconds
         val AFTER_MS = 30.seconds.inWholeMilliseconds
     }
+}
+
+data class PlaybackStart(val clipId: String, val startMs: Long)
+
+/** Whether the user knows that a moment keeps all of a recording that is not split. */
+enum class OneFileNews {
+    /** There was no such moment yet. */
+    NotNeeded,
+
+    /** All of a recording was kept, and nobody has said why yet. */
+    Due,
+    Known,
+}
+
+interface MomentNewsStore {
+    suspend fun oneFileNews(): OneFileNews
+
+    suspend fun setOneFileNews(news: OneFileNews)
 }
 
 /** Keeps the marks of each trip as lines of text. */

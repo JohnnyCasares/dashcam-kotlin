@@ -16,6 +16,11 @@ import dev.dashcam.poc.domain.LateCommit
 import dev.dashcam.poc.domain.LocationSource
 import dev.dashcam.poc.domain.LocationUpdate
 import dev.dashcam.poc.domain.LowPictureRate
+import dev.dashcam.poc.domain.MomentKeeper
+import dev.dashcam.poc.domain.MomentNewsStore
+import dev.dashcam.poc.domain.MomentStore
+import dev.dashcam.poc.domain.Moments
+import dev.dashcam.poc.domain.OneFileNews
 import dev.dashcam.poc.domain.PermissionGateway
 import dev.dashcam.poc.domain.PermissionState
 import dev.dashcam.poc.domain.PermissionStatus
@@ -55,6 +60,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
 
 /** A camera that works at once. */
@@ -292,6 +298,47 @@ fun phoneLogs(
     store: PhoneLogStore = FakePhoneLogStore(),
     sharing: PhoneLogSharing = FakePhoneLogSharing(),
 ) = PhoneLogs(store, sharing, repository, session, scope) { throw it }
+
+class FakeMomentStore : MomentStore {
+    override val trips = MutableStateFlow<Set<Long>?>(null)
+    val files = mutableMapOf<Long, String>()
+
+    override suspend fun load() {
+        trips.value = files.keys.toSet()
+    }
+
+    override suspend fun append(tripId: Long, lines: String) {
+        files[tripId] = files[tripId].orEmpty() + lines
+    }
+
+    override suspend fun read(tripId: Long) = files[tripId]
+
+    override suspend fun delete(tripId: Long): Boolean {
+        files -= tripId
+        return true
+    }
+}
+
+class FakeMomentNewsStore(var stored: OneFileNews = OneFileNews.NotNeeded) : MomentNewsStore {
+    override suspend fun oneFileNews() = stored
+
+    override suspend fun setOneFileNews(news: OneFileNews) {
+        stored = news
+    }
+}
+
+fun momentKeeper(
+    session: RecordingSession,
+    repository: RecordingRepository,
+    cleanup: VideoCleanup,
+    scope: CoroutineScope,
+    moments: Moments = Moments(FakeMomentStore()) { throw it },
+    newsStore: MomentNewsStore = FakeMomentNewsStore(),
+): MomentKeeper {
+    // As the first look at the videos does. Until then every video could be needed.
+    scope.launch { moments.load() }
+    return MomentKeeper(session.state, repository, cleanup, moments, newsStore, scope)
+}
 
 object FakeBackgroundCapture : BackgroundCapture {
     override suspend fun acquire(withAudio: Boolean) = true

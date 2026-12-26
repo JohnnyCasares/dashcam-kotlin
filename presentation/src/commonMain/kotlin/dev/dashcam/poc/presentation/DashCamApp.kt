@@ -86,6 +86,7 @@ fun DashCamApp(dependencies: AppDependencies, platformViews: PlatformViews) {
             dependencies.permissions,
             dependencies.settings,
             dependencies.tripLogger,
+            dependencies.momentKeeper,
             dependencies.cool,
             dependencies.coolStep,
             dependencies.isExploredByTouch,
@@ -98,6 +99,7 @@ fun DashCamApp(dependencies: AppDependencies, platformViews: PlatformViews) {
             dependencies.session.state,
             dependencies.tripLogs.trips,
             dependencies.phoneLogs.trips,
+            dependencies.moments,
             onDeleted = { dependencies.extension?.onDeleted(it) },
         )
     }
@@ -200,6 +202,7 @@ fun DashCamApp(dependencies: AppDependencies, platformViews: PlatformViews) {
                         onOpenExtension = onOpenExtension,
                         recordingBar = recordingBar,
                         onOpenClip = { opened = Opened.Player(it.id, startMs = 0, origin = current) },
+                        onPlay = { opened = Opened.Player(it.clipId, it.startMs, origin = current) },
                         onBack = { opened = null },
                     )
                 }

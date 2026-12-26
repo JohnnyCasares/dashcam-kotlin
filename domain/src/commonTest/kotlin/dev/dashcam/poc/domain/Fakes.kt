@@ -333,6 +333,19 @@ class FakeMomentStore : MomentStore {
     }
 }
 
+class FakeMomentNewsStore(var stored: OneFileNews = OneFileNews.NotNeeded) : MomentNewsStore {
+    var readGate: CompletableDeferred<Unit>? = null
+
+    override suspend fun oneFileNews(): OneFileNews {
+        readGate?.await()
+        return stored
+    }
+
+    override suspend fun setOneFileNews(news: OneFileNews) {
+        stored = news
+    }
+}
+
 class FakeTripLogSharing : TripLogSharing {
     var clearCount = 0
 

@@ -13,9 +13,11 @@ the shared code already compiles for iOS, but there is no iOS app yet.
   Settings you can have it stop instead. You can also have clips deleted after some days, weeks, months or years,
   which is off until you choose it.
 - **Keep** a clip with the lock next to it, and it is never deleted automatically.
-- **Save moment**: a button in the recording notification, also while navigation is on the screen or the phone is locked.
-  It keeps the clips with the 30 seconds before and after, so usually one or two, until you decide otherwise. Meant for a
-  passenger, or for when the car stands: the notification has to be pulled down, and on some phones opened, first.
+- **Save moment**: a button on the record page and in the recording notification, there also while navigation is on the
+  screen or the phone is locked. It keeps the clips with the 30 seconds before and after, so usually one or two, until you
+  decide otherwise. The page of the trip lists its moments, and a tap plays from 30 seconds before. A recording that is not
+  split is kept as a whole. Meant for a passenger, or for when the car stands: the notification has to be pulled down, and
+  on some phones opened, first.
 - **Settings** offers three video qualities, from about 4.5 GB down to 1 GB per hour, and shows how
   much recording time is left with each. A change during a recording applies to the next one.
 - **15 instead of 30 pictures per second**, if the camera can do that, so that the phone stays cooler. On our test phone,

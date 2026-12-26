@@ -50,6 +50,16 @@ class MomentTest {
     }
 
     @Test
+    fun watchingBeginsHalfAMinuteBeforeOrWithTheFirstThingThatIsLeft() {
+        val moment = momentAt(125_000)
+        assertEquals(PlaybackStart(clips[1].id, 35_000), moment.startIn(clips.reversed()))
+        assertEquals(PlaybackStart(clips[2].id, 0), moment.startIn(clips - clips[1]))
+        assertEquals(PlaybackStart(clips[2].id, 0), moment.startIn(clips - clips[1] + clips[1].copy(durationMs = null)))
+        assertEquals(null, moment.startIn(clips - clips[1] - clips[2]))
+        assertEquals(PlaybackStart(clips[0].id, 0), momentAt(5_000).startIn(clips))
+    }
+
+    @Test
     fun theFileKeepsEverything() {
         val first = momentAt(10_000).copy(lockedClips = setOf("a", "b"), freedClips = setOf("b"))
         val second = momentAt(100_000).extendedAt(TRIP + 120_000)

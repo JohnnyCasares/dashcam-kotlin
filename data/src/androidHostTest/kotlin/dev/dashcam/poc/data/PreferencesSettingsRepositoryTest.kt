@@ -6,6 +6,7 @@ import dev.dashcam.poc.domain.CameraMode
 import dev.dashcam.poc.domain.ClipLength
 import dev.dashcam.poc.domain.CoolChoice
 import dev.dashcam.poc.domain.DualLayout
+import dev.dashcam.poc.domain.OneFileNews
 import dev.dashcam.poc.domain.PictureRate
 import dev.dashcam.poc.domain.RetentionPeriod
 import dev.dashcam.poc.domain.RetentionUnit
@@ -193,6 +194,17 @@ class PreferencesSettingsRepositoryTest {
         }
         preferences.edit().putString("space_news", "yes").apply()
         assertEquals(SpaceNews.Unanswered, PreferencesCleanupStore(preferences).spaceNews())
+    }
+
+    @Test
+    fun oneFileNewsSurvivesARestartAndDamageMeansThatItIsTold() = runTest {
+        assertEquals(OneFileNews.NotNeeded, PreferencesMomentNewsStore(preferences).oneFileNews())
+        OneFileNews.entries.forEach {
+            PreferencesMomentNewsStore(preferences).setOneFileNews(it)
+            assertEquals(it, PreferencesMomentNewsStore(preferences).oneFileNews())
+        }
+        preferences.edit().putString("one_file_news", "yes").apply()
+        assertEquals(OneFileNews.Due, PreferencesMomentNewsStore(preferences).oneFileNews())
     }
 
     @Test

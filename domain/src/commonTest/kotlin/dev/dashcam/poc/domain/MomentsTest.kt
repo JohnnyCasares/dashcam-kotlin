@@ -73,8 +73,7 @@ class MomentsTest {
         runCurrent()
         moments.add(TRIP, 100_000, MomentCause.Button)
         store.writeGate?.complete(Unit)
-        assertFalse(writing.await())
-        assertTrue(moments.write())
+        assertTrue(writing.await())
         assertEquals(2, newProcess().apply { load() }.of(TRIP).size)
     }
 

@@ -9,6 +9,7 @@ import dev.dashcam.poc.domain.CoolLevel
 import dev.dashcam.poc.domain.CoolRate
 import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.HeatStatus
+import dev.dashcam.poc.domain.MomentCause
 import dev.dashcam.poc.domain.MomentState
 import dev.dashcam.poc.domain.Notice
 import dev.dashcam.poc.domain.LowPictureRate
@@ -187,6 +188,14 @@ object Strings {
     private const val RECORDING_WITHOUT_SOUND = "Recording without sound: microphone not available"
     const val STOP = "Stop"
     const val SAVE_MOMENT = "Save moment"
+    const val MOMENTS = "Saved moments"
+    const val MOMENT_NOT_READY = "Can be played when its clip is saved"
+    const val MOMENT_GONE = "Its videos are deleted"
+    const val ONE_FILE_TITLE = "Keep the whole recording?"
+    const val ONE_FILE_TEXT = "This recording is not split, so saving a moment keeps all of it. Kept videos are never " +
+        "deleted by themselves. With shorter clips, only those around the moment are kept."
+    const val ONE_FILE_NEWS = "Saving a moment has kept a whole recording, because it was not split. Kept videos are " +
+        "never deleted by themselves. With shorter clips, only those around the moment are kept."
     const val RECORDING_CHANNEL = "Recording"
     const val ALERT_CHANNEL = "Recording problems"
 
@@ -311,6 +320,10 @@ object Strings {
         )
             .joinToString("\n")
             .ifEmpty { null }
+
+    fun momentCause(cause: MomentCause) = when (cause) {
+        MomentCause.Button -> "Saved with the button"
+    }
 
     fun moment(state: MomentState) = when (state) {
         MomentState.Saving -> "Saving moment"

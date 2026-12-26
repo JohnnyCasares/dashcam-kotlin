@@ -18,6 +18,7 @@ import dev.dashcam.poc.data.FileRecordingRepository
 import dev.dashcam.poc.data.FileTripLogStore
 import dev.dashcam.poc.data.LowRateResults
 import dev.dashcam.poc.data.PreferencesCleanupStore
+import dev.dashcam.poc.data.PreferencesMomentNewsStore
 import dev.dashcam.poc.data.PreferencesSettingsRepository
 import dev.dashcam.poc.data.RecordingFiles
 import dev.dashcam.poc.data.RecorderOverrides
@@ -99,7 +100,8 @@ class AppContainer(context: Context, limits: RecordingLimits, recorderOverrides:
         heatPatience = 300.milliseconds,
     )
 
-    val momentKeeper = MomentKeeper(session.state, repository, cleanup, moments, scope)
+    val momentKeeper =
+        MomentKeeper(session.state, repository, cleanup, moments, PreferencesMomentNewsStore(preferences), scope)
     private val alerts = RecordingAlerts(session.state, notifications, scope)
     val permissions = AndroidPermissionGateway(context)
     private val phoneMonitor = AndroidPhoneMonitor(context, tripClock, repository::freeBytes)
@@ -133,6 +135,8 @@ class AppContainer(context: Context, limits: RecordingLimits, recorderOverrides:
         tripLogger,
         tripLogs,
         phoneLogs,
+        momentKeeper,
+        moments.byTrip,
         heatWatch.state,
         coolSteps.level,
         isExploredByTouch = context.getSystemService(AccessibilityManager::class.java)::isTouchExplorationEnabled,

@@ -11,11 +11,11 @@ The recording already exists, so nothing has to be recorded "before and after". 
 | Situation | Behaviour |
 |---|---|
 | Recording notification, while any app is in front | Second button beside "Stop": **Save moment**. Also on the lock screen |
-| Record page | The same button, on the other side from "Stop" |
+| Record page | The same button, in the lower left corner of the picture, away from "Stop". Not on the dark page: the first tap there only lights it up, so the notification is quicker |
 | After a tap | "Saving moment", then "Moment saved, 14:05" for a few seconds, in the notification and on the page. No sound, no window over the map |
 | A tap while nothing is being recorded, on a notification that was left over | Nothing happens |
 | What is kept | Every clip that contains any of the 30 seconds before and the 30 seconds after. Whole clips, so usually one or two |
-| Trip page | The moments with their time and cause; a tap plays from 30 seconds before |
+| Trip page | The moments with their time and cause; a tap plays from 30 seconds before, or from the first thing after it that is left. If nothing of it can be played yet, or any more, the page says so |
 | Settings, **Save after a hard impact** | Off by default, with the text of section 5 |
 | Impact noticed | The same as after a tap: "Moment saved after an impact, 14:05". It asks nothing and does nothing else |
 | Next time Colmena is opened | "2 moments were saved after an impact. Look at them soon: only the newest 10 stay protected, fewer if storage runs low." With "Look at them", and there "Keep" or "Not needed" |
@@ -52,7 +52,7 @@ Protecting never waits for writing. On `save`, in this order:
 | Colmena is killed | The mark is on the storage. At the next launch the recovered clip goes straight to the kept ones |
 | The phone loses power | As above. But the last seconds of the *video* can be missing, up to about half a minute, because the system writes it out later. So after a mark the open clip is written through as well: at once, after 5 and after 30 seconds. Only if a measurement shows no pause in the video |
 | The impact itself destroys the phone, or ends the power before the mark | Nothing can be promised. If the phone starts again: a recording without an end counts as a moment, cause "cut off", and its last clip is kept. Only with the automatic part on |
-| "Do not split" | The button keeps the whole recording. On the record page it says so before the first time. From the notification **it locks first**, and Colmena explains when it is next opened. The automatic part is not available: "Needs shorter clips" |
+| "Do not split" | The button keeps the whole recording. On the record page it says so before the first time. From the notification **it locks first**, and Colmena explains when it is next opened, until the text was tapped. So does a tap before the recording has begun. The automatic part is not available: "Needs shorter clips" |
 
 **A mark is a file of the trip**, like the trip log: private, no location in it, deleted with the last video of the trip.
 
@@ -153,6 +153,8 @@ Never used, in the app, on its pages or in a store: "crash detection", "detects 
 ## 7. Steps to build
 
 Each is a commit of its own.
+
+Steps 1 and 2 are built.
 
 | No. | Step | |
 |---|---|---|

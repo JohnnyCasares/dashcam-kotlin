@@ -374,8 +374,13 @@ class RecordingSession(
     private fun startRecorder(current: Attempt, draft: RecordingDraft, wantsSound: Boolean) {
         current.isRecorderStarted = true
         current.wasSoundWanted = wantsSound
-        _state.value = _state.value.copy(currentTripId = draft.tripId, recordingStartMs = draft.startMs)
-        recorder.start(draft, current.canRecordSound && wantsSound, settings.value.clipLength.duration)
+        val clipLength = settings.value.clipLength.duration
+        _state.value = _state.value.copy(
+            currentTripId = draft.tripId,
+            recordingStartMs = draft.startMs,
+            isOneFile = clipLength == null,
+        )
+        recorder.start(draft, current.canRecordSound && wantsSound, clipLength)
     }
 
     private fun expectStart(current: Attempt) = startTimeout(START_TIMEOUT) {
@@ -561,6 +566,7 @@ class RecordingSession(
                 notice = notice,
                 currentTripId = null,
                 recordingStartMs = null,
+                isOneFile = false,
                 isStartingAgain = false,
             )
             resolveSavedLater()

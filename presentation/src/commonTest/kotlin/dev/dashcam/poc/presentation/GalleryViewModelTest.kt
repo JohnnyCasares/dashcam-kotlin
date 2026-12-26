@@ -1,6 +1,8 @@
 package dev.dashcam.poc.presentation
 
 import dev.dashcam.poc.domain.AppSettings
+import dev.dashcam.poc.domain.Moment
+import dev.dashcam.poc.domain.MomentCause
 import dev.dashcam.poc.domain.Notice
 import dev.dashcam.poc.domain.Recording
 import dev.dashcam.poc.domain.RetentionPeriod
@@ -35,6 +37,7 @@ class GalleryViewModelTest {
     private val settings = FakeSettingsRepository()
     private val loggedTrips = MutableStateFlow<Set<Long>?>(null)
     private val phoneLoggedTrips = MutableStateFlow<Set<Long>?>(null)
+    private val moments = MutableStateFlow(emptyMap<Long, List<Moment>>())
     private val reported = mutableListOf<Recording>()
     private val session = MutableStateFlow(SessionState())
     private val repository = FakeRecordingRepository().apply { stored = listOf(second, first) }
@@ -46,7 +49,7 @@ class GalleryViewModelTest {
     fun tearDown() = Dispatchers.resetMain()
 
     private fun galleryTest(block: suspend TestScope.(GalleryViewModel) -> Unit) = runTest {
-        block(GalleryViewModel(repository, videoCleanup(repository, settings, backgroundScope), session, loggedTrips, phoneLoggedTrips, reported::add))
+        block(GalleryViewModel(repository, videoCleanup(repository, settings, backgroundScope), session, loggedTrips, phoneLoggedTrips, moments, reported::add))
     }
 
     private fun GalleryViewModel.clips() = uiState.value.trips?.flatMap { it.clips }
@@ -69,6 +72,14 @@ class GalleryViewModelTest {
         assertNull(tripsOf(listOf(second)).single().durationMs)
         assertEquals(tripClips[2], Trip(100, tripClips.drop(1)).cover)
         assertEquals(second, Trip(2, listOf(second)).cover)
+    }
+
+    @Test
+    fun aTripHasItsSavedMoments() = galleryTest { viewModel ->
+        val moment = Moment(tripId = 100, timeMs = 130, MomentCause.Button)
+        moments.value = mapOf(100L to listOf(moment))
+        assertEquals(mapOf(100L to listOf(moment)), viewModel.uiState.value.moments)
+        assertEquals(listOf(true, false), listOf(100L, 1L).map(viewModel.uiState.value::hasDetails))
     }
 
     @Test

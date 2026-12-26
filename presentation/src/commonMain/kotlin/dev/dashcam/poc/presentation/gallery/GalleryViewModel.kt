@@ -2,6 +2,7 @@ package dev.dashcam.poc.presentation.gallery
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.dashcam.poc.domain.Moment
 import dev.dashcam.poc.domain.Notice
 import dev.dashcam.poc.domain.Recording
 import dev.dashcam.poc.domain.RecordingRepository
@@ -13,6 +14,7 @@ import dev.dashcam.poc.domain.VideoHolder
 import dev.dashcam.poc.domain.tripsOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -44,6 +46,8 @@ data class GalleryUiState(
     val loggedTrips: Set<Long> = emptySet(),
     /** The trips that have a log of battery and heat. */
     val phoneLoggedTrips: Set<Long> = emptySet(),
+    /** The saved moments of each trip, oldest first. */
+    val moments: Map<Long, List<Moment>> = emptyMap(),
     val storageUnavailable: Boolean = false,
     val deleteRequest: DeleteRequest? = null,
     val failedDeletions: Int = 0,
@@ -55,6 +59,9 @@ data class GalleryUiState(
     fun clip(id: String): Recording? = trips?.firstNotNullOfOrNull { trip -> trip.clips.find { it.id == id } }
 
     fun hasLog(tripId: Long) = tripId in loggedTrips || tripId in phoneLoggedTrips
+
+    /** Whether there is more to see of the trip than its videos. */
+    fun hasDetails(tripId: Long) = hasLog(tripId) || tripId in moments
 
     /** Whether the logs of the trip are deleted with these videos, because no other video of it is left. */
     fun deletesLogs(request: DeleteRequest): Boolean {
@@ -80,6 +87,7 @@ class GalleryViewModel(
     session: StateFlow<SessionState>,
     loggedTrips: StateFlow<Set<Long>?>,
     phoneLoggedTrips: StateFlow<Set<Long>?>,
+    moments: Flow<Map<Long, List<Moment>>>,
     /** The user has deleted this video, and it is gone. */
     private val onDeleted: (Recording) -> Unit,
 ) : ViewModel() {
@@ -90,11 +98,17 @@ class GalleryViewModel(
         combine(
             repository.recordings.map { recordings -> recordings?.let(::tripsOf) },
             session.map { it.currentTripId }.distinctUntilChanged(),
-            loggedTrips.map { it.orEmpty() },
-            phoneLoggedTrips.map { it.orEmpty() },
+            combine(loggedTrips, phoneLoggedTrips, ::Pair),
+            moments,
             screenState,
-        ) { trips, runningTripId, logged, phoneLogged, state ->
-            state.copy(trips = trips, runningTripId = runningTripId, loggedTrips = logged, phoneLoggedTrips = phoneLogged)
+        ) { trips, runningTripId, (logged, phoneLogged), moments, state ->
+            state.copy(
+                trips = trips,
+                runningTripId = runningTripId,
+                loggedTrips = logged.orEmpty(),
+                phoneLoggedTrips = phoneLogged.orEmpty(),
+                moments = moments,
+            )
         }
             .stateIn(
                 viewModelScope,

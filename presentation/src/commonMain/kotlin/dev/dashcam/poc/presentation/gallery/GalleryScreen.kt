@@ -74,7 +74,7 @@ fun GalleryScreen(
                     items(trips, key = { it.id }) { trip ->
                         val isRunning = trip.id == state.runningTripId
                         // The trip screen also shows what a single clip does not: that it goes on, and the logs.
-                        val hasMore = isRunning || state.hasLog(trip.id)
+                        val hasMore = isRunning || state.hasDetails(trip.id)
                         TripCard(trip, isRunning, hasMore, viewModel, extension, onOpenExtension) {
                             val single = trip.clips.singleOrNull()
                             if (single == null || hasMore) onOpenTrip(trip) else onOpenClip(single)

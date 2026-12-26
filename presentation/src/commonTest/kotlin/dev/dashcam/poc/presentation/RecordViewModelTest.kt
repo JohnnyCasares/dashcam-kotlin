@@ -4,12 +4,16 @@ import dev.dashcam.poc.domain.AppPermission
 import dev.dashcam.poc.domain.AppSettings
 import dev.dashcam.poc.domain.CameraMode
 import dev.dashcam.poc.domain.CameraProblem
+import dev.dashcam.poc.domain.ClipLength
 import dev.dashcam.poc.domain.CoolLevel
 import dev.dashcam.poc.domain.CoolRate
 import dev.dashcam.poc.domain.CoolReason
 import dev.dashcam.poc.domain.CoolState
 import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.FinishCause
+import dev.dashcam.poc.domain.MomentCause
+import dev.dashcam.poc.domain.MomentState
+import dev.dashcam.poc.domain.Moments
 import dev.dashcam.poc.domain.Notice
 import dev.dashcam.poc.domain.PermissionState
 import dev.dashcam.poc.domain.PermissionStatus.Denied
@@ -22,6 +26,7 @@ import dev.dashcam.poc.domain.Sound
 import dev.dashcam.poc.domain.StopReason
 import dev.dashcam.poc.domain.Zoom
 import dev.dashcam.poc.domain.TripLogState
+import dev.dashcam.poc.presentation.record.MomentUiState
 import dev.dashcam.poc.presentation.record.RecordHint
 import dev.dashcam.poc.presentation.record.RecordUiState
 import dev.dashcam.poc.presentation.record.RecordUiState.NeedsPermission
@@ -62,11 +67,12 @@ class RecordViewModelTest {
         val permissions = FakePermissionGateway(initial)
         val settings = FakeSettingsRepository()
         private val repository = FakeRecordingRepository()
+        private val cleanup = videoCleanup(repository, settings, test.backgroundScope)
         val session = RecordingSession(
             recorder,
             repository,
             FakeBackgroundCapture,
-            videoCleanup(repository, settings, test.backgroundScope),
+            cleanup,
             settings.settings,
             test.backgroundScope,
         )
@@ -75,7 +81,11 @@ class RecordViewModelTest {
         val cool = MutableStateFlow<CoolState?>(null)
         var isExploredByTouch = false
         val coolStep = MutableStateFlow(CoolLevel.Normal)
-        val viewModel = RecordViewModel(session, permissions, settings, tripLogger, cool, coolStep) { isExploredByTouch }
+        val moments = Moments(FakeMomentStore()) { throw it }
+        val momentKeeper = momentKeeper(session, repository, cleanup, test.backgroundScope, moments)
+        val moment get() = viewModel.moment.value
+        val viewModel =
+            RecordViewModel(session, permissions, settings, tripLogger, momentKeeper, cool, coolStep) { isExploredByTouch }
         val isDark get() = viewModel.isDark.value
         val state get() = viewModel.uiState.value
         val camera get() = assertIs<RecordUiState.Camera>(state)
@@ -247,6 +257,84 @@ class RecordViewModelTest {
         pass(700)
         act { onRecordButton() }
         assertEquals(Notice.Saved(StopReason.User), camera.notice)
+    }
+
+    @Test
+    fun aMomentIsSavedAndToldForAWhile() = viewModelTest {
+        open()
+        act { saveMoment() }
+        assertEquals(MomentUiState(), moment)
+        act { onRecordButton() }
+        record(65_000)
+        act { saveMoment() }
+        assertEquals(MomentUiState(MomentState.Saved(1 + 65_000)), moment)
+        pass(5_000)
+        assertEquals(MomentUiState(), moment)
+    }
+
+    @Test
+    fun beforeAllOfARecordingIsKeptTheUserIsAskedOnce() = viewModelTest {
+        settings.settings.value = AppSettings(clipLength = ClipLength.DoNotSplit)
+        open()
+        act { onRecordButton() }
+        // Only counts from the next recording.
+        settings.settings.value = AppSettings(clipLength = ClipLength.OneMinute)
+        record(5_000)
+        act { saveMoment() }
+        assertEquals(MomentUiState(asksAboutOneFile = true), moment)
+        act { cancelOneFile() }
+        assertEquals(MomentUiState(), moment)
+        assertFalse(moments.hasAny(1))
+        act { saveMoment() }
+        act { confirmOneFile() }
+        assertEquals(MomentUiState(MomentState.Saved(1 + 5_000)), moment)
+        record(5_000)
+        act { saveMoment() }
+        assertIs<MomentState.Saved>(moment.result)
+        assertFalse(moment.asksAboutOneFile || moment.tellsAboutOneFile)
+    }
+
+    @Test
+    fun theQuestionGoesWithTheRecording() = viewModelTest {
+        settings.settings.value = AppSettings(clipLength = ClipLength.DoNotSplit)
+        open()
+        act { onRecordButton() }
+        act { saveMoment() }
+        assertTrue(moment.asksAboutOneFile)
+        recorder.finish(FinishCause.SourceLost)
+        pass(0)
+        assertFalse(moment.asksAboutOneFile)
+    }
+
+    @Test
+    fun ifAllOfARecordingWasKeptWithoutAskingTheUserIsToldUntilItIsRead() = viewModelTest {
+        settings.settings.value = AppSettings(clipLength = ClipLength.DoNotSplit)
+        open()
+        act { onRecordButton() }
+        act { momentKeeper.save(MomentCause.Button) }
+        assertTrue(moment.tellsAboutOneFile)
+        assertIs<MomentState.Saved>(moment.result)
+        record(60_000)
+        act { saveMoment() }
+        assertTrue(moment.asksAboutOneFile && !moment.tellsAboutOneFile, "Not twice at the same time")
+        act { cancelOneFile() }
+        act { dismissOneFileNews() }
+        assertFalse(moment.tellsAboutOneFile)
+    }
+
+    @Test
+    fun aMomentOfARecordingThatIsNotRunningYetIsNeverLost() = viewModelTest {
+        recorder.openResult = null
+        settings.settings.value = AppSettings(clipLength = ClipLength.DoNotSplit)
+        open()
+        act { onRecordButton() }
+        act { saveMoment() }
+        assertEquals(MomentUiState(MomentState.Saving), moment)
+        recorder.openResult = FakeVideoRecorder().openResult
+        act { retryCamera() }
+        recorder.openCamera(checkNotNull(recorder.lastConfig))
+        pass(0)
+        assertEquals(MomentUiState(MomentState.Saved(1), tellsAboutOneFile = true), moment)
     }
 
     @Test

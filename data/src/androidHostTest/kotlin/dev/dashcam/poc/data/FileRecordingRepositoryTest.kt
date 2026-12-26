@@ -67,7 +67,8 @@ class FileRecordingRepositoryTest {
     private val momentDirectory = File(root, "moments")
 
     /** What a new process knows. */
-    private fun moments() = Moments(FileMomentStore(momentDirectory), problems::add)
+    private fun TestScope.moments() =
+        Moments(FileMomentStore(momentDirectory, UnconfinedTestDispatcher(testScheduler)), problems::add)
 
     private fun TestScope.repository(moments: Moments = moments()) = FileRecordingRepository(
         files,

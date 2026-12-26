@@ -21,6 +21,7 @@ class MomentKeeperTest {
     private val session = MutableStateFlow(SessionState(Phase.Ready))
     private val repository = FakeRecordingRepository()
     private val store = FakeMomentStore()
+    private val newsStore = FakeMomentNewsStore()
     private val problems = mutableListOf<Throwable>()
 
     private inner class Harness(val test: TestScope) {
@@ -35,7 +36,8 @@ class MomentKeeperTest {
             },
             { TimeZone.UTC },
         )
-        val keeper = MomentKeeper(session, repository, cleanup, moments, test.backgroundScope).also { test.runCurrent() }
+        val keeper = MomentKeeper(session, repository, cleanup, moments, newsStore, test.backgroundScope)
+            .also { test.runCurrent() }
         val state get() = keeper.state.value
 
         /** [startMs] is counted from the start of the trip, and is only another one after a restart. */
@@ -194,6 +196,19 @@ class MomentKeeperTest {
     }
 
     @Test
+    fun aClipThatIsLockedWhileTheMarkIsBeingWrittenIsNoFailure() = keeperTest {
+        store.writeGate = CompletableDeferred()
+        repository.onKeepMoments = { moments.claim(clip("a", 0)) }
+        record(5_000)
+        tap()
+        assertEquals(MomentState.Saving, state)
+        store.writeGate?.complete(Unit)
+        after(0)
+        assertEquals(MomentState.Saved(TRIP + 5_000), state)
+        assertEquals(setOf("a"), saved().single().lockedClips)
+    }
+
+    @Test
     fun finishedClipsCannotBeDeletedFromTheFirstInstant() = keeperTest {
         repository.recordings.value = listOf(clip("before", 0), clip("around", 60_000), clip("other", 0, tripId = 500))
         moments.load()
@@ -218,6 +233,32 @@ class MomentKeeperTest {
         after(0)
         deleteWhatMayGo(runningTripId = null)
         assertEquals(listOf("around"), repository.deleted)
+    }
+
+    @Test
+    fun thatAllOfARecordingWasKeptIsToldOnce() = keeperTest {
+        record(5_000)
+        tap()
+        assertEquals(OneFileNews.NotNeeded, keeper.oneFileNews.value)
+        session.value = session.value.copy(isOneFile = true)
+        tap()
+        assertEquals(OneFileNews.Due to OneFileNews.Due, keeper.oneFileNews.value to newsStore.stored)
+        keeper.confirmOneFileNews()
+        tap()
+        assertEquals(OneFileNews.Known to OneFileNews.Known, keeper.oneFileNews.value to newsStore.stored)
+    }
+
+    @Test
+    fun theNewsIsNotForgottenIfItIsSavedBeforeItWasRead() {
+        newsStore.readGate = CompletableDeferred()
+        keeperTest {
+            session.value = SessionState(Phase.Recording(5_000, Sound.On, true), currentTripId = TRIP, recordingStartMs = TRIP, isOneFile = true)
+            tap()
+            assertNull(keeper.oneFileNews.value)
+            newsStore.readGate?.complete(Unit)
+            after(0)
+            assertEquals(OneFileNews.Due, newsStore.stored)
+        }
     }
 
     @Test

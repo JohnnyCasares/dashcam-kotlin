@@ -39,6 +39,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -92,6 +93,8 @@ class SettingsViewModelTest {
                 tripLogger(session, settings, permissions, test.backgroundScope, location),
                 tripLogs(repository, session.state, test.backgroundScope),
                 phoneLogs(repository, session.state, test.backgroundScope),
+                momentKeeper(session, repository, cleanup, test.backgroundScope),
+                moments = emptyFlow(),
                 cool = MutableStateFlow(null),
                 coolStep = MutableStateFlow(CoolLevel.Normal),
                 isExploredByTouch = { false },

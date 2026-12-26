@@ -8,7 +8,11 @@ import dev.dashcam.poc.domain.CameraMode
 import dev.dashcam.poc.domain.CoolLevel
 import dev.dashcam.poc.domain.CoolRate
 import dev.dashcam.poc.domain.CoolState
+import dev.dashcam.poc.domain.MomentCause
+import dev.dashcam.poc.domain.MomentKeeper
+import dev.dashcam.poc.domain.MomentState
 import dev.dashcam.poc.domain.Notice
+import dev.dashcam.poc.domain.OneFileNews
 import dev.dashcam.poc.domain.PermissionGateway
 import dev.dashcam.poc.domain.PermissionState
 import dev.dashcam.poc.domain.PermissionStatus
@@ -63,6 +67,15 @@ sealed interface RecordUiState {
     ) : RecordUiState
 }
 
+data class MomentUiState(
+    /** What became of the moment that was saved last. */
+    val result: MomentState? = null,
+    /** Whether to save one although all of the recording is kept then. */
+    val asksAboutOneFile: Boolean = false,
+    /** All of a recording was kept already, and the user has not been told why. */
+    val tellsAboutOneFile: Boolean = false,
+)
+
 /** Why something the user tried has no effect yet. */
 enum class RecordHint { LensLocked, SoundFromNext }
 
@@ -71,6 +84,7 @@ class RecordViewModel(
     private val permissions: PermissionGateway,
     private val settings: SettingsRepository,
     private val tripLogger: TripLogger,
+    private val momentKeeper: MomentKeeper,
     cool: StateFlow<CoolState?>,
     coolStep: StateFlow<CoolLevel>,
     isExploredByTouch: () -> Boolean,
@@ -93,6 +107,12 @@ class RecordViewModel(
         DarkScreen(session.state, settings.settings, coolStep, viewModelScope, isExploredByTouch)
     val isDark: StateFlow<Boolean> = darkScreen.isOn
     val darkScreenTakesBack: StateFlow<Boolean> = darkScreen.takesBack
+
+    private val asksAboutOneFile = MutableStateFlow(false)
+    val moment: StateFlow<MomentUiState> =
+        combine(momentKeeper.state, asksAboutOneFile, momentKeeper.oneFileNews) { result, asks, news ->
+            MomentUiState(result, asks, tellsAboutOneFile = news == OneFileNews.Due && !asks)
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, MomentUiState())
 
     val uiState: StateFlow<RecordUiState> =
         combine(
@@ -121,6 +141,11 @@ class RecordViewModel(
                     delay(MESSAGE_DURATION)
                     session.dismissNotice()
                 }
+            }
+        }
+        viewModelScope.launch {
+            session.state.map { it.canStop }.distinctUntilChanged().collect { canStop ->
+                if (!canStop) asksAboutOneFile.value = false
             }
         }
     }
@@ -198,6 +223,27 @@ class RecordViewModel(
             session.stop()
         }
     }
+
+    /** Asks first if all of the recording is kept then and the user does not know that yet. */
+    fun saveMoment() {
+        if (session.state.value.isOneFile && momentKeeper.oneFileNews.value != OneFileNews.Known) {
+            asksAboutOneFile.value = true
+        } else {
+            momentKeeper.save(MomentCause.Button)
+        }
+    }
+
+    fun confirmOneFile() {
+        asksAboutOneFile.value = false
+        momentKeeper.confirmOneFileNews()
+        momentKeeper.save(MomentCause.Button)
+    }
+
+    fun cancelOneFile() {
+        asksAboutOneFile.value = false
+    }
+
+    fun dismissOneFileNews() = momentKeeper.confirmOneFileNews()
 
     fun selectZoom(zoom: Zoom) {
         val state = session.state.value

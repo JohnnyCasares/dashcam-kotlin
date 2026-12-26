@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration
@@ -40,12 +41,22 @@ class MomentKeeper(
     private val repository: RecordingRepository,
     private val cleanup: VideoCleanup,
     private val moments: Moments,
+    private val newsStore: MomentNewsStore,
     private val scope: CoroutineScope,
 ) {
     private val _state = MutableStateFlow<MomentState?>(null)
 
     /** Null if there is nothing to say, and always without a recording. */
     val state: StateFlow<MomentState?> = _state.asStateFlow()
+
+    private val _oneFileNews = MutableStateFlow<OneFileNews?>(null)
+
+    /** Null until it has been read. */
+    val oneFileNews: StateFlow<OneFileNews?> = _oneFileNews.asStateFlow()
+    private val readingNews = scope.launch {
+        val stored = newsStore.oneFileNews()
+        _oneFileNews.update { it ?: stored }
+    }
 
     private var securing: Job? = null
 
@@ -80,8 +91,22 @@ class MomentKeeper(
         }
         val moment = moments.add(tripId, startMs + state.phase.recordedMs(), cause)
         hold()
+        if (state.isOneFile) scope.launch { tellAboutOneFile() }
         securing?.cancel()
         securing = scope.launch { secure(moment) }
+    }
+
+    /** The user has been told. */
+    fun confirmOneFileNews() = setOneFileNews(OneFileNews.Known)
+
+    private suspend fun tellAboutOneFile() {
+        readingNews.join()
+        if (_oneFileNews.value == OneFileNews.NotNeeded) setOneFileNews(OneFileNews.Due)
+    }
+
+    private fun setOneFileNews(news: OneFileNews) {
+        _oneFileNews.value = news
+        scope.launch { newsStore.setOneFileNews(news) }
     }
 
     /** Now it has a trip, or the start was given up. */

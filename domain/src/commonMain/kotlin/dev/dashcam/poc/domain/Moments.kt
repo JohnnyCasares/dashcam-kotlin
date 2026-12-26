@@ -124,17 +124,25 @@ class Moments(private val store: MomentStore, private val onProblem: (Throwable)
         }
     }
 
-    /** False if something is still not on the storage. */
+    /** Also what is added meanwhile. False if something could not be written. */
     suspend fun write(): Boolean = withContext(NonCancellable) {
         writing.withLock {
-            for ((tripId, lines) in state.value.unwritten) {
-                attempt(onProblem) {
-                    store.append(tripId, lines)
-                    state.update { it.withoutLines(tripId, lines) }
-                }
+            while (state.value.unwritten.isNotEmpty()) {
+                val areWritten = state.value.unwritten.map { (tripId, lines) -> write(tripId, lines) }
+                if (false in areWritten) return@withLock false
             }
-            state.value.unwritten.isEmpty()
+            true
         }
+    }
+
+    private suspend fun write(tripId: Long, lines: String): Boolean {
+        var isWritten = false
+        attempt(onProblem) {
+            store.append(tripId, lines)
+            state.update { it.withoutLines(tripId, lines) }
+            isWritten = true
+        }
+        return isWritten
     }
 
     /** The marks of a trip go with its last video. Runs until cancelled. */
