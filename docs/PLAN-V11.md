@@ -125,6 +125,30 @@ Gravity takes part of the range. On a level road it is across the force of a cra
 | A soft holder, a bag, a pocket | Stretches the impact and makes it weaker. WreckWatch says the same |
 | The recording is not running | Nothing is noticed |
 
+**What the rule does with made-up signals.** Built and tested, used by nothing yet. The signals are calculated, not measured: a push that swells and fades, with some unrest of the road, each in 100 positions of the phone and for a sensor that stops at 4, 8 and 16 g. The severe crashes have the height and the change of speed of the three tests above and are above 4 g for a little less time. We did not use NHTSA's own signals, because we could not read under which terms they may be passed on. **So this table shows what the rule does, not how cars and phones behave.** Only step 5 can show that.
+
+| Signal | Result |
+|---|---|
+| Like tests 10000, 5366 and 6284; level, up and down. Level also in a soft holder, and 5366 on a very bad road | Found in every position, with every sensor |
+| Weaker, level, over 100 to 200 ms | Found from 10 km/h. At 7 km/h not |
+| Weaker, over 300 ms | Found from 11 km/h |
+| The same, but the force takes weight off | Found from 11 km/h over 150 ms, and only from 19 km/h over 300 ms |
+| Short, 60 ms, and a sensor that stops at 4 g | **Missed in some positions** up to 38 km/h, most of all if the force lies along one axis. Found from 9 km/h with a sensor up to 8 g |
+| Any crash within a second after 200 ms without weight | **Missed** |
+| Parking bump, 5 km/h | Missed, by design |
+| 10 km/h, phone in a bag | **Missed** |
+| Braking with 1 g, pothole with 3 g for 30 ms, speed bump with 1.5 g, the same taken fast with 3 g, door, dip | No false alarm. The bump taken fast has the least room: at 1.9 times the force it would be one |
+| The same in a holder that swings 8 times a second or faster | No false alarm |
+| Speed bump in a **loose holder** that swings 3 to 5 times a second | **False alarm** |
+| Phone falls from 5 to 120 cm, onto something hard, a mat or a seat | No false alarm, except from 11 to 13 cm onto a seat that throws it up again strongly |
+| Phone **spins while it falls** onto a seat | **False alarm**: it is not weightless at the sensor. Onto a mat or something hard, none |
+| Phone is taken out of the holder, turned over, then a speed bump | No false alarm |
+| Phone is **shaken hard** in the hand | **False alarm** from about 2 to 4 g, depending on how fast |
+
+The loose holder is the most likely one in daily use. The rule stays as it is until step 5 shows how often this happens.
+
+Left open by the rule above and decided while building: values more than 50 ms apart say nothing about the time between them; a position counts as known while they come at least every 10 seconds; after an impact the next is told after a second at the earliest.
+
 **Power.** The sensor runs only while recording with the setting on. Values are handed over in packets of half a second, so the processor is not woken a hundred times a second. What it costs is measured with the battery and heat log.
 
 **The phone's own crash detection is something else.** [Google's page](https://support.google.com/pixelphone/answer/7055029) says that it uses location, motion and sound, "may not be able to detect all crashes", and can be set off by other "high-impact activities". Colmena neither uses nor replaces it.
@@ -166,7 +190,7 @@ A write waits until the storage is done with the same part of the file, so the m
 
 Each is a commit of its own.
 
-Steps 1 to 3 are built, step 3 without the writing through.
+Steps 1 to 4 are built, step 3 without the writing through.
 
 | No. | Step | |
 |---|---|---|
@@ -183,7 +207,7 @@ Steps 1 to 3 are built, step 3 without the writing through.
 
 **Data for the detector**
 
-- **Crash tests:** NHTSA's [vehicle database](https://nrd.api.nhtsa.dot.gov/nhtsa/vehicle/swagger-ui/index.html) is free and open; the signals of one test are 2 to 8 MB. Ten tests: front, side, rear, different speeds. Only the few channels needed go into the tests, reduced to 100 values a second, with the number of the test. **What they mean:** those sensors are screwed to the car. They show what the car feels, not what a phone in a holder feels. So they can prove that the rule misses a severe crash, but never that it finds all.
+- **Crash tests:** not done, calculated signals are used instead (section 4). NHTSA's [vehicle database](https://nrd.api.nhtsa.dot.gov/nhtsa/vehicle/swagger-ui/index.html) can be read by anybody, but its terms have to be read first; the signals of one test are 2 to 8 MB. Ten tests: front, side, rear, different speeds. Only the few channels needed go into the tests, reduced to 100 values a second, with the number of the test. **What they mean:** those sensors are screwed to the car. They show what the car feels, not what a phone in a holder feels. So they can prove that the rule misses a severe crash, but never that it finds all.
 - Each signal is also tried turned to any position, with gravity added, cut off at 4, 8 and 16 g, and made weaker and longer, to see where the rule stops noticing. Also along gravity, and with a weightless moment before.
 - **Not crashes:** the drives of step 5; and with a phone nobody minds: falls onto a car seat and a floor mat, in and out of the holder, doors.
 
