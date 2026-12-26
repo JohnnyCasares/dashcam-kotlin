@@ -2,7 +2,9 @@
 
 Extends the earlier plans; what is not mentioned stays. **Cool mode** lets a recording heat the phone less. A phone can have to cool down even at the lowest video quality, so a lower quality is not the answer.
 
-**The main case is Colmena behind another app**: navigation on the screen, screen on, our preview not visible. The second case is Colmena in front. Data comes first: the log shows what happens, a saving is measured, and only what can be measured is built.
+**The main case is Colmena behind another app**: navigation on the screen, screen on, our preview not visible. The second case is Colmena in front.
+
+**The hardest case is both cameras at once.** With both cameras a phone can get too hot. Two cameras work differently inside, so they have a section of their own: section 10. Sections 2 and 3 are about one camera. Data comes first: the log shows what happens, a saving is measured, and only what can be measured is built.
 
 ## 1. What the user gets
 
@@ -18,7 +20,7 @@ Extends the earlier plans; what is not mentioned stays. **Cool mode** lets a rec
 | Colmena in front, a minute without a touch | Dark screen, see section 6 |
 | Trip page | Two more lines: how long Colmena was in front and behind, and the pictures per second that were really recorded |
 
-**No step may stop a recording or leave a gap. A step that does so when measured is not built.**
+**No step may stop a recording or leave a gap. A step that does so when measured is not built.** The only possible exception is step 12, described in section 10 and not decided.
 
 **What Colmena cannot change:** the heat of the screen, of the navigation app, of mobile data, of the charger and of the sun. The help text says so, and what the user can do: lower brightness, dark map, phone out of the sun and in front of an air vent, charger only when needed.
 
@@ -38,10 +40,20 @@ Measured on a phone with Android 15, with version 6.2, compiled ahead as in a re
 No pause and no lost picture in any of them.
 
 - **Fewer pictures is what counts: 30 % less for the whole phone.** The work is done per picture, not per pixel.
-- **A smaller or a stopped preview saves the processor nothing.** It may still save heat in the camera's image processor and the memory, which processor time does not show. That is being measured: 20 minutes each, screen off, same temperature at the start. Results: (to be filled in).
+- **A smaller or a stopped preview saves the processor nothing.** It may still save heat in the camera's image processor and the memory, which processor time does not show. That is being measured, see the next table.
 - An earlier run showed that being in front, behind, or with the screen off makes no difference either: 162, 157 and 162.
 - One short run each, so differences of a few points mean nothing.
 - **Processor time is not heat.** The image processor, the encoder's own hardware and the display are not in it.
+
+Temperature, one camera, 20 minutes each, screen off, same temperature at the start:
+
+| | Sensor of the case | Battery |
+|---|---|---|
+| As today | 28.3 to 31.9 C | 26.0 to 27.1 C |
+| As today, again | (follows) | (follows) |
+| Preview 640x360 (way A) | (follows) | (follows) |
+| Preview stopped (way B) | (follows) | (follows) |
+| 15 pictures | (follows) | (follows) |
 
 Why, from our code and the sources of CameraX 1.7.0:
 
@@ -85,11 +97,11 @@ Way A in detail:
 
 - **Size.** No larger than the video, and 1280x720 at most. The preview is for aiming the phone, not for judging sharpness.
 - **Shape.** 720x480 is 3:2, but the preview asks for 16:9 first, so a size limit alone may give 640x360. A `ResolutionFilter` prefers the shape of the video. **It only sorts and never removes a size**, so no phone is left without a preview. If opening fails, once more as in 6.2.
-- Zoom is applied by the camera to both streams alike. The wide lens has its own list of sizes. Two cameras in one picture stay unchanged: there the preview and the video share one composed picture.
+- Zoom is applied by the camera to both streams alike. The wide lens has its own list of sizes. With both cameras a smaller preview does more, see section 10.
 
 Way B in detail. It is **the one exception to plan v2**, which forbids `setSurfaceProvider` during a recording:
 
-- Only with `null`, only once per recording, only with one camera, and only after Colmena has been behind for a minute.
+- Only with `null`, only once per recording, and only after Colmena has been behind for a minute.
 - **If no picture of the video arrives for 2 seconds after the change, the provider is set again.** That can leave a gap, but a gap is better than a recording that has stopped. Way B is then not used again until the next launch, and the log says so.
 - When the recording has ended, the provider is set again, and only then the page is ready for the next one.
 
@@ -117,7 +129,7 @@ One class, `CoolMode` in `:domain`, turns readings into a level. It is pure, so 
 - If way B is built: not in the same 30 seconds as the change of the rate, so that the log can tell them apart. The preview comes back only with the next recording.
 - **Location every 5 seconds** is changed inside the location source, without ending the flow, so no new segment begins (that takes 30 seconds without a position). The signal counts as lost after three intervals, but not before the 10 seconds of today. Curves get slightly shorter.
 - **No step switches the sound off or pauses the trip log.** Both would lose something the user asked for, for a saving nobody has shown.
-- With two cameras in one picture, only the location and the dark screen are used.
+- With both cameras some steps are different, see section 10.
 - An error in `CoolMode` or a refused change means: the recording goes on as it is, and the log says so.
 
 **Reading the phone.** The log and cool mode share one reader that keeps its last answer for 10 seconds. Today every log row asks for the headroom itself; two askers could make the phone answer with no number. No timer: as with the log, the recording's own progress is the clock.
@@ -163,22 +175,26 @@ The app cannot log a drive with navigation alone, because the log belongs to a r
 | Whether the battery rule comes early enough | The first logs. A battery warms up later than the processor |
 | Whether a phone maker slows the camera down itself when hot | `pictures` against `wanted_pictures_per_second` |
 | What sound, the trip log and our own code add | A run with each |
+| Everything about both cameras: heat, processor time, real sizes | Only a phone that can use both |
 
 ## 8. Steps to build
 
-Each is a commit of its own. Steps 5 to 9 are built only if a measurement shows a difference larger than between two equal runs.
+Each is a commit of its own. Steps 7 to 12 are built only if a measurement shows a difference larger than between two equal runs.
 
 | No. | Step | |
 |---|---|---|
-| 1 | Log: new columns and events, reader by column names, two lines on the trip page | **First. Everything else is judged with it** |
-| 2 | **Setting: 15 pictures a second from the next recording** | **Smallest step that already helps: 30 % less processor time** |
-| 3 | `CoolMode` without any step: only the level in the log and the line in the notification | Shows on normal drives when it would act |
-| 4 | Automatic: a recording starts with 15 pictures at level 2, and changes to them during the recording where the phone allows it | |
-| 5 | Way A, smaller preview | Waits for the temperature run |
-| 6 | Way B, preview stream off while behind | Waits for the temperature run, and must save enough beyond way A |
-| 7 | Our own code: once a second while behind, and no record page state without a page | Probably small |
-| 8 | Automatic: location every 5 seconds | Probably the least useful |
-| 9 | Dark screen | For Colmena in front only. Must show less heat than the lit page |
+| 1 | Log: new columns and events, reader by column names, two lines on the trip page | Built. Everything else is judged with it |
+| 2 | **Setting: 15 pictures a second from the next recording** | Built for one camera. **30 % less processor time** |
+| 3 | `CoolMode` without any step: only the level in the log and the line in the notification | Built. Shows on normal drives when it would act |
+| 4 | **Step 2 with both cameras, and the text at "Front and rear"** | Built. Helps in the hardest case |
+| 5 | Both cameras: do not draw the preview while nobody looks | Small, and by the sources without a gap. Needs test 159 |
+| 6 | Automatic: a recording starts with 15 pictures at level 2, with one camera or both. With one camera it also changes during the recording, where the phone allows it | |
+| 7 | Way A, smaller preview | With both cameras it also makes the pictures of both cameras smaller, so it can be worth building for them alone |
+| 8 | Way B with one camera, preview stream off while behind | Must save enough beyond way A |
+| 9 | Our own code: once a second while behind, and no record page state without a page | Probably small |
+| 10 | Automatic: location every 5 seconds | Probably the least useful |
+| 11 | Dark screen | For Colmena in front only. Must show less heat than the lit page |
+| 12 | Very hot with both cameras: go on with the rear one | **Not decided**, and only if steps 4 to 7 are not enough |
 
 **Automatic by default?** Recommended: yes, once step 3 has shown on real drives that it acts neither too early nor all the time. Without it the phone does the cooling itself, less gently, and who needs the setting will not know it.
 
@@ -193,7 +209,7 @@ On the emulator, with heat status and battery temperature set by hand, and reset
 | 124 | Record, open another app, return, turn the screen off and on: events and columns are right, the trip page shows the shares |
 | 125 | Update from 6.2: the old logs are still shown and can be shared |
 | 126 | If way A is built: smaller preview, every quality: right shape in all four rotations, zoom from one end to the other, wide lens, and the same edges in the preview as in the video. Size and rate of the video unchanged |
-| 127 | Two cameras: picture and preview as in 6.2 |
+| 127 | Both cameras at 30 pictures: picture and preview as in 6.2 |
 | 128 | 15 pictures from the start: rate, length, seams and sound of the clips, normal gap given as 67 ms. Hidden without a fitting range. Opening with the rate made to fail: recording at 30, and nothing claims 15 |
 | 129 | Another app in front, status none to severe and back, with our activity destroyed: levels, steps, notification without sound, everything back after the waiting time. The same with the rate treated as a session key: nothing changes, and the text says "next recording" |
 | 130 | The same with only the battery temperature, status always none |
@@ -214,3 +230,88 @@ On a real phone, because the emulator has neither its camera nor its heat:
 | 140 | 40 minutes twice without a change, then once with 15 pictures, and once per further change that is considered, in the situation of section 5 |
 | 141 | A phone without heat reports: the battery rule acts |
 | 142 | 15 against 30 pictures, by day and by night: is a number plate still readable? |
+
+For both cameras, on an emulator that has two; numbers go on after those of plan v11:
+
+| No. | Test |
+|---|---|
+| 158 | 15 pictures: `dumpsys media.camera` shows the same range for both, rate, length and seams are right. A range that only one of them has: the choice is hidden. Opening with the rate made to fail: recording at 30, and nothing claims 15 |
+| 159 | Leave Colmena and return ten times during one recording, also with the activity destroyed and the screen off: the drawing of the preview stops and comes back, neither camera is opened again, longest pause as without |
+| 160 | Smaller preview: size of both camera pictures before and after, against the table of section 10. Same edges in preview and video, both layouts, all four rotations |
+| 161 | A camera fails while the level is 3: finished clips and the open one are kept, and the alert says that the phone was very hot |
+| 162 | If step 12 is built: level 3 by hand, another app in front, then with the screen off: length of the gap, clips on both sides complete, gap shown on the trip page and in the log. Rear camera made to fail: alert |
+
+On a phone that can use both cameras:
+
+| No. | Test |
+|---|---|
+| 163 | 20 minutes each, same place and same temperature at the start: both cameras with 30 pictures, the rear one with 30, both with 15, and the first one again |
+
+## 10. Both cameras at once
+
+The test phone cannot use both, so **nothing here is measured**. It comes from the sources of CameraX 1.7.0 and from calculation.
+
+**What is different**
+
+| Part | With both cameras |
+|---|---|
+| Cameras | Two sensors run instead of one. Each camera delivers one picture, which serves both preview and video |
+| Drawing | CameraX draws both pictures into one, on the graphics processor, from a thread of its own in our process. With one camera there is normally no such step |
+| **Preview** | **It is drawn a second time, apart from the video, also when nobody looks.** At 480p it can be 1920x1080 beside a video of 720x480: then six of seven drawn pixels are for nobody |
+| Beat | The front camera sets it: a picture is drawn when the front camera delivers one, with the latest picture of the rear camera |
+
+**Size of the pictures.** CameraX makes one list of sizes, from what the *rear* camera offers and from what the preview and the video need, and gives it to both cameras. **So the inset camera cannot get a smaller size of its own**, although the inset is only 216x144 in a video of 720x480. That would need a drawing of our own, which is not worth it now. Calculated with sizes that are common on phones:
+
+| Video | Each camera today | Drawn for each picture | Each camera, with a preview no larger than the video and 1280x720 at most | Drawn |
+|---|---|---|---|---|
+| 480p | 1920x1440, or 1440x1080 | 2.4 or 1.3 million pixels | 1280x960 | 0.7 million |
+| 720p | 1920x1080 | 3.0 million | 1280x720 | 1.8 million |
+| 1080p | 1920x1080 | 4.1 million | 1920x1080 | 3.0 million |
+
+So with both cameras a lower quality does not make the cameras work less: at 480p they can even deliver more than at 720p. The preview decides. Whether that is felt as heat is not known. If the front camera lacks the size, opening fails, and then once more as in 6.2.
+
+**15 pictures a second work here too.** The rate set for the video reaches both cameras. But each takes the nearest range from *its own* list, without an error. So only a range that both have is chosen. Android cannot be asked about both cameras together, hence once more as in 6.2 if opening fails. Everything above is done per picture, so a saving like that of one camera is expected.
+
+**Not during a recording.** CameraX hands out only the controls of the rear camera, but the front camera sets the beat. So with both cameras 15 pictures always begin with a recording.
+
+**Not drawing the hidden preview.** `Preview.setSurfaceProvider(null)` does something else here than in way B: it only takes the preview away from the drawing. Both cameras go on unchanged, and by the sources the preview can come back during the recording without a gap. So it needs no heat level: always after 10 seconds behind, back when Colmena is opened. This too is an exception to plan v2, and only allowed once test 159 has shown that there is no pause.
+
+**What the log shows.** Pauses are those of the front camera and of the drawing. If the rear camera stutters, there is no pause: its picture stands still. More late pictures towards the end fit heat, but darkness can cause them as well.
+
+**Automatic steps with both cameras**
+
+| Level | Step |
+|---|---|
+| Any | Hidden preview not drawn |
+| 1 warm | Location every 5 s; in front, dark screen at once |
+| 2 hot | 15 pictures from the next recording. The notification says "Phone is hot. The next recording uses 15 pictures a second" |
+| 3 very hot | The advice of section 1, and "Next time, try Rear only" |
+
+**From two cameras to the rear one** needs both cameras closed and one opened again:
+
+| | For | Against |
+|---|---|---|
+| a. Only the next recording starts with the rear camera | No gap | Does not help on one long drive. After a stop the front picture would be missing without the user having chosen that |
+| b. At level 3, during the recording, with a gap | The only one that helps on a long drive. The road goes on being recorded | A gap whose length is not known, probably a few seconds. If the rear camera does not open, the recording is over, which might not have happened otherwise |
+| c. Only advice | No risk | The driver cannot act while driving |
+
+**Recommended: c now, and at the start of a recording at level 2 or higher the offer "Rear only this time" on the record page. Later perhaps b, if steps 4 to 7 are not enough.** a is not built: the offer does the same, but asks.
+
+b is not decided. Without it the phone may slow down, stop the camera or switch itself off, and nothing more is recorded. With it there is a gap, and the front picture is missing from there on.
+
+If it is built: only with "Cool mode" on Automatic, only after two minutes at level 3, once per recording, never back. The two-camera recording ends normally and a new one of the same trip begins, so the change makes its own clip border. If the rear camera does not open, two more tries, then the alert. Not with "Do not split". Colmena's service keeps running all the time; that it may open a camera again while another app is in front is to be shown by test 162.
+
+**Does Android stop the camera by itself?** [Its page on heat](https://source.android.com/docs/core/power/thermal-mitigation) says for "critical" that the platform "has done everything to reduce power", and for "emergency" that key components "are shutting down", as "the last warning before device shutdown". It does not name the camera. We found no official statement about it; phone makers can decide that themselves. What Colmena does then:
+
+| | |
+|---|---|
+| The camera reports an error, or delivers nothing for 5 seconds | The recording ends and is saved, and an alert appears. **It does not begin again by itself**, see plan v2 |
+| The phone switches off | Finished clips are complete. The open one is recovered at the next start, perhaps without its last seconds |
+
+New, with step 4: if the level was 2 or 3, the alert adds "The phone was hot" or "The phone was very hot". It does not say that this was the reason, because nobody knows.
+
+**Text at "Front and rear":**
+
+> Experimental. Two cameras work at once, which makes the phone warmer and uses more battery. If the phone gets too hot, try "Rear only" first, then 15 pictures per second.
+
+The last part only if both cameras have such a rate. How much warmer is not said, because it is not measured.
