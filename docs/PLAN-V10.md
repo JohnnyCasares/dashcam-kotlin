@@ -230,12 +230,15 @@ On the emulator, with heat status and battery temperature set by hand, and reset
 | 128 | 15 pictures from the start: rate, length, seams and sound of the clips, normal gap given as 67 ms. Hidden without a fitting range. Opening with the rate made to fail: recording at 30, and nothing claims 15 |
 | 128a | Opened with 15, no pictures (debug switch), with another app in front, the activity destroyed and the screen off: the recording goes on with 30 in the same trip |
 | 128b | Opened automatically with 15, no preview picture (debug switch): ready with 30 after 4 seconds, nothing claims 15, recording works |
+| 128c | As 128a, but the other app is opened, or the screen turned off, only while the page says "Starting again". The recording goes on. Stop on the page and in the notification meanwhile: it ends and is saved |
+| 128d | "Record" pressed while the camera opens: at a cold start on a hot phone, while the level has just changed, and while 15 shows no picture with another app opened then. It records each time, and the camera is opened once if it works with 15 |
 | 129 | Another app in front, status none to severe and back, with our activity destroyed: levels, notification without sound, the recording keeps its pictures, and the text says "next recording" |
 | 130 | The same with only the battery temperature, status always none |
 | 131 | Temperature moving around a limit for 10 minutes: at most one change up and one down |
 | 132 | Log and cool mode together: headroom is asked for at most every 10 seconds |
 | 133 | If way B is built: preview stopped while behind, then return: text instead of the picture, recording complete, preview back before the next recording. The change made to stop the pictures: provider set again after 2 seconds, recording goes on |
 | 134 | Dark screen: comes with the button and by itself, first tap only wakes, Stop is not hit, also by a second tap at once; text moves, brightness comes back when Colmena is left; no pause in the video; portrait, landscape, 200 % text, screen reader |
+| 134a | Dark screen with gesture navigation: going back once, twice at once, and from the right edge only lights the page up. Two seconds later it leaves Colmena as usual |
 | 135 | Kill the app at level 2: the video is complete until then. The next recording goes by a new reading: still hot, it starts with 15 pictures; cooled down, with 30 |
 | 136 | No notification permission: steps still work, the record page shows them |
 

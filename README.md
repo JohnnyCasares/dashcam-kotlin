@@ -150,12 +150,13 @@ you keep in `recordings-kept` next to it. Both are reachable over USB or `adb pu
 - **Uninstalling the app deletes the videos.** They do not appear in the phone's own gallery.
 - Zoom is digital: far beyond 2x the picture gets larger, not more detailed.
 - The lens cannot be changed during a recording.
-- Not every camera can do 15 pictures per second, and the setting is hidden then. Front and rear together need two cameras
-  that can. If the camera does not work with them, Settings says so, and it records with 30 until the app is started
-  again. If a recording gets no pictures at all in its first seconds, it starts again by itself with 30, once, as part of
-  the same trip; 5 to 10 seconds are missing then. You can use another app meanwhile. If the camera hangs so badly that the
-  recording cannot even be ended within 5 seconds, it does not start again, and a notification tells you. If none with 15 has worked before, it stays with 30 until the app or
-  Android is updated. Choosing 15 once more in Settings tries it again at once. One slow start of the camera is forgiven.
+- Not every camera can do 15 pictures per second, and the setting is hidden then. Front and rear together need two
+  cameras that can. If the camera does not work with them, Settings says so, and it records with 30 until the app is
+  started again. If a recording gets no pictures at all in its first seconds, it starts again by itself with 30, once,
+  as part of the same trip; 5 to 10 seconds are missing then. You can use another app meanwhile. If the camera hangs so
+  badly that the recording cannot even be ended within 5 seconds, it does not start again, and a notification tells you.
+  If none with 15 has worked before, it stays with 30 until the app or Android is updated. Choosing 15 once more in
+  Settings tries it again at once. One slow start of the camera is forgiven.
 - The dark screen dims the whole display. With a map in a small window on top of Colmena, leave "Go dark by itself" off. In
   a split screen only Colmena's half turns black. The banner of a call is as dim as the rest until you touch the page.
   With a screen reader that reads what you touch, the page never goes dark by itself. How much heat it saves is not
