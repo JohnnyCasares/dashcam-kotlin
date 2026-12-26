@@ -244,6 +244,7 @@ class CameraXVideoRecorder(
 
     private fun openAgain(config: CameraConfig) {
         closeCamera()
+        emit(RecorderEvent.CameraReopens)
         val closedGeneration = generation
         scope.launch {
             // A bad lens can take the phone's camera service down for a few seconds. CameraX waits for

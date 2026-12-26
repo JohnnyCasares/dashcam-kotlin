@@ -50,6 +50,12 @@ sealed interface RecorderEvent {
     /** [ZoomCapabilities.hasWideLens] is also false when the wide lens turned out not to work. */
     data class CameraReady(val zoom: ZoomCapabilities) : RecorderEvent
     data class CameraFailed(val problem: CameraProblem) : RecorderEvent
+
+    /**
+     * The camera did not work and is being opened in another way, without having been asked to. [CameraReady] or
+     * [CameraFailed] follows, and until then nothing can be recorded.
+     */
+    data object CameraReopens : RecorderEvent
     data class Started(val draftId: String, val sound: RecordedSound) : RecorderEvent
     data class Progress(val draftId: String, val durationMs: Long, val sound: RecordedSound) : RecorderEvent
 

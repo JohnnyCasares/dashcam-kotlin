@@ -2,6 +2,7 @@ package dev.dashcam.poc.domain
 
 import dev.dashcam.poc.domain.RecorderEvent.CameraFailed
 import dev.dashcam.poc.domain.RecorderEvent.CameraReady
+import dev.dashcam.poc.domain.RecorderEvent.CameraReopens
 import dev.dashcam.poc.domain.RecorderEvent.ClipFinished
 import dev.dashcam.poc.domain.RecorderEvent.ClipStarted
 import dev.dashcam.poc.domain.RecorderEvent.Finished
@@ -161,6 +162,148 @@ class RecordingSessionTest {
     }
 
     // Opening the camera
+
+    @Test
+    fun aCameraThatIsOpenedAgainIsNotReady() = sessionTest {
+        toReady()
+        emit(CameraReopens)
+        assertEquals(Phase.Opening, phase)
+        assertEquals(null, zoom)
+        start()
+        assertEquals(Phase.Opening, phase)
+        emit(CameraReady(zoomRange))
+        assertEquals(Phase.Ready, phase)
+        assertEquals(1, recorder.openCount)
+    }
+
+    @Test
+    fun everyAttemptToOpenHasItsOwnTime() = sessionTest {
+        wanted(true)
+        pass(14_000)
+        emit(CameraReopens)
+        pass(14_000)
+        assertEquals(Phase.Opening, phase)
+        pass(1_000)
+        assertEquals(Phase.Failed(CameraProblem.Timeout), phase)
+    }
+
+    @Test
+    fun aStartWaitsForTheCamera() = sessionTest {
+        toReady()
+        // Pressed in the moment before the session knows.
+        recorder.emit(CameraReopens)
+        session.start(canRecordSound = true)
+        settle()
+        assertEquals(Phase.Starting, phase)
+        assertEquals(emptyList(), recorder.started)
+        // Longer than a start may take otherwise.
+        pass(14_000)
+        zoom(Zoom.Ratio(3f))
+        assertEquals(Phase.Starting, phase)
+        recorder.zoomRatios.clear()
+        emit(CameraReady(zoomRange))
+        assertEquals(listOf(DRAFT to true), recorder.started)
+        assertEquals(listOf(3f), recorder.zoomRatios)
+        emit(Started(DRAFT, RecordedSound.On))
+        assertEquals(recording(0), phase)
+    }
+
+    @Test
+    fun aStartThatWaitsLearnsThatTheWideLensDoesNotWork() = sessionTest {
+        toReady()
+        zoom(Zoom.WideLens)
+        emit(CameraReady(zoomRange))
+        assertEquals(Zoom.WideLens, zoom)
+        recorder.emit(CameraReopens)
+        start()
+        emit(CameraReady(zoomRange.copy(hasWideLens = false)))
+        assertEquals(Zoom.Ratio(1f), zoom)
+        assertEquals(1, recorder.started.size)
+    }
+
+    @Test
+    fun aStartThatWaitsInVainFails() = sessionTest {
+        fun startWhileReopening() {
+            recorder.emit(CameraReopens)
+            session.start(canRecordSound = true)
+            settle()
+        }
+        toReady()
+        startWhileReopening()
+        pass(15_000)
+        assertEquals(Phase.Failed(CameraProblem.Timeout), phase)
+        assertEquals(listOf(DRAFT), repository.discarded)
+        assertEquals(1, background.releaseCount)
+
+        session.retry()
+        emit(CameraReady(zoomRange))
+        startWhileReopening()
+        emit(CameraFailed(CameraProblem.Unknown))
+        assertEquals(Phase.Failed(CameraProblem.Unknown), phase)
+        assertEquals(2, background.releaseCount)
+        assertEquals(emptyList(), recorder.started)
+    }
+
+    @Test
+    fun aStartThatWasTooEarlyIsNotSavedButTheCameraComesBack() = sessionTest {
+        toStarting()
+        // The recorder has no camera any more, but was already asked to record.
+        recorder.emit(CameraReopens)
+        emit(Finished(DRAFT, FinishCause.SourceLost))
+        assertEquals(Phase.Opening, phase)
+        emit(CameraReady(zoomRange))
+        assertEquals(Phase.Ready, phase)
+    }
+
+    @Test
+    fun aStartCancelledWhileItWaitsLeavesTheCameraOpening() = sessionTest {
+        toReady()
+        recorder.emit(CameraReopens)
+        session.start(canRecordSound = true)
+        settle()
+        stop()
+        assertEquals(Phase.Opening, phase)
+        assertEquals(1, background.releaseCount)
+        emit(CameraReady(zoomRange))
+        assertEquals(Phase.Ready, phase)
+        assertEquals(emptyList(), recorder.started)
+    }
+
+    @Test
+    fun aCameraOpenedAgainAfterARecordingIsNoFailure() = sessionTest {
+        toRecording()
+        // No picture ever came.
+        pass(5_000)
+        assertEquals(Phase.Stopping(StopReason.CameraLost, 0), phase)
+        recorder.emit(CameraReopens)
+        emit(Finished(DRAFT, FinishCause.NoData))
+        assertEquals(Phase.Opening, phase)
+        emit(CameraReady(zoomRange))
+        assertEquals(Phase.Ready, phase)
+        assertEquals(1, recorder.openCount)
+    }
+
+    @Test
+    fun aRecordingThatEndsByItselfWhileTheCameraReopens() = sessionTest {
+        toRecording()
+        recorder.emit(CameraReopens)
+        emit(Finished(DRAFT, FinishCause.SourceLost))
+        assertEquals(Phase.Opening, phase)
+        emit(CameraFailed(CameraProblem.InUse))
+        assertEquals(Phase.Failed(CameraProblem.InUse), phase)
+    }
+
+    @Test
+    fun aCameraNobodyWantsAnyMoreIsNotOpenedAgain() = sessionTest {
+        toRecording()
+        leaveApp()
+        recorder.emit(CameraReopens)
+        emit(Finished(DRAFT, FinishCause.NoData))
+        assertEquals(Phase.CameraOff, phase)
+        returnToApp()
+        assertEquals(Phase.Opening, phase)
+        assertEquals(2, recorder.openCount)
+    }
 
     @Test
     fun opensCameraWhenWanted() = sessionTest {

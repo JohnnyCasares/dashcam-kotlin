@@ -9,7 +9,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
@@ -78,6 +80,10 @@ class RecordingSession(
         fun reportCameraProblem(problem: CameraProblem) {
             if (cameraProblem == null || cameraProblem == CameraProblem.Unknown) cameraProblem = problem
         }
+
+        fun forgetCameraProblem() {
+            cameraProblem = null
+        }
     }
 
     private enum class Background { NotRequested, Requested, Held, Unavailable }
@@ -86,6 +92,9 @@ class RecordingSession(
     val state: StateFlow<SessionState> = _state.asStateFlow()
 
     private var cameraWanted = false
+
+    /** The recorder is opening the camera again by itself. */
+    private val isReopening = MutableStateFlow(false)
     private var openedConfig: CameraConfig? = null
 
     /** Starts as the saved zoom; the camera may not be able to reach it. */
@@ -189,13 +198,19 @@ class RecordingSession(
     private fun openCamera() {
         val config = wantedConfig()
         openedConfig = config
+        isReopening.value = false
+        awaitOpening()
+        recorder.openCamera(config)
+    }
+
+    private fun awaitOpening() {
         _state.value = _state.value.copy(phase = Phase.Opening, zoom = null)
         startTimeout(OPEN_TIMEOUT) { closeCamera(Phase.Failed(CameraProblem.Timeout)) }
-        recorder.openCamera(config)
     }
 
     private fun closeCamera(next: Phase) {
         timeout?.cancel()
+        isReopening.value = false
         recorder.closeCamera()
         _state.value = _state.value.copy(phase = next, zoom = null)
     }
@@ -241,19 +256,14 @@ class RecordingSession(
         current.draft = draft
         current.openClips += draft
         // A slow background start must not be mistaken for a storage fault.
-        startTimeout(START_TIMEOUT) {
-            if (current.isRecorderStarted) {
-                requestStop(StopReason.Error)
-            } else {
-                cancelPreparation(current) { Notice.NotSaved(StopReason.Error, it) }
-            }
-        }
+        expectStart(current)
         // A cancelled attempt may still be waiting for its permit, and its release would take ours.
         previous?.join()
         if (current.isFinishing) return
         current.background = Background.Requested
         val wantsSound = settings.value.recordSound
         val isHeld = background.acquire(canRecordSound && wantsSound)
+        awaitCamera(current)
         if (current.isFinishing) {
             background.release()
             return
@@ -263,6 +273,27 @@ class RecordingSession(
         current.wasSoundWanted = wantsSound && settings.value.recordSound
         _state.value = _state.value.copy(currentTripId = draft.tripId)
         recorder.start(draft, canRecordSound && current.wasSoundWanted, settings.value.clipLength.duration)
+    }
+
+    private fun expectStart(current: Attempt) = startTimeout(START_TIMEOUT) {
+        if (current.isRecorderStarted) {
+            requestStop(StopReason.Error)
+        } else {
+            cancelPreparation(current) { Notice.NotSaved(StopReason.Error, it) }
+        }
+    }
+
+    /** The user could start before it was known that the camera is not ready after all. */
+    private suspend fun awaitCamera(current: Attempt) {
+        if (current.isFinishing || !isReopening.value) return
+        startTimeout(OPEN_TIMEOUT) {
+            current.reportCameraProblem(CameraProblem.Timeout)
+            isReopening.value = false
+            cancelPreparation(current)
+        }
+        // A cancelled attempt changes the state as well, and must not keep its permit until the camera is ready.
+        combine(isReopening, _state) { isReopening, _ -> !isReopening || current.isFinishing }.first { it }
+        if (!current.isFinishing) expectStart(current)
     }
 
     private fun cancelPreparation(
@@ -300,7 +331,7 @@ class RecordingSession(
         phase = Phase.Stopping(reason, elapsedMs)
         // The recorder may take a while to finish, and no more room is needed.
         current.roomJob?.cancel()
-        if (reason == StopReason.CameraLost) current.reportCameraProblem(CameraProblem.Unknown)
+        if (reason == StopReason.CameraLost && !isReopening.value) current.reportCameraProblem(CameraProblem.Unknown)
         startTimeout(STOP_TIMEOUT) {
             current.reportCameraProblem(CameraProblem.Timeout)
             recorder.closeCamera()
@@ -402,6 +433,7 @@ class RecordingSession(
                 recorder.closeCamera()
                 openCamera()
             }
+            isReopening.value -> awaitOpening()
             else -> phase = Phase.Ready
         }
     }
@@ -412,6 +444,7 @@ class RecordingSession(
         when (event) {
             is RecorderEvent.CameraReady -> onCameraReady(event.zoom)
             is RecorderEvent.CameraFailed -> onCameraFailed(event.problem)
+            RecorderEvent.CameraReopens -> onCameraReopens()
             is RecorderEvent.Started -> if (isCurrent(event.draftId)) onStarted(event.sound)
             is RecorderEvent.Progress -> if (isCurrent(event.draftId)) onProgress(event.durationMs, event.sound)
             is RecorderEvent.ClipStarted -> if (isCurrent(event.draftId)) onClipStarted(event.clip)
@@ -422,9 +455,17 @@ class RecordingSession(
 
     private fun isCurrent(draftId: String) = activeAttempt()?.draft?.id == draftId
 
+    /** During a start or a recording this only matters for what follows: see [awaitCamera] and [settle]. */
+    private fun onCameraReopens() {
+        isReopening.value = true
+        attempt?.forgetCameraProblem()
+        if (phase == Phase.Opening || phase == Phase.Ready) awaitOpening()
+    }
+
     private fun onCameraReady(capabilities: ZoomCapabilities) {
-        if (phase != Phase.Opening) return
-        timeout?.cancel()
+        val isOpening = phase == Phase.Opening
+        if (!isOpening && !isReopening.value) return
+        isReopening.value = false
         val usesBothCameras = openedConfig?.dualLayout != null
         val current = when (val zoom = wantedZoom) {
             is Zoom.Ratio -> Zoom.Ratio(capabilities.clamp(zoom.value))
@@ -433,10 +474,17 @@ class RecordingSession(
         // With both cameras the wide lens is only unavailable for now, so the choice is kept.
         if (wantedZoom is Zoom.WideLens && !usesBothCameras) wantedZoom = current
         _state.value = _state.value.copy(zoom = ZoomState(current, capabilities))
-        settle(cameraProblem = null)
+        if (isOpening) {
+            timeout?.cancel()
+            settle(cameraProblem = null)
+        } else if (current is Zoom.Ratio) {
+            // A start waits for the camera, and the zoom could be changed while there was none to take it.
+            recorder.setZoomRatio(current.value)
+        }
     }
 
     private fun onCameraFailed(problem: CameraProblem) {
+        isReopening.value = false
         when (phase) {
             Phase.Opening, Phase.Ready -> closeCamera(Phase.Failed(problem))
             Phase.Starting, is Phase.Recording, is Phase.Stopping -> {
