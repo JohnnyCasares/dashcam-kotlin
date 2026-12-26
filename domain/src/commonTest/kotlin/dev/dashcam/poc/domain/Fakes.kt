@@ -106,11 +106,11 @@ class FakeRecordingRepository(private val calls: MutableList<String> = mutableLi
         return recordings.value.orEmpty().mapTo(mutableSetOf()) { it.tripId } + unlistedTrips
     }
 
-    override suspend fun createDraft(): RecordingDraft {
+    override suspend fun createDraft(tripId: Long?): RecordingDraft {
         draftGate?.await()
         draftError?.let { throw it }
         calls += "createDraft"
-        return RecordingDraft("draft${++draftCount}", tripId = TRIP)
+        return RecordingDraft("draft${++draftCount}", tripId ?: TRIP)
     }
 
     override suspend fun commit(draft: RecordingDraft): Recording? {

@@ -24,6 +24,9 @@ class TripClock(
         trip = Trip(tripId, tripId - sinceStartMs())
     }
 
+    /** Now, in the time of this trip. Null unless it is the latest one. */
+    fun nowIn(tripId: Long): Long? = startOfPhoneMs(tripId)?.plus(sinceStartMs())
+
     /** When the phone was started, in the time of this trip. Null unless it is the latest one. */
     fun startOfPhoneMs(tripId: Long): Long? = trip?.takeIf { it.id == tripId }?.startOfPhoneMs
 }

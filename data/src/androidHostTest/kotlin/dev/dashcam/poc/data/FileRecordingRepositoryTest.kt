@@ -1,6 +1,7 @@
 package dev.dashcam.poc.data
 
 import dev.dashcam.poc.domain.LateCommit
+import dev.dashcam.poc.domain.RecorderEvent
 import dev.dashcam.poc.domain.RecordingDraft
 import java.io.File
 import java.io.IOException
@@ -105,6 +106,29 @@ class FileRecordingRepositoryTest {
         clock -= 900_000
         sinceStart += 10_000
         assertEquals(1_010_001, tripClock.startOfPhoneMs(draft.tripId)!! + sinceStart)
+    }
+
+    @Test
+    fun aTripCanGoOnWithAnotherRecording() = runTest {
+        val repository = repository()
+        val first = repository.createDraft()
+        // The phone's clock is set back, which the time of a trip does not follow.
+        clock -= 500_000
+        sinceStart += 8_000
+        val second = repository.createDraft(first.tripId)
+        assertEquals(first.tripId, second.tripId)
+        assertEquals(ClipName(first.tripId + 8_000, first.tripId), ClipName.parse(second.id))
+        assertTrue(second.id in files.openDrafts)
+        assertEquals(first.tripId + 8_000, tripClock.nowIn(first.tripId))
+
+        val events = mutableListOf<RecorderEvent>()
+        val clips = TripClips(second.id, files, events::add)
+        assertEquals(second, clips.first)
+        val next = clips.start(startUs = 60_000_000) { clip, _ -> clip }
+        assertEquals(ClipName(first.tripId + 68_000, first.tripId), ClipName.parse(next.id))
+        assertEquals(listOf<RecorderEvent>(RecorderEvent.ClipStarted(second.id, next)), events)
+        files.pending(second.id).writeText("10")
+        assertEquals(first.tripId, repository.commit(second)?.tripId)
     }
 
     @Test

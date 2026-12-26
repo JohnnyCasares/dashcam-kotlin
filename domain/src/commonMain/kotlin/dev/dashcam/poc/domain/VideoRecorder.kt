@@ -67,4 +67,16 @@ sealed interface RecorderEvent {
     data class Finished(val draftId: String, val cause: FinishCause) : RecorderEvent
 }
 
-enum class FinishCause { Requested, StorageFull, SourceLost, EncoderError, NoData }
+enum class FinishCause {
+    Requested,
+    StorageFull,
+    SourceLost,
+    EncoderError,
+    NoData,
+
+    /**
+     * Fewer pictures were asked for and none came, for no other known reason. The recorder opens the camera again with
+     * the usual rate, see [RecorderEvent.CameraReopens].
+     */
+    NothingAtLowRate,
+}

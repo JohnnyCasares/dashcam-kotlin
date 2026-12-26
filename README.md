@@ -145,7 +145,8 @@ you keep in `recordings-kept` next to it. Both are reachable over USB or `adb pu
 - The lens cannot be changed during a recording.
 - Not every camera can do 15 pictures per second, and the setting is hidden then. Front and rear together need two cameras
   that can. If the camera does not work with them, Settings says so, and it records with 30 until the app is started
-  again. If a recording got no pictures at all and none with 15 has worked before, it stays with 30 until the app or
+  again. If a recording gets no pictures at all in its first seconds, it starts again by itself with 30, once, as part of
+  the same trip; 5 to 10 seconds are missing then. If none with 15 has worked before, it stays with 30 until the app or
   Android is updated. Choosing 15 once more in Settings tries it again at once. One slow start of the camera is forgiven.
 - Recording with both cameras was tested only on an emulator, so its frame rate, heat and battery use on a real
   phone are unknown. If one camera fails, the recording ends and is saved. A rear camera that

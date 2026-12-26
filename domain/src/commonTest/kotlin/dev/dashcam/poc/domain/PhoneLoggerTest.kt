@@ -52,6 +52,20 @@ class PhoneLoggerTest {
     private fun events() = rows().map { it.event }
 
     @Test
+    fun aTripThatGoesOnWithAnotherRecordingIsLoggedToTheEnd() = loggerTest {
+        record(0)
+        stop(0)
+        session.value = SessionState(Phase.Starting, currentTripId = TRIP)
+        runCurrent()
+        record(0)
+        record(30_000)
+        stop(31_000)
+        saved()
+        val (start, regular, stop) = Triple(PhoneLogEvent.Start, PhoneLogEvent.Regular, PhoneLogEvent.Stop)
+        assertEquals(listOf(start, stop, start, regular, stop), events())
+    }
+
+    @Test
     fun writesARowAtTheStartEveryThirtySecondsAndAtTheEnd() = loggerTest {
         session.value = SessionState(Phase.Starting, currentTripId = TRIP)
         runCurrent()

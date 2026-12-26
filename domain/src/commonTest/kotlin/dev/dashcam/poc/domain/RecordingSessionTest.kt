@@ -1563,7 +1563,7 @@ class RecordingSessionTest {
             FinishCause.NoData to StopReason.Error,
             FinishCause.Requested to StopReason.Error,
         )
-        assertEquals(FinishCause.entries.toSet(), expected.keys)
+        assertEquals(FinishCause.entries.toSet(), expected.keys + FinishCause.NothingAtLowRate)
         expected.forEach { (cause, reason) ->
             listOf(true, false).forEach { hadStarted ->
                 val recorder = FakeVideoRecorder()
@@ -1590,6 +1590,153 @@ class RecordingSessionTest {
                 }
             }
         }
+    }
+
+    /** What the recorder says when it opens the camera in the usual way after a recording without a picture. */
+    private fun Harness.nothingCame(draftId: String = DRAFT) {
+        recorder.emit(CameraReopens)
+        emit(Finished(draftId, FinishCause.NothingAtLowRate))
+    }
+
+    @Test
+    fun aRecordingWithoutPicturesStartsAgainInTheSameTrip() = sessionTest {
+        toRecording()
+        leaveApp()
+        pass(5_000)
+        assertEquals(Phase.Stopping(StopReason.CameraLost, 0), phase)
+        nothingCame()
+        assertEquals(Phase.Starting, phase)
+        assertNull(notice, "Not before it is true")
+        pass(3_000)
+        assertEquals(1, recorder.started.size)
+        emit(CameraReady(zoomRange))
+        assertEquals(listOf(DRAFT to true, SECOND to true), recorder.started)
+        emit(Started(SECOND, RecordedSound.On))
+        assertEquals(recording(0), phase)
+        assertEquals(Notice.StartedAgain, notice)
+        assertEquals(TRIP, session.state.value.currentTripId)
+        assertEquals(0, background.releaseCount)
+        assertEquals(1, background.acquiredWithAudio.size)
+
+        emit(Progress(SECOND, 4_000, RecordedSound.On))
+        assertEquals(recording(4_000), phase)
+        stop()
+        emit(Finished(SECOND, FinishCause.Requested))
+        assertEquals(listOf(DRAFT, SECOND), repository.committed)
+        assertEquals(Notice.Saved(StopReason.User), notice)
+        assertEquals(Phase.CameraOff, phase)
+        assertEquals(1, background.releaseCount)
+    }
+
+    @Test
+    fun aRecordingThatEndsByItselfWithoutPicturesStartsAgainToo() = sessionTest {
+        toRecording()
+        emit(CameraFailed(CameraProblem.Unknown))
+        nothingCame()
+        emit(CameraReady(zoomRange))
+        emit(Started(SECOND, RecordedSound.On))
+        assertEquals(recording(0), phase)
+        stop()
+        emit(Finished(SECOND, FinishCause.Requested))
+        assertEquals(Phase.Ready, phase, "The failure of the camera is over")
+    }
+
+    @Test
+    fun itStartsAgainOnlyOnce() = sessionTest {
+        repository.emptyClips += setOf(DRAFT, SECOND)
+        toRecording()
+        nothingCame()
+        emit(CameraReady(zoomRange))
+        emit(Started(SECOND, RecordedSound.On))
+        nothingCame(SECOND)
+        assertEquals(Notice.NotSaved(StopReason.CameraLost), notice)
+        assertEquals(2, repository.draftCount)
+        assertEquals(1, background.releaseCount)
+        assertNull(session.state.value.currentTripId)
+    }
+
+    @Test
+    fun itDoesNotStartAgainAgainstTheUser() = sessionTest {
+        toRecording()
+        stop()
+        nothingCame()
+        assertEquals(Notice.Saved(StopReason.User), notice)
+        emit(CameraReady(zoomRange))
+
+        start()
+        emit(Started(SECOND, RecordedSound.On))
+        pass(5_000)
+        assertEquals(Phase.Stopping(StopReason.CameraLost, 0), phase)
+        stop()
+        nothingCame(SECOND)
+        assertEquals(Notice.Saved(StopReason.CameraLost), notice)
+        assertEquals(2, repository.draftCount)
+    }
+
+    @Test
+    fun aStopWhileItStartsAgainSavesWhatThereIs() = sessionTest {
+        toRecording()
+        nothingCame()
+        stop()
+        assertEquals(Notice.Saved(StopReason.User), notice)
+        assertEquals(listOf(DRAFT, SECOND), repository.committed)
+        assertEquals(Phase.Opening, phase)
+        assertEquals(1, background.releaseCount)
+        emit(CameraReady(zoomRange))
+        assertEquals(Phase.Ready, phase)
+        assertEquals(1, recorder.started.size)
+    }
+
+    @Test
+    fun withoutPermitItDoesNotStartAgainBehindAnotherApp() = sessionTest {
+        background.isAvailable = false
+        toStarting()
+        emit(Started(DRAFT, RecordedSound.On))
+        pass(5_000)
+        leaveApp()
+        nothingCame()
+        assertEquals(Notice.Saved(StopReason.CameraLost), notice)
+        assertEquals(Phase.CameraOff, phase)
+        assertEquals(1, repository.draftCount)
+
+        returnToApp()
+        emit(CameraReady(zoomRange))
+        start()
+        nothingCame(SECOND)
+        leaveApp()
+        assertEquals(Notice.Saved(StopReason.Background), notice)
+        assertEquals(1 + 1, recorder.started.size)
+    }
+
+    @Test
+    fun ifTheCameraDoesNotComeBackTheUserIsTold() = sessionTest {
+        toRecording()
+        nothingCame()
+        emit(CameraFailed(CameraProblem.InUse))
+        assertEquals(Notice.Saved(StopReason.CameraLost), notice)
+        assertEquals(Phase.Failed(CameraProblem.InUse), phase)
+
+        session.retry()
+        emit(CameraReady(zoomRange))
+        start()
+        emit(Started("draft3", RecordedSound.On))
+        nothingCame("draft3")
+        pass(15_000)
+        assertEquals(Notice.Saved(StopReason.CameraLost), notice)
+        assertEquals(Phase.Failed(CameraProblem.Timeout), phase)
+        assertEquals(2, background.releaseCount)
+    }
+
+    @Test
+    fun ifStorageFailsItDoesNotStartAgain() = sessionTest {
+        toRecording()
+        repository.draftError = IllegalStateException("gone")
+        nothingCame()
+        assertEquals(Notice.Saved(StopReason.Error), notice)
+        assertEquals(1, background.releaseCount)
+        repository.draftError = null
+        emit(CameraReady(zoomRange))
+        assertEquals(Phase.Ready, phase)
     }
 
     @Test
@@ -2102,5 +2249,6 @@ class RecordingSessionTest {
 
     private companion object {
         const val DRAFT = "draft1"
+        const val SECOND = "draft2"
     }
 }

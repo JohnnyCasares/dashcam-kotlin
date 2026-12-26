@@ -278,6 +278,12 @@ object Strings {
         CoolLevel.VeryHot -> "Phone is very hot. If you can stop: out of the sun, unplug it, darker screen"
     }
 
+    /** What the notification says besides that it records. Null if there is nothing to tell. */
+    fun recordingNotes(notice: Notice?, heat: CoolLevel): String? =
+        listOfNotNull(heat(heat), notice?.takeIf { it == Notice.StartedAgain }?.let(::notice))
+            .joinToString("\n")
+            .ifEmpty { null }
+
     fun recordingTime(time: String) = "Recording $time"
 
     fun qualityName(quality: VideoQuality) = when (quality) {
@@ -418,6 +424,7 @@ object Strings {
         is Notice.SavedLater -> outcome(notice) + madeRoom(notice.space)
         is Notice.StorageLowCannotStart -> outcome(notice) + madeRoom(notice.space)
         is Notice.StorageUnavailable -> outcome(notice) + madeRoom(notice.space)
+        Notice.StartedAgain -> outcome(notice)
         is Notice.StartCancelled -> madeRoom(notice.space).trim()
     }
 
@@ -450,6 +457,9 @@ object Strings {
             null -> "Not enough free space. Delete some videos to record."
         }
         is Notice.StorageUnavailable -> STORAGE_UNAVAILABLE
+        Notice.StartedAgain ->
+            "The camera delivered no pictures at first, so the recording began again with the usual number of " +
+                "pictures per second. A few seconds are missing."
         is Notice.StartCancelled -> ""
     }
 }

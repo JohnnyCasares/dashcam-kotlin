@@ -118,8 +118,9 @@ class PhoneLogger(
                         nextMs = phase.elapsedMs + INTERVAL_MS
                         causes.trySend(Cause(if (due == null) PhoneLogEvent.Start else PhoneLogEvent.Regular, phase))
                     }
-                    phase !is Phase.Recording && due != null && due != Long.MAX_VALUE -> {
-                        nextMs = Long.MAX_VALUE
+                    phase !is Phase.Recording && due != null -> {
+                        // The same trip can go on with another recording.
+                        nextMs = null
                         causes.trySend(Cause(PhoneLogEvent.Stop, phase))
                     }
                 }

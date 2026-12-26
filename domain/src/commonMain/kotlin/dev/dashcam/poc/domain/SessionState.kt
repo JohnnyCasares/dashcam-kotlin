@@ -64,6 +64,9 @@ sealed interface Notice {
     data class StorageLowCannotStart(val space: SpaceReport = SpaceReport()) : Notice
     data class StorageUnavailable(val space: SpaceReport = SpaceReport()) : Notice
 
+    /** The camera delivered nothing at the lower picture rate, so the trip goes on with the usual one. */
+    data object StartedAgain : Notice
+
     /** Only worth telling because videos were already deleted for it. */
     data class StartCancelled(val space: SpaceReport) : Notice
 }

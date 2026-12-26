@@ -60,13 +60,14 @@ class FileRecordingRepository(
         mutex.withLock { clipNames().mapTo(mutableSetOf()) { it.tripStartEpochMs } }
     }
 
-    override suspend fun createDraft(): RecordingDraft = withContext(io) {
+    override suspend fun createDraft(tripId: Long?): RecordingDraft = withContext(io) {
         mutex.withLock {
-            val startEpochMs = unusedStart()
-            val id = ClipName(startEpochMs).toFileName()
+            val startEpochMs = unusedStart(from = tripId?.let(clock::nowIn) ?: clock.now())
+            val name = ClipName(startEpochMs, tripStartEpochMs = tripId ?: startEpochMs)
+            val id = name.toFileName()
             files.openDrafts += id
-            clock.start(startEpochMs)
-            RecordingDraft(id, tripId = startEpochMs)
+            if (tripId == null) clock.start(startEpochMs)
+            RecordingDraft(id, name.tripStartEpochMs)
         }
     }
 
@@ -237,10 +238,10 @@ class FileRecordingRepository(
         )
     }
 
-    /** Now, or as soon after as no other clip or trip claims; the clock may have been set back. */
-    private fun unusedStart(): Long {
+    /** [from], or as soon after as no other clip or trip claims; the clock may have been set back. */
+    private fun unusedStart(from: Long): Long {
         val used = clipNames().flatMapTo(mutableSetOf()) { listOf(it.startEpochMs, it.tripStartEpochMs) }
-        return generateSequence(clock.now()) { it + 1 }.first { it !in used }
+        return generateSequence(from) { it + 1 }.first { it !in used }
     }
 
     /** Finished, waiting to be saved, and still being written. */

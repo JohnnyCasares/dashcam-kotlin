@@ -50,7 +50,7 @@ class RecordingSession(
     private val limits: RecordingLimits = RecordingLimits(),
 ) {
     /** One press of the record button, until its files are saved or discarded. */
-    private class Attempt {
+    private class Attempt(val canRecordSound: Boolean) {
         /** The first clip; the recorder names the whole recording after it. */
         var draft: RecordingDraft? = null
 
@@ -75,6 +75,10 @@ class RecordingSession(
 
         /** The files are being saved or discarded; nothing can change the outcome any more. */
         var isFinishing = false
+
+        /** See [startAgain]. False as soon as somebody wants the recording to end. */
+        var canStartAgain = true
+        var hasStartedAgain = false
 
         /** One failure can be reported several times; the first specific cause is the useful one. */
         fun reportCameraProblem(problem: CameraProblem) {
@@ -133,8 +137,8 @@ class RecordingSession(
         val current = activeAttempt() ?: return
         when {
             // Already ending, for a reason of its own.
-            phase is Phase.Stopping -> Unit
-            !current.isRecorderStarted -> cancelPreparation(current)
+            phase is Phase.Stopping -> if (current.background != Background.Held) current.canStartAgain = false
+            !current.isRecorderStarted -> giveUp(current, StopReason.Background)
             current.background != Background.Held -> requestStop(StopReason.Background)
         }
     }
@@ -142,16 +146,20 @@ class RecordingSession(
     /** With sound if the user wants it and [canRecordSound], which is the permission. */
     fun start(canRecordSound: Boolean) {
         if (phase != Phase.Ready) return
-        val current = Attempt()
+        val current = Attempt(canRecordSound)
         attempt = current
         _state.value = _state.value.copy(phase = Phase.Starting, notice = null)
         expectStorage(current)
         val previous = preparation
-        preparation = scope.launch { prepare(current, canRecordSound, previous) }
+        preparation = scope.launch { prepare(current, previous) }
     }
 
     fun stop() {
-        if (phase == Phase.Starting || phase is Phase.Recording) requestStop(StopReason.User)
+        if (phase == Phase.Starting || phase is Phase.Recording) {
+            requestStop(StopReason.User)
+        } else {
+            activeAttempt()?.canStartAgain = false
+        }
     }
 
     /** A ratio applies at once, also while recording. The lens can only change between recordings. */
@@ -219,7 +227,7 @@ class RecordingSession(
         startTimeout(START_TIMEOUT) { cancelPreparation(current, Notice::StorageUnavailable) }
 
     /** The attempt can be cancelled at every suspension, so each one is followed by a check. */
-    private suspend fun prepare(current: Attempt, canRecordSound: Boolean, previous: Job?) {
+    private suspend fun prepare(current: Attempt, previous: Job?) {
         val draft = try {
             var freeBytes = repository.freeBytes()
             if (freeBytes < limits.minFreeToStart && !current.isFinishing) {
@@ -262,25 +270,66 @@ class RecordingSession(
         if (current.isFinishing) return
         current.background = Background.Requested
         val wantsSound = settings.value.recordSound
-        val isHeld = background.acquire(canRecordSound && wantsSound)
+        val isHeld = background.acquire(current.canRecordSound && wantsSound)
         awaitCamera(current)
         if (current.isFinishing) {
             background.release()
             return
         }
         current.background = if (isHeld) Background.Held else Background.Unavailable
+        startRecorder(current, draft, wantsSound && settings.value.recordSound)
+    }
+
+    private fun startRecorder(current: Attempt, draft: RecordingDraft, wantsSound: Boolean) {
         current.isRecorderStarted = true
-        current.wasSoundWanted = wantsSound && settings.value.recordSound
+        current.wasSoundWanted = wantsSound
         _state.value = _state.value.copy(currentTripId = draft.tripId)
-        recorder.start(draft, canRecordSound && current.wasSoundWanted, settings.value.clipLength.duration)
+        recorder.start(draft, current.canRecordSound && wantsSound, settings.value.clipLength.duration)
     }
 
     private fun expectStart(current: Attempt) = startTimeout(START_TIMEOUT) {
         if (current.isRecorderStarted) {
             requestStop(StopReason.Error)
         } else {
-            cancelPreparation(current) { Notice.NotSaved(StopReason.Error, it) }
+            giveUp(current, StopReason.Error) { Notice.NotSaved(StopReason.Error, it) }
         }
+    }
+
+    /**
+     * The camera delivered nothing at the lower picture rate and is being opened with the usual one. With another app in
+     * front nobody would see that the recording has ended, so the trip goes on by itself, but only once.
+     */
+    private fun startAgain(current: Attempt) {
+        current.canStartAgain = false
+        current.hasStartedAgain = true
+        current.isRecorderStarted = false
+        current.nextStorageCheckMs = STORAGE_CHECK_INTERVAL_MS
+        phase = Phase.Starting
+        expectStart(current)
+        val endedClips = current.openClips.toList()
+        current.openClips.clear()
+        // Usually without any footage, and then dropped.
+        current.clipJobs += scope.launch { endedClips.forEach { commit(current, it) } }
+        preparation = scope.launch { prepareAgain(current) }
+    }
+
+    private suspend fun prepareAgain(current: Attempt) {
+        val draft = try {
+            repository.createDraft(current.draft?.tripId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            giveUp(current, StopReason.Error)
+            return
+        }
+        if (current.isFinishing) {
+            discard(draft)
+            return
+        }
+        current.draft = draft
+        current.openClips += draft
+        awaitCamera(current)
+        if (!current.isFinishing) startRecorder(current, draft, settings.value.recordSound)
     }
 
     /** The user could start before it was known that the camera is not ready after all. */
@@ -289,17 +338,20 @@ class RecordingSession(
         startTimeout(OPEN_TIMEOUT) {
             current.reportCameraProblem(CameraProblem.Timeout)
             isReopening.value = false
-            cancelPreparation(current)
+            giveUp(current, StopReason.CameraLost)
         }
         // A cancelled attempt changes the state as well, and must not keep its permit until the camera is ready.
         combine(isReopening, _state) { isReopening, _ -> !isReopening || current.isFinishing }.first { it }
         if (!current.isFinishing) expectStart(current)
     }
 
-    private fun cancelPreparation(
-        current: Attempt,
-        notice: (SpaceReport) -> Notice? = { space -> Notice.StartCancelled(space).takeIf { space.deletedClips > 0 } },
-    ) {
+    /** Ends an attempt whose recorder does not run. If it did before, there can be something to save. */
+    private fun giveUp(current: Attempt, reason: StopReason, notice: (SpaceReport) -> Notice? = ::startCancelled) =
+        if (current.hasStartedAgain) save(current, reason) else cancelPreparation(current, notice)
+
+    private fun startCancelled(space: SpaceReport) = Notice.StartCancelled(space).takeIf { space.deletedClips > 0 }
+
+    private fun cancelPreparation(current: Attempt, notice: (SpaceReport) -> Notice?) {
         finish(current) {
             current.draft?.let { discard(it) }
             notice(endMakingRoom(current))
@@ -319,7 +371,7 @@ class RecordingSession(
     private fun requestStop(reason: StopReason) {
         val current = activeAttempt() ?: return
         if (!current.isRecorderStarted) {
-            cancelPreparation(current)
+            giveUp(current, reason)
             return
         }
         enterStopping(current, reason)
@@ -493,7 +545,7 @@ class RecordingSession(
                 when {
                     current.isFinishing || phase is Phase.Stopping -> Unit
                     current.isRecorderStarted -> requestStop(StopReason.CameraLost)
-                    else -> cancelPreparation(current)
+                    else -> giveUp(current, StopReason.CameraLost)
                 }
             }
             Phase.CameraOff, is Phase.Failed -> Unit
@@ -503,6 +555,7 @@ class RecordingSession(
     private fun onStarted(sound: RecordedSound) {
         val current = activeAttempt() ?: return
         if (phase != Phase.Starting) return
+        if (current.hasStartedAgain) _state.value = _state.value.copy(notice = Notice.StartedAgain)
         phase = Phase.Recording(
             elapsedMs = 0,
             sound = soundOf(current, sound),
@@ -530,13 +583,18 @@ class RecordingSession(
     private fun onFinished(cause: FinishCause) {
         val current = activeAttempt() ?: return
         val stopping = phase as? Phase.Stopping
+        val isFailure = stopping == null || stopping.reason == StopReason.CameraLost || stopping.reason == StopReason.Error
+        if (cause == FinishCause.NothingAtLowRate && isFailure && current.canStartAgain) {
+            startAgain(current)
+            return
+        }
         if (stopping != null) {
             save(current, stopping.reason)
             return
         }
         val reason = when (cause) {
             FinishCause.StorageFull -> StopReason.LowStorage
-            FinishCause.SourceLost -> StopReason.CameraLost
+            FinishCause.SourceLost, FinishCause.NothingAtLowRate -> StopReason.CameraLost
             FinishCause.Requested, FinishCause.EncoderError, FinishCause.NoData -> StopReason.Error
         }
         enterStopping(current, reason)

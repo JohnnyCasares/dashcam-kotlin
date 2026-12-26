@@ -15,6 +15,7 @@ import dev.dashcam.poc.DashCamApplication
 import dev.dashcam.poc.domain.CoolLevel
 import dev.dashcam.poc.domain.Phase
 import dev.dashcam.poc.domain.Sound
+import dev.dashcam.poc.presentation.Strings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -148,15 +149,15 @@ class RecordingService : Service() {
 
     private suspend fun updateNotification(container: AppContainer) {
         combine(container.dependencies.session.state, container.heatWatch.state) { session, heat ->
-            session.phase to (heat?.level ?: CoolLevel.Normal)
+            session.phase to Strings.recordingNotes(session.notice, heat?.level ?: CoolLevel.Normal)
         }
-            .distinctUntilChangedBy { (phase, heat) -> Triple(phase::class, (phase as? Phase.Recording)?.sound, heat) }
-            .collect { (phase, heat) ->
+            .distinctUntilChangedBy { (phase, text) -> Triple(phase::class, (phase as? Phase.Recording)?.sound, text) }
+            .collect { (phase, text) ->
                 val updated = when (phase) {
                     is Phase.Recording -> container.notifications.recording(
                         sound = phase.sound,
                         startedAtEpochMs = System.currentTimeMillis() - phase.elapsedMs,
-                        heat = heat,
+                        text = text,
                     )
                     is Phase.Stopping -> container.notifications.saving()
                     else -> return@collect

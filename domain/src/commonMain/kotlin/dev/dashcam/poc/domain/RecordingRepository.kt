@@ -21,7 +21,7 @@ interface RecordingRepository {
     suspend fun tripIds(): Set<Long>
 
     /** Throws if storage is unavailable. */
-    suspend fun createDraft(): RecordingDraft
+    suspend fun createDraft(tripId: Long? = null): RecordingDraft
 
     /**
      * Moves a finished draft into the gallery. Returns null if it held nothing worth keeping.

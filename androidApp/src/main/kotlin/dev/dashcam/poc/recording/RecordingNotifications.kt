@@ -9,7 +9,6 @@ import android.content.Intent
 import android.os.Build
 import dev.dashcam.poc.MainActivity
 import dev.dashcam.poc.R
-import dev.dashcam.poc.domain.CoolLevel
 import dev.dashcam.poc.domain.Sound
 import dev.dashcam.poc.presentation.Strings
 
@@ -36,8 +35,8 @@ class RecordingNotifications(private val context: Context) : RecordingAlerts.Ale
     }
 
     /** Android counts the elapsed time from [startedAtEpochMs] itself, so this needs no updates. */
-    fun recording(sound: Sound, startedAtEpochMs: Long, heat: CoolLevel = CoolLevel.Normal): Notification =
-        ongoing(Strings.recording(sound), Strings.heat(heat))
+    fun recording(sound: Sound, startedAtEpochMs: Long, text: String? = null): Notification =
+        ongoing(Strings.recording(sound), text)
             .setWhen(startedAtEpochMs)
             .setShowWhen(true)
             .setUsesChronometer(true)

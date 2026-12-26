@@ -56,6 +56,7 @@ class RecordingAlertsTest {
             Notice.NotSaved(StopReason.User),
             Notice.StorageLowCannotStart(),
             Notice.StorageUnavailable(),
+            Notice.StartedAgain,
             Notice.StartCancelled(SpaceReport(deletedClips = 1)),
         )
         (alerting + silent).forEach { end(it) }

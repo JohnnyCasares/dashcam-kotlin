@@ -145,7 +145,7 @@ class FakeRecordingRepository : RecordingRepository {
     }
 
     override suspend fun tripIds() = stored.mapTo(mutableSetOf()) { it.tripId }
-    override suspend fun createDraft() = RecordingDraft("draft", tripId = 1)
+    override suspend fun createDraft(tripId: Long?) = RecordingDraft("draft", tripId = 1)
     override suspend fun commit(draft: RecordingDraft) = recording(draft.id)
     override suspend fun discard(draft: RecordingDraft) = Unit
     override suspend fun recoverInterrupted() = 0

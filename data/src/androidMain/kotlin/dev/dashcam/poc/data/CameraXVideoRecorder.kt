@@ -776,9 +776,7 @@ class CameraXVideoRecorder(
                 }
                 is VideoRecordEvent.Finalize -> {
                     if (event.hasError()) Log.w(TAG, "Recording ended with error ${event.error}", event.cause)
-                    val cause = finishCauseFor(event.error)
-                    onFinalized(draft, cause)
-                    emit(RecorderEvent.Finished(draft.id, cause))
+                    emit(RecorderEvent.Finished(draft.id, onFinalized(draft, finishCauseFor(event.error))))
                 }
             }
         }
@@ -789,18 +787,21 @@ class CameraXVideoRecorder(
         if (open.request.pictureRate != null) open.request.lowRate.onPictures()
     }
 
-    private fun onFinalized(draft: RecordingDraft, cause: FinishCause) {
-        val recording = activeRecording?.takeIf { it.draftId == draft.id } ?: return
+    /** Why it has really ended. */
+    private fun onFinalized(draft: RecordingDraft, cause: FinishCause): FinishCause {
+        val recording = activeRecording?.takeIf { it.draftId == draft.id } ?: return cause
         activeRecording = null
         val open = recording.camera
         val endedByItself = !recording.isStopped && cause != FinishCause.StorageFull
         if (!hasNoPicturesAtLowRate(recording, endedByItself)) {
             if (open.isOutdated && camera === open) openAgain(open.config) else applyRotation()
-            return
+            return cause
         }
         Log.w(TAG, "No pictures came when fewer were asked for, opening the camera as usual")
         open.request.lowRate.onNoPictures()
-        if (camera === open) openAgain(open.config)
+        if (camera !== open) return cause
+        openAgain(open.config)
+        return FinishCause.NothingAtLowRate
     }
 
     private fun hidesProgress(open: OpenCamera) = overrides.hidesLowRatePictures && open.request.pictureRate != null

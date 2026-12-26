@@ -48,6 +48,10 @@ class RecordingAlerts(
         is Notice.Saved -> notice.reason != StopReason.User
         is Notice.NotSaved -> notice.reason != StopReason.User
         is Notice.SavedLater -> true
-        is Notice.StorageLowCannotStart, is Notice.StorageUnavailable, is Notice.StartCancelled -> false
+        is Notice.StorageLowCannotStart,
+        is Notice.StorageUnavailable,
+        Notice.StartedAgain,
+        is Notice.StartCancelled,
+        -> false
     }
 }
