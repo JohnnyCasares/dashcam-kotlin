@@ -64,7 +64,9 @@ class FakeVideoRecorder : VideoRecorder {
     var isOpen = false
     var openCount = 0
     var lastConfig: CameraConfig? = null
-    var openResult: RecorderEvent =
+
+    /** Null: it is still opening. */
+    var openResult: RecorderEvent? =
         RecorderEvent.CameraReady(ZoomCapabilities(min = 1f, max = 10f, hasWideLens = true))
     val zoomRatios = mutableListOf<Float>()
     var recordingWithAudio: Boolean? = null
@@ -75,7 +77,8 @@ class FakeVideoRecorder : VideoRecorder {
         openCount++
         lastConfig = config
         val ready = openResult as? RecorderEvent.CameraReady
-        channel.trySend(ready?.copy(picturesPerSecond = 15.takeIf { config.pictureRate == PictureRate.Low }) ?: openResult)
+        val result = ready?.copy(picturesPerSecond = 15.takeIf { config.pictureRate == PictureRate.Low }) ?: openResult
+        result?.let(channel::trySend)
     }
 
     override fun setZoomRatio(ratio: Float) {

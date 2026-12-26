@@ -11,7 +11,14 @@ data class SessionState(
     val isStartingAgain: Boolean = false,
     /** Null unless a hot phone changes how many pictures are recorded. */
     val coolRate: CoolRate? = null,
-)
+) {
+    /** "Record" was pressed before the camera was ready. */
+    val isWaitingForCamera: Boolean
+        get() = phase == Phase.Starting && zoom == null && !isStartingAgain
+
+    val canStop: Boolean
+        get() = phase is Phase.Recording || isStartingAgain || isWaitingForCamera
+}
 
 /** Fewer pictures without the user having chosen them. */
 data class CoolRate(

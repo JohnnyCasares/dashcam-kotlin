@@ -44,6 +44,16 @@ class MainActivity : ComponentActivity() {
         container.setAppVisible(true)
     }
 
+    override fun onResume() {
+        super.onResume()
+        container.setInFront(true)
+    }
+
+    override fun onPause() {
+        container.setInFront(false)
+        super.onPause()
+    }
+
     override fun onStop() {
         container.setAppVisible(false)
         super.onStop()

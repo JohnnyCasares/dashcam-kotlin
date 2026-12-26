@@ -154,6 +154,9 @@ class AppContainer(context: Context, limits: RecordingLimits, recorderOverrides:
         scope.launch { loadRecordings() }
     }
 
+    /** Resumed, and not only visible. */
+    fun setInFront(isInFront: Boolean) = recorder.setInFront(isInFront)
+
     fun setAppVisible(visible: Boolean) {
         isAppVisible.value = visible
         recorder.setAppVisible(visible)

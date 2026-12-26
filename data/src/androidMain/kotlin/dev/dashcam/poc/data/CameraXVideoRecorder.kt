@@ -65,7 +65,6 @@ import dev.dashcam.poc.domain.ZoomCapabilities
 import dev.dashcam.poc.domain.closestIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -197,10 +196,10 @@ class CameraXVideoRecorder(
 
     private val cameraLifecycle = CameraLifecycle()
     private val displayManager = context.getSystemService(DisplayManager::class.java)
-    private val _displayRotation = MutableStateFlow(readDisplayRotation())
+    private val rotation = FrontRotation { displayManager.getDisplay(Display.DEFAULT_DISPLAY).rotation }
 
-    /** A `Surface.ROTATION_` value; up to date while the camera is open. */
-    val displayRotation: StateFlow<Int> = _displayRotation.asStateFlow()
+    /** A `Surface.ROTATION_` value; up to date while the app is in front. */
+    val displayRotation: StateFlow<Int> = rotation.value
 
     /** Set before binding, because a bind that fails still has to be undone. */
     private var boundProvider: ProcessCameraProvider? = null
@@ -213,8 +212,7 @@ class CameraXVideoRecorder(
 
     private var activeRecording: ActiveRecording? = null
 
-    /** Waits until the app has been away for a while. */
-    private var hidingPreview: Job? = null
+    private val unseenPreview = UnseenPreview(scope, ::hidePreview)
 
     /** Of the recording in progress; null does not split it. Read on the thread of CameraX's recorder. */
     @Volatile
@@ -241,7 +239,7 @@ class CameraXVideoRecorder(
         override fun onDisplayRemoved(displayId: Int) = Unit
         override fun onDisplayChanged(displayId: Int) {
             if (displayId != Display.DEFAULT_DISPLAY) return
-            _displayRotation.value = readDisplayRotation()
+            rotation.onDisplayChanged()
             applyRotation()
         }
     }
@@ -339,29 +337,35 @@ class CameraXVideoRecorder(
         boundProvider = null
         camera?.states?.forEach { it.state.removeObserver(it.observer) }
         camera = null
-        displayManager.unregisterDisplayListener(rotationListener)
         // Two cameras cannot be released in any other way, and nothing else uses the camera here.
         provider.unbindAll()
         cameraLifecycle.moveTo(Lifecycle.State.CREATED)
         _previewStream.value = null
     }
 
-    /** Saves the drawing of a preview that nobody sees, where that does not touch the recording. */
+    /**
+     * In front is less than visible: the app that comes next turns the display before this one is hidden, but after
+     * it has been told that it is no longer in front.
+     */
+    fun setInFront(isInFront: Boolean) {
+        displayManager.unregisterDisplayListener(rotationListener)
+        if (isInFront) displayManager.registerDisplayListener(rotationListener, Handler(Looper.getMainLooper()))
+        rotation.setInFront(isInFront)
+        applyRotation()
+    }
+
     fun setAppVisible(visible: Boolean) {
-        hidingPreview?.cancel()
-        if (visible) {
-            camera?.composition?.drawsPreview = true
-            return
-        }
-        hidingPreview = scope.launch {
-            // Going back and forth between apps is no reason.
-            delay(PREVIEW_PATIENCE)
-            val composition = camera?.composition
-            if (composition == null || activeRecording == null || previewStream.value?.borrower != null) return@launch
-            composition.drawsPreview = false
-            // Its texture is released as soon as nothing draws into it any more.
-            _previewStream.value = null
-        }
+        unseenPreview.setAppVisible(visible)
+        if (visible) camera?.composition?.drawsPreview = true
+    }
+
+    /** Saves the drawing, where that does not touch the recording. */
+    private fun hidePreview() {
+        val composition = camera?.composition
+        if (composition == null || activeRecording == null || previewStream.value?.borrower != null) return
+        composition.drawsPreview = false
+        // Its texture is released as soon as nothing draws into it any more.
+        _previewStream.value = null
     }
 
     override fun start(draft: RecordingDraft, withAudio: Boolean, clipLength: Duration?) {
@@ -374,6 +378,7 @@ class CameraXVideoRecorder(
         splittingMuxer = null
         try {
             activeRecording = ActiveRecording(draft.id, open, startRecording(open, draft, withAudio))
+            unseenPreview.onRecordingStarted()
         } catch (e: IOException) {
             reportStartFailure(draft, e)
         } catch (e: IllegalStateException) {
@@ -489,7 +494,6 @@ class CameraXVideoRecorder(
             emit(RecorderEvent.CameraFailed(CameraProblem.NoCamera))
             return
         }
-        _displayRotation.value = readDisplayRotation()
         boundProvider = provider
         val layout = config.dualLayout
         val pair = if (layout == null) null else lenses.frontAndRear(provider)
@@ -531,7 +535,7 @@ class CameraXVideoRecorder(
         layout: DualLayout,
         pair: CameraLenses.Pair,
     ) {
-        val rotation = _displayRotation.value
+        val rotation = displayRotation.value
         val zoom = zoomCapabilities(pair.rear, hasWideLens = false)
         // CameraX would only ask what the rear camera can do.
         val cameras = listOf(pair.rear, pair.front)
@@ -585,7 +589,6 @@ class CameraXVideoRecorder(
         // Before the camera starts, so that the first visible frame has the right zoom.
         (open.config.zoom as? Zoom.Ratio)?.let { open.control.applyZoom(zoom.clamp(it.value)) }
         camera = open
-        displayManager.registerDisplayListener(rotationListener, Handler(Looper.getMainLooper()))
         cameraLifecycle.moveTo(Lifecycle.State.RESUMED)
         open.states.forEach {
             it.state.observe(cameraLifecycle, it.observer)
@@ -618,7 +621,7 @@ class CameraXVideoRecorder(
             .setTargetVideoEncodingBitRate(quality.videoBitsPerSecond)
             .setMuxerFactory { clipLength?.let(::createSplittingMuxer) ?: Media3MuxerImpl() }
             .build()
-        val builder = VideoCapture.Builder(recorder).setTargetRotation(_displayRotation.value)
+        val builder = VideoCapture.Builder(recorder).setTargetRotation(displayRotation.value)
         pictureRate?.let(builder::setTargetFrameRate)
         return builder.build()
     }
@@ -741,8 +744,8 @@ class CameraXVideoRecorder(
         val open = camera ?: return
         if (currentRecording() != null) return
         if (open.composition == null) {
-            open.videoCapture.targetRotation = _displayRotation.value
-        } else if (open.composition.rotation != _displayRotation.value) {
+            open.videoCapture.targetRotation = displayRotation.value
+        } else if (open.composition.rotation != displayRotation.value) {
             composeAgain(open)
         }
     }
@@ -840,15 +843,12 @@ class CameraXVideoRecorder(
 
     private fun Size.toPictureSize() = PictureSize(width, height)
 
-    private fun readDisplayRotation(): Int = displayManager.getDisplay(Display.DEFAULT_DISPLAY).rotation
-
     private companion object {
         const val TAG = "DashCamCamera"
         const val PROGRESS_INTERVAL_MS = 200L
         val ATTEMPT_TIMEOUT = 4.seconds
         val CAMERA_SERVICE_LOSS = 1.seconds
         val REBIND_TIMEOUT = 10.seconds
-        val PREVIEW_PATIENCE = 10.seconds
 
         /** Less than the session waits for the first picture. */
         const val PATIENCE_MS = 4_000L

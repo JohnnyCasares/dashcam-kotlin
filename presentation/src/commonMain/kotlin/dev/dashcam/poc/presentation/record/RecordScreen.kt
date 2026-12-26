@@ -218,9 +218,8 @@ private fun LitContent(
             },
             recordButton = {
                 RecordButton(
-                    isRecording = phase is Phase.Recording || phase is Phase.Stopping || state.isStartingAgain,
-                    enabled = phase == Phase.Ready || phase == Phase.Opening || phase is Phase.Recording ||
-                        state.isStartingAgain,
+                    isRecording = state.canStop || phase is Phase.Stopping,
+                    enabled = state.canStop || phase == Phase.Ready || phase == Phase.Opening,
                     onClick = viewModel::onRecordButton,
                 )
             },
@@ -332,8 +331,8 @@ private fun StatusLabels(state: RecordUiState.Camera, onAllowSound: () -> Unit) 
         when {
             phase is Phase.Stopping -> Label(Strings.SAVING)
             state.isStartingAgain -> Label(Strings.STARTING_AGAIN)
-            // Pressed before the camera was ready. Otherwise it takes no time worth telling.
-            phase == Phase.Starting && state.zoom == null -> Label(Strings.STARTING_WITH_CAMERA)
+            // Otherwise it takes no time worth telling.
+            state.isWaitingForCamera -> Label(Strings.STARTING_WITH_CAMERA)
         }
         sound?.let { Strings.soundProblem(it) }?.let { problem ->
             Label(problem, soundColor(sound), onClick = onAllowSound.takeIf { phase == Phase.Ready })

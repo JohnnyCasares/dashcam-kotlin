@@ -737,6 +737,49 @@ class RecordingSessionTest {
     }
 
     @Test
+    fun aStartWhoseCameraFailsOnAnotherPageIsTold() = sessionTest {
+        wanted(true)
+        start()
+        wanted(false)
+        emit(CameraFailed(CameraProblem.InUse))
+        assertEquals(Notice.NotSaved(StopReason.CameraLost), notice)
+        assertEquals(Phase.CameraOff, phase)
+    }
+
+    /** The camera stays wanted for a moment after the page was left. */
+    @Test
+    fun aFailedStartIsToldWhenItsPageIsLeftRightAfter() = sessionTest {
+        wanted(true)
+        start()
+        emit(CameraFailed(CameraProblem.InUse))
+        assertEquals(Phase.Failed(CameraProblem.InUse), phase)
+        assertNull(notice, "The page tells it")
+        wanted(false)
+        assertEquals(Notice.NotSaved(StopReason.CameraLost), notice)
+
+        // Without a start there is nothing to tell.
+        session.dismissNotice()
+        wanted(true)
+        emit(CameraFailed(CameraProblem.InUse))
+        wanted(false)
+        assertNull(notice)
+    }
+
+    @Test
+    fun itCanBeStoppedAsSoonAsItSaysThatItStarts() = sessionTest {
+        wanted(true)
+        assertFalse(session.state.value.canStop)
+        start()
+        assertTrue(session.state.value.isWaitingForCamera && session.state.value.canStop)
+        emit(CameraReady(zoomRange))
+        assertFalse(session.state.value.canStop, "It takes no time any more")
+        emit(Started(DRAFT, RecordedSound.On))
+        assertTrue(session.state.value.canStop)
+        stop()
+        assertFalse(session.state.value.canStop)
+    }
+
+    @Test
     fun aStartWhileTheCameraOpensCanBeTakenBack() = sessionTest {
         wanted(true)
         start()

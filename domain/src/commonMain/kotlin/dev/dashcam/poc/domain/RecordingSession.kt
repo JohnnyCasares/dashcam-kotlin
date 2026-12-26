@@ -113,6 +113,9 @@ class RecordingSession(
     private val rateAnswer = MutableStateFlow(RateAnswer.None)
     private var opening: Job? = null
 
+    /** The camera failed after "Record" was pressed. As long as its page is shown, that tells it. */
+    private var isStartLost = false
+
     /** The camera did not work with it. Tried again when it is opened after having been off. */
     private var isAutomaticRateRefused = false
 
@@ -138,6 +141,9 @@ class RecordingSession(
     /** [wanted] means the record screen is visible and the camera permission is granted. */
     fun setCameraWanted(wanted: Boolean) {
         cameraWanted = wanted
+        if (!wanted && isStartLost && phase is Phase.Failed) {
+            _state.value = _state.value.copy(notice = Notice.NotSaved(StopReason.CameraLost))
+        }
         when (phase) {
             Phase.CameraOff -> if (wanted) openCamera()
             Phase.Opening, Phase.Ready, is Phase.Failed -> if (!wanted) closeCamera(Phase.CameraOff)
@@ -175,6 +181,7 @@ class RecordingSession(
         }
         val current = Attempt(canRecordSound)
         attempt = current
+        isStartLost = false
         _state.value = _state.value.copy(phase = Phase.Starting, notice = null)
         expectStorage(current)
         val previous = preparation
@@ -259,6 +266,7 @@ class RecordingSession(
     }
 
     private fun openCamera() {
+        isStartLost = false
         isReopening.value = false
         awaitOpening()
         opening?.cancel()
@@ -436,11 +444,11 @@ class RecordingSession(
         notice: (SpaceReport) -> Notice? = { startCancelled(reason, it) },
     ) = if (current.hasStartedAgain) save(current, reason) else cancelPreparation(current, notice)
 
-    private fun startCancelled(reason: StopReason, space: SpaceReport): Notice? = when {
-        // Somebody who has left believes that it records.
-        !isAppVisible && reason != StopReason.User -> Notice.NotSaved(reason, space)
-        space.deletedClips > 0 -> Notice.StartCancelled(space)
-        else -> null
+    private fun startCancelled(reason: StopReason, space: SpaceReport): Notice? {
+        // Somebody who has left the page believes that it records.
+        if (reason != StopReason.User && (!isAppVisible || !cameraWanted)) return Notice.NotSaved(reason, space)
+        isStartLost = reason != StopReason.User
+        return if (space.deletedClips > 0) Notice.StartCancelled(space) else null
     }
 
     private fun cancelPreparation(current: Attempt, notice: (SpaceReport) -> Notice?) {

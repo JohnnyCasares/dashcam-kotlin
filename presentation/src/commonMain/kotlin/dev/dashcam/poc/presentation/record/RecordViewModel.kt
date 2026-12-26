@@ -42,8 +42,10 @@ sealed interface RecordUiState {
     data class NeedsPermission(val permanent: Boolean) : RecordUiState
     data class Camera(
         val phase: Phase,
-        /** Stopping is possible then, as in a recording. */
         val isStartingAgain: Boolean,
+        /** "Record" was pressed before the camera was ready. */
+        val isWaitingForCamera: Boolean,
+        val canStop: Boolean,
         val notice: Notice?,
         /** What the user has chosen, which can differ from [sound] while recording. */
         val wantsSound: Boolean,
@@ -185,8 +187,7 @@ class RecordViewModel(
     }
 
     fun onRecordButton() {
-        val state = session.state.value
-        if (state.phase is Phase.Recording || state.isStartingAgain) {
+        if (session.state.value.canStop) {
             session.stop()
         } else {
             session.start(canRecordSound = permissionState.value.microphone == PermissionStatus.Granted)
@@ -272,6 +273,8 @@ class RecordViewModel(
             RecordUiState.Camera(
                 phase = session.phase,
                 isStartingAgain = session.isStartingAgain,
+                isWaitingForCamera = session.isWaitingForCamera,
+                canStop = session.canStop,
                 notice = session.notice,
                 wantsSound = settings.recordSound,
                 isMicrophoneAllowed = permissions.microphone == PermissionStatus.Granted,

@@ -207,6 +207,19 @@ class RecordViewModelTest {
     }
 
     @Test
+    fun anEarlyPressCanBeTakenBack() = viewModelTest {
+        recorder.openResult = null
+        open()
+        act { onRecordButton() }
+        assertTrue(camera.isWaitingForCamera && camera.canStop)
+        act { onRecordButton() }
+        assertEquals(Phase.Opening, camera.phase)
+        assertFalse(camera.canStop)
+        assertNull(camera.notice)
+        assertNull(recorder.recordingWithAudio)
+    }
+
+    @Test
     fun aRecordingThatStartsAgainCanBeStopped() = viewModelTest {
         open()
         act { onRecordButton() }
