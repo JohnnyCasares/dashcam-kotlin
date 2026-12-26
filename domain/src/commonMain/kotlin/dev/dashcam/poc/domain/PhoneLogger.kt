@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -24,6 +25,7 @@ class PhoneLogger(
     private val phone: PhoneMonitor,
     private val camera: CameraMonitor,
     private val locationIntervalMs: () -> Long?,
+    private val cool: StateFlow<CoolState?>,
     private val store: PhoneLogStore,
     scope: CoroutineScope,
     private val onProblem: (Throwable) -> Unit,
@@ -36,6 +38,7 @@ class PhoneLogger(
         val phase: Phase = session.value.phase,
         val clip: ClipFigures? = null,
         val isAppInFront: Boolean = this@PhoneLogger.isAppInFront.value,
+        val coolState: CoolState? = cool.value,
     ) {
         val cameraFigures = camera.read()
         val locationIntervalMs = this@PhoneLogger.locationIntervalMs()
@@ -97,6 +100,14 @@ class PhoneLogger(
                 causes.trySend(Cause(if (it) PhoneLogEvent.AppFront else PhoneLogEvent.AppBehind, isAppInFront = it))
             }
         }
+        val coolChanges = launch {
+            var level = cool.value?.level ?: CoolLevel.Normal
+            cool.filterNotNull().collect {
+                if (it.level == level) return@collect
+                level = it.level
+                causes.trySend(Cause(PhoneLogEvent.Cool, coolState = it))
+            }
+        }
         launch {
             var nextMs: Long? = null
             combine(session, settings) { _, _ -> taskFor(tripId) to session.value.phase }.first { (task, phase) ->
@@ -135,6 +146,7 @@ class PhoneLogger(
         phoneEvents.cancel()
         finishedClips.cancel()
         appSwitches.cancel()
+        coolChanges.cancel()
     }
 
     private suspend fun rowFor(tripId: Long, cause: Cause): PhoneLogRow {
@@ -153,6 +165,7 @@ class PhoneLogger(
             isAppInFront = cause.isAppInFront,
             camera = cause.cameraFigures,
             locationIntervalMs = cause.locationIntervalMs,
+            cool = cause.coolState,
         )
     }
 

@@ -9,6 +9,7 @@ import android.content.Intent
 import android.os.Build
 import dev.dashcam.poc.MainActivity
 import dev.dashcam.poc.R
+import dev.dashcam.poc.domain.CoolLevel
 import dev.dashcam.poc.domain.Sound
 import dev.dashcam.poc.presentation.Strings
 
@@ -35,8 +36,8 @@ class RecordingNotifications(private val context: Context) : RecordingAlerts.Ale
     }
 
     /** Android counts the elapsed time from [startedAtEpochMs] itself, so this needs no updates. */
-    fun recording(sound: Sound, startedAtEpochMs: Long): Notification =
-        ongoing(Strings.recording(sound))
+    fun recording(sound: Sound, startedAtEpochMs: Long, heat: CoolLevel = CoolLevel.Normal): Notification =
+        ongoing(Strings.recording(sound), Strings.heat(heat))
             .setWhen(startedAtEpochMs)
             .setShowWhen(true)
             .setUsesChronometer(true)
@@ -67,7 +68,7 @@ class RecordingNotifications(private val context: Context) : RecordingAlerts.Ale
 
     override fun cancelAlert() = manager.cancel(ALERT_ID)
 
-    private fun ongoing(title: String): Notification.Builder {
+    private fun ongoing(title: String, text: String? = null): Notification.Builder {
         val builder = Notification.Builder(context, RECORDING_CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
@@ -78,6 +79,8 @@ class RecordingNotifications(private val context: Context) : RecordingAlerts.Ale
             .setContentIntent(openApp())
             // Since Android 14 even ongoing notifications can be swiped away.
             .setDeleteIntent(serviceIntent(RecordingService.repostIntent(context)))
+        // A long text needs the style, or it is cut off.
+        if (text != null) builder.setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
         }

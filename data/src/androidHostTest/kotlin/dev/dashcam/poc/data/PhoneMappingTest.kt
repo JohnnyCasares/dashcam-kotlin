@@ -3,6 +3,7 @@ package dev.dashcam.poc.data
 import android.os.BatteryManager
 import android.os.PowerManager
 import dev.dashcam.poc.domain.HeatStatus
+import dev.dashcam.poc.domain.Measurement
 import dev.dashcam.poc.domain.PowerSource
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
@@ -58,18 +59,30 @@ class PhoneMappingTest {
     }
 
     @Test
+    fun takesOnlySensibleLimitsFromThePhone() {
+        val told = mapOf(
+            PowerManager.THERMAL_STATUS_LIGHT to 0.7f,
+            PowerManager.THERMAL_STATUS_MODERATE to Float.NaN,
+            PowerManager.THERMAL_STATUS_SEVERE to 1f,
+            99 to 3f,
+        )
+        assertEquals(mapOf(HeatStatus.Light to 0.7f, HeatStatus.Severe to 1f), headroomLimitsFor(told))
+    }
+
+    @Test
     fun asksOnlyOnceInAWhile() {
         var now = 0L
         val answers = mutableListOf(0.5f, null, 0.7f)
         var askedCount = 0
         val reading = SparseReading(intervalMs = 10_000, nowMs = { now }) { answers[askedCount++] }
-        fun readAt(ms: Long): Float? {
+        fun readAt(ms: Long): Measurement? {
             now = ms
             return reading.read()
         }
-        assertEquals(listOf<Float?>(0.5f, 0.5f), listOf(readAt(0), readAt(9_999)))
-        assertEquals(listOf<Float?>(null, null), listOf(readAt(10_000), readAt(19_000)))
-        assertEquals(0.7f, readAt(20_000))
+        val first = Measurement(0.5f, takenAtMs = 1_000)
+        assertEquals(listOf<Measurement?>(first, first), listOf(readAt(1_000), readAt(10_999)))
+        assertEquals(listOf<Measurement?>(null, null), listOf(readAt(11_000), readAt(20_000)))
+        assertEquals(Measurement(0.7f, takenAtMs = 21_000), readAt(21_000))
         assertEquals(3, askedCount)
     }
 }

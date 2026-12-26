@@ -100,6 +100,8 @@ enum class PhoneLogEvent(val key: String) {
     ChargerOn("charger_on"),
     ChargerOff("charger_off"),
     Heat("heat"),
+    /** The app takes the phone to be hotter or cooler than before. */
+    Cool("cool"),
     AppFront("app_front"),
     AppBehind("app_behind"),
     Stop("stop"),
@@ -121,6 +123,8 @@ data class PhoneLogRow(
     val camera: CameraFigures = CameraFigures(),
     /** How often the phone was asked where it is. Null: not at all. */
     val locationIntervalMs: Long? = null,
+    /** Null if the phone was not watched. */
+    val cool: CoolState? = null,
 )
 
 /** What stays the same during a recording. */
@@ -144,6 +148,12 @@ interface PhoneMonitor {
     fun timeMs(tripId: Long): Long
 
     suspend fun read(): PhoneFigures
+
+    /** The part of [read] that is about heat, for whoever needs it more often. */
+    suspend fun readHeat(): HeatReading
+
+    /** Where the phone's own limits are on the scale of the headroom. Empty if it does not say. */
+    fun headroomLimits(): Map<HeatStatus, Float>
 
     /** Screen, charger and heat, as they change, for as long as this is collected. */
     fun events(): Flow<PhoneLogEvent>

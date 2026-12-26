@@ -19,12 +19,13 @@ class PhoneLoggerTest {
     private val camera = FakeCameraMonitor()
     private val isAppInFront = MutableStateFlow(true)
     private var locationIntervalMs: Long? = null
+    private val cool = MutableStateFlow<CoolState?>(null)
     private val store = FakePhoneLogStore()
     private val problems = mutableListOf<Throwable>()
 
     private fun loggerTest(block: suspend TestScope.() -> Unit) = runTest {
         PhoneLogger(
-            session, settings, isAppInFront, phone, camera, { locationIntervalMs }, store, backgroundScope, problems::add,
+            session, settings, isAppInFront, phone, camera, { locationIntervalMs }, cool, store, backgroundScope, problems::add,
         )
         runCurrent()
         block()
@@ -153,6 +154,23 @@ class PhoneLoggerTest {
         isAppInFront.value = false
         runCurrent()
         assertEquals(5, rows().size)
+    }
+
+    @Test
+    fun everyChangeOfTheLevelGetsARowOfItsOwn() = loggerTest {
+        cool.value = CoolState()
+        record(0)
+        for (state in listOf(CoolState(CoolLevel.Warm, CoolReason.Battery), CoolState(CoolLevel.Hot, CoolReason.Status))) {
+            cool.value = state
+            runCurrent()
+        }
+        stop(1_000)
+        // The end of the recording is no change.
+        cool.value = null
+        saved()
+        assertEquals(listOf(PhoneLogEvent.Start, PhoneLogEvent.Cool, PhoneLogEvent.Cool, PhoneLogEvent.Stop), events())
+        assertEquals(listOf<Int?>(0, 1, 2, 2), rows().map { it.cool?.level?.number })
+        assertEquals(CoolReason.Status, rows().last().cool?.reason)
     }
 
     @Test

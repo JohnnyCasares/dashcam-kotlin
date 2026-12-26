@@ -19,6 +19,7 @@ import dev.dashcam.poc.data.PreferencesSettingsRepository
 import dev.dashcam.poc.data.RecordingFiles
 import dev.dashcam.poc.data.SplitOverrides
 import dev.dashcam.poc.data.TripClock
+import dev.dashcam.poc.domain.HeatWatch
 import dev.dashcam.poc.domain.Phase
 import dev.dashcam.poc.domain.PhoneLogger
 import dev.dashcam.poc.domain.PhoneLogs
@@ -90,6 +91,8 @@ class AppContainer(context: Context, limits: RecordingLimits, splitOverrides: Sp
     private val phoneLogStore = FilePhoneLogStore(File(context.noBackupFilesDir, "phone-logs"))
     private val phoneLogs =
         PhoneLogs(phoneLogStore, AndroidPhoneLogSharing(context), repository, session.state, scope, ::logPhoneLogProblem)
+    private val phoneMonitor = AndroidPhoneMonitor(context, tripClock, repository::freeBytes)
+    val heatWatch = HeatWatch(session.state, phoneMonitor, scope, ::logHeatProblem)
     val dependencies = AppDependencies(
         session,
         repository,
@@ -110,9 +113,10 @@ class AppContainer(context: Context, limits: RecordingLimits, splitOverrides: Sp
             session.state,
             settings.settings,
             isAppVisible,
-            AndroidPhoneMonitor(context, tripClock, repository::freeBytes),
+            phoneMonitor,
             recorder,
             locationSource::intervalMs,
+            heatWatch.state,
             phoneLogStore,
             scope,
             ::logPhoneLogProblem,
@@ -146,6 +150,10 @@ class AppContainer(context: Context, limits: RecordingLimits, splitOverrides: Sp
 
     private fun logPhoneLogProblem(problem: Throwable) {
         Log.w(TAG, "The battery log has a problem: ${problem::class.simpleName}")
+    }
+
+    private fun logHeatProblem(problem: Throwable) {
+        Log.w(TAG, "The heat of the phone cannot be read: ${problem::class.simpleName}")
     }
 
     private suspend fun logSession() {

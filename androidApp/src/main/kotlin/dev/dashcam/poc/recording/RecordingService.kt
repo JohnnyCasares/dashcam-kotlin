@@ -12,15 +12,16 @@ import android.os.PowerManager
 import android.util.Log
 import dev.dashcam.poc.AppContainer
 import dev.dashcam.poc.DashCamApplication
+import dev.dashcam.poc.domain.CoolLevel
 import dev.dashcam.poc.domain.Phase
 import dev.dashcam.poc.domain.Sound
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -146,14 +147,16 @@ class RecordingService : Service() {
     }
 
     private suspend fun updateNotification(container: AppContainer) {
-        container.dependencies.session.state
-            .map { it.phase }
-            .distinctUntilChangedBy { it::class to (it as? Phase.Recording)?.sound }
-            .collect { phase ->
+        combine(container.dependencies.session.state, container.heatWatch.state) { session, heat ->
+            session.phase to (heat?.level ?: CoolLevel.Normal)
+        }
+            .distinctUntilChangedBy { (phase, heat) -> Triple(phase::class, (phase as? Phase.Recording)?.sound, heat) }
+            .collect { (phase, heat) ->
                 val updated = when (phase) {
                     is Phase.Recording -> container.notifications.recording(
                         sound = phase.sound,
                         startedAtEpochMs = System.currentTimeMillis() - phase.elapsedMs,
+                        heat = heat,
                     )
                     is Phase.Stopping -> container.notifications.saving()
                     else -> return@collect

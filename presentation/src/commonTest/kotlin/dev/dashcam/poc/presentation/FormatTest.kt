@@ -1,6 +1,7 @@
 package dev.dashcam.poc.presentation
 
 import dev.dashcam.poc.domain.BatteryUse
+import dev.dashcam.poc.domain.CoolLevel
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.UtcOffset
 import kotlinx.datetime.asTimeZone
@@ -96,6 +97,14 @@ class FormatTest {
         assertEquals(0..10, range(2.0, 0.0))
         assertEquals(76..86, range(80.0, 81.0))
         assertEquals(0..100, range(0.0, 100.0))
+    }
+
+    @Test
+    fun theNotificationOnlySaysHowHotThePhoneIs() {
+        assertEquals(
+            listOf(null, "Phone is warm", "Phone is hot", "Phone is very hot. If you can stop: out of the sun, unplug it, darker screen"),
+            CoolLevel.entries.map(Strings::heat),
+        )
     }
 
     @Test

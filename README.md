@@ -18,6 +18,8 @@ the shared code already compiles for iOS, but there is no iOS app yet.
 - **15 instead of 30 pictures per second**, if the camera can do that, so that the phone stays cooler: on the one phone we
   measured, recording took 30 % less processor time. Fast things, such as the number plates of other cars, are recorded
   less well. You choose it in Settings, and it counts from the next recording.
+- **The recording notification says when the phone gets warm, hot or very hot**, also while you use another app. Colmena
+  does nothing about it by itself yet, except for the advice when it is very hot.
 - **Slide** right for the gallery and left for the settings, or use the buttons. A running recording goes on.
 - **Record without sound** if you prefer: the microphone button on the record screen, or the switch in Settings, turns
   sound off and on, also in the middle of a recording.
@@ -80,7 +82,8 @@ side, but only one of them can use the camera at a time.
 - **Drives while charging tell nothing about battery use.** The page then says so and shows no percent per hour. It also
   shows none for less than 30 minutes, because the battery level comes in whole percent only.
 - **What is stored:** one line about every 30 seconds, and at the start, at every new clip, when the screen or the charger is
-  turned on or off, when you leave Colmena or come back, when Android warns of heat, and at the end. It has no location,
+  turned on or off, when you leave Colmena or come back, when Android warns of heat, when Colmena takes the phone to be
+  hotter or cooler than before, and at the end. It has no location,
   picture or sound, is not part of backups, and stays in the app's private storage.
 - **Sharing** makes a CSV file, for a spreadsheet for example. It names your phone model, the versions of Android and
   Colmena, and when and with which settings you recorded.
@@ -153,6 +156,8 @@ you keep in `recordings-kept` next to it. Both are reachable over USB or `adb pu
   With only the approximate location allowed there is no route, distance or speed.
 - If you withdraw the location permission during a recording, or change it from precise to approximate, Android ends the
   app. The video and the log are recovered at the next launch. The switch in the app has no such effect.
+- When a phone counts as warm or hot goes by what Android says. If it says nothing, the temperature of the battery is used,
+  with limits that are assumed until there are logs of real drives. A battery gets warm later than the rest of the phone.
 - The battery and heat log has no gaps between clips if you chose not to split recordings. Many phones do not tell some of the
   figures, which are then missing. The log was tested only on an emulator.
 - The trip log was tested only on an emulator with simulated routes, so its accuracy and battery use on a real phone are

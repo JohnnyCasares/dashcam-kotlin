@@ -58,13 +58,15 @@ class PhoneLogTest {
             isAppInFront = false,
             camera = CameraFigures(PreviewUse.Hidden, pictures = 1_830, wantedPicturesPerSecond = 15),
             locationIntervalMs = 1_000,
+            cool = CoolState(CoolLevel.Hot, CoolReason.Battery),
         )
         val empty = PhoneLogRow(start, PhoneLogEvent.Start, 0, null, false, PhoneFigures())
-        val csv = PhoneLogCsv.head(description, setup, StreamSizes()) + PhoneLogCsv.row(empty) + PhoneLogCsv.row(full)
-        assertEquals(listOf(empty, full), PhoneLogCsv.parse(csv))
+        val cool = empty.copy(cool = CoolState())
+        val csv = PhoneLogCsv.head(description, setup, StreamSizes()) + PhoneLogCsv.row(empty) + PhoneLogCsv.row(cool) + PhoneLogCsv.row(full)
+        assertEquals(listOf(empty, cool, full), PhoneLogCsv.parse(csv))
         assertTrue("# Phone: Test phone, Android 16\n" in csv)
         val table = csv.lines().filter { it.isNotEmpty() && !it.startsWith("#") }
-        assertEquals(3, table.size)
+        assertEquals(4, table.size)
         assertEquals(1, table.map { line -> line.count { it == ',' } }.distinct().size)
     }
 

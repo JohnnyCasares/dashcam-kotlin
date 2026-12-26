@@ -11,7 +11,9 @@ import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
+import dev.dashcam.poc.domain.HeatReading
 import dev.dashcam.poc.domain.HeatStatus
+import dev.dashcam.poc.domain.Measurement
 import dev.dashcam.poc.domain.PhoneDescription
 import dev.dashcam.poc.domain.PhoneFigures
 import dev.dashcam.poc.domain.PhoneLogEvent
@@ -35,7 +37,10 @@ class AndroidPhoneMonitor(
     private val activities = context.getSystemService(ActivityManager::class.java)
 
     /** Android gives no number to an app that asks too often. */
-    private val headroom = SparseReading(HEADROOM_INTERVAL_MS, SystemClock::elapsedRealtime) { orNull(::askForHeadroom) }
+    private val headroom = SparseReading(HEAT_INTERVAL_MS, SystemClock::elapsedRealtime) { orNull(::askForHeadroom) }
+    private val batteryTemperature = SparseReading(HEAT_INTERVAL_MS, SystemClock::elapsedRealtime) {
+        batteryState()?.value(BatteryManager.EXTRA_TEMPERATURE)?.let(::batteryTemperatureFor)
+    }
 
     override val description: PhoneDescription
         get() = PhoneDescription(
@@ -50,8 +55,8 @@ class AndroidPhoneMonitor(
     override suspend fun read(): PhoneFigures {
         val freeStorage = orNull { freeStorageBytes() }
         return withContext(Dispatchers.IO) {
-            // Android keeps the last one, so nothing has to listen for changes.
-            val state = orNull { context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) }
+            val state = batteryState()
+            val heat = askForHeat()
             PhoneFigures(
                 batteryPercent = state?.batteryPercent(),
                 chargeMicroampereHours = batteryProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER),
@@ -60,9 +65,9 @@ class AndroidPhoneMonitor(
                 isCharging = state?.value(BatteryManager.EXTRA_STATUS)?.let {
                     it == BatteryManager.BATTERY_STATUS_CHARGING || it == BatteryManager.BATTERY_STATUS_FULL
                 },
-                temperature = state?.value(BatteryManager.EXTRA_TEMPERATURE)?.let(::batteryTemperatureFor),
-                heat = orNull { heatStatus() },
-                headroom = headroom.read(),
+                temperature = heat.battery?.value,
+                heat = heat.status,
+                headroom = heat.headroom?.value,
                 appProcessorMs = Process.getElapsedCpuTime(),
                 freeStorageBytes = freeStorage,
                 freeMemoryBytes = orNull { ActivityManager.MemoryInfo().also(activities::getMemoryInfo).availMem },
@@ -73,6 +78,22 @@ class AndroidPhoneMonitor(
             )
         }
     }
+
+    override suspend fun readHeat(): HeatReading = withContext(Dispatchers.IO) { askForHeat() }
+
+    private fun askForHeat() = HeatReading(
+        atMs = SystemClock.elapsedRealtime(),
+        status = orNull { heatStatus() },
+        headroom = headroom.read(),
+        battery = batteryTemperature.read(),
+    )
+
+    override fun headroomLimits(): Map<HeatStatus, Float> =
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            emptyMap()
+        } else {
+            headroomLimitsFor(orNull { power.thermalHeadroomThresholds }.orEmpty())
+        }
 
     override fun events(): Flow<PhoneLogEvent> = flowOfSources(::listenToSystem, ::listenToHeat)
 
@@ -98,6 +119,10 @@ class AndroidPhoneMonitor(
         return { power.removeThermalStatusListener(listener) }
     }
 
+    /** Android keeps the last one, so nothing has to listen for changes. */
+    private fun batteryState(): Intent? =
+        orNull { context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) }
+
     private fun batteryProperty(id: Int): Int? = orNull { battery.getIntProperty(id) }?.takeIf { it != Int.MIN_VALUE }
 
     private fun systemSetting(name: String): Int? = orNull { Settings.System.getInt(context.contentResolver, name) }
@@ -120,7 +145,7 @@ class AndroidPhoneMonitor(
     }
 
     private companion object {
-        const val HEADROOM_INTERVAL_MS = 10_000L
+        const val HEAT_INTERVAL_MS = 10_000L
 
         /** Only what Android itself can send, so the receiver needs no flag that says who else may. */
         val EVENTS = mapOf(
@@ -142,22 +167,23 @@ private inline fun <T> orNull(ask: () -> T): T? = try {
 }
 
 /** Asks at most once in [intervalMs] and repeats the last answer in between, also if that was none. */
-internal class SparseReading<T>(
+internal class SparseReading(
     private val intervalMs: Long,
     private val nowMs: () -> Long,
-    private val ask: () -> T?,
+    private val ask: () -> Float?,
 ) {
     private var askedMs: Long? = null
-    private var answer: T? = null
+    private var answer: Float? = null
 
+    /** The same time tells that it is the same answer. */
     @Synchronized
-    fun read(): T? {
+    fun read(): Measurement? {
         val now = nowMs()
-        if (askedMs?.let { now - it < intervalMs } != true) {
-            askedMs = now
+        val asked = askedMs?.takeIf { now - it < intervalMs } ?: now.also {
+            askedMs = it
             answer = ask()
         }
-        return answer
+        return answer?.let { Measurement(it, asked) }
     }
 }
 
@@ -180,6 +206,12 @@ internal fun powerSourceFor(plugged: Int): PowerSource = when (plugged) {
     BatteryManager.BATTERY_PLUGGED_WIRELESS -> PowerSource.Wireless
     else -> PowerSource.Other
 }
+
+/** What makes no sense as a limit is left out. */
+internal fun headroomLimitsFor(thresholds: Map<Int, Float>): Map<HeatStatus, Float> =
+    thresholds.entries.mapNotNull { (status, limit) ->
+        heatStatusFor(status)?.takeIf { limit.isFinite() && limit > 0 }?.let { it to limit }
+    }.toMap()
 
 /** Android numbers them in this order. */
 internal fun heatStatusFor(thermalStatus: Int): HeatStatus? = HeatStatus.entries.getOrNull(thermalStatus)

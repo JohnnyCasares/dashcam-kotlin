@@ -328,6 +328,7 @@ class FakePhoneMonitor : PhoneMonitor {
     /** When set, reading suspends until the test completes it. */
     var gate: CompletableDeferred<Unit>? = null
     var readCount = 0
+    var heatCount = 0
     private val changes = MutableSharedFlow<PhoneLogEvent>(extraBufferCapacity = 10)
     val listeners get() = changes.subscriptionCount.value
 
@@ -339,6 +340,20 @@ class FakePhoneMonitor : PhoneMonitor {
         error?.let { throw it }
         return figures
     }
+
+    /** From the same [figures], always newly taken. */
+    override suspend fun readHeat(): HeatReading {
+        heatCount++
+        error?.let { throw it }
+        return HeatReading(
+            now,
+            figures.heat,
+            figures.headroom?.let { Measurement(it, now) },
+            figures.temperature?.let { Measurement(it, now) },
+        )
+    }
+
+    override fun headroomLimits() = emptyMap<HeatStatus, Float>()
 
     override fun events(): Flow<PhoneLogEvent> = changes
 

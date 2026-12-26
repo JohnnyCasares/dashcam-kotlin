@@ -42,9 +42,8 @@ object PhoneLogCsv {
         Column("location_interval_ms") { it.locationIntervalMs },
         Column("brightness") { it.phone.brightness },
         Column("brightness_automatic") { it.phone.isBrightnessAutomatic?.asNumber() },
-        // Reserved for what the app does against heat, so that the file does not change again. Nothing fills them yet.
-        Column("cool_level") { null },
-        Column("cool_reason") { null },
+        Column("cool_level") { it.cool?.level?.number },
+        Column("cool_reason") { it.cool?.reason?.key },
     )
 
     fun head(phone: PhoneDescription, setup: RecordingSetup, sizes: StreamSizes): String {
@@ -69,6 +68,8 @@ object PhoneLogCsv {
             "app_in_front is 0 behind another app and while the screen is off. preview is hidden when the camera " +
                 "delivers it but nobody looks. pictures counts the recorded ones from the start. " +
                 "wanted_pictures_per_second is empty when the camera decides.",
+            "cool_level is how hot Colmena takes the phone to be, from 0 to 3, and cool_reason what said so. " +
+                "Nothing is done about it yet.",
         )
         return lines.joinToString("") { "# ${it.replace(LINE_BREAKS, " ")}\n" } + columns.joinToString(",") { it.name } + "\n"
     }
@@ -134,6 +135,9 @@ object PhoneLogCsv {
                 wantedPicturesPerSecond = text("wanted_pictures_per_second").toIntOrNull(),
             ),
             locationIntervalMs = text("location_interval_ms").toLongOrNull(),
+            cool = CoolLevel.entries.find { "${it.number}" == text("cool_level") }?.let { level ->
+                CoolState(level, CoolReason.entries.find { it.key == text("cool_reason") })
+            },
         )
     }
 

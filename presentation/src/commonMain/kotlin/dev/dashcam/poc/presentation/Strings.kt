@@ -4,6 +4,7 @@ import dev.dashcam.poc.domain.BatteryUse
 import dev.dashcam.poc.domain.CameraMode
 import dev.dashcam.poc.domain.CameraProblem
 import dev.dashcam.poc.domain.ClipLength
+import dev.dashcam.poc.domain.CoolLevel
 import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.HeatStatus
 import dev.dashcam.poc.domain.Notice
@@ -266,6 +267,14 @@ object Strings {
         Sound.On -> RECORDING
         Sound.Muted, Sound.Off -> RECORDING_SOUND_OFF
         Sound.Unavailable -> RECORDING_WITHOUT_SOUND
+    }
+
+    /** Null if there is nothing to tell. Says nothing about what the app does, because it does nothing about it yet. */
+    fun heat(level: CoolLevel) = when (level) {
+        CoolLevel.Normal -> null
+        CoolLevel.Warm -> "Phone is warm"
+        CoolLevel.Hot -> "Phone is hot"
+        CoolLevel.VeryHot -> "Phone is very hot. If you can stop: out of the sun, unplug it, darker screen"
     }
 
     fun recordingTime(time: String) = "Recording $time"
