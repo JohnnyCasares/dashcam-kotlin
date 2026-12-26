@@ -4,6 +4,7 @@ import dev.dashcam.poc.domain.AppPermission
 import dev.dashcam.poc.domain.AppSettings
 import dev.dashcam.poc.domain.CameraMode
 import dev.dashcam.poc.domain.ClipLength
+import dev.dashcam.poc.domain.CoolChoice
 import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.ExpiredVideos
 import dev.dashcam.poc.domain.PermissionStatus.Denied
@@ -25,6 +26,7 @@ import dev.dashcam.poc.domain.VideoQuality
 import dev.dashcam.poc.domain.WhenFull
 import dev.dashcam.poc.domain.Zoom
 import dev.dashcam.poc.presentation.settings.CamerasUiState
+import dev.dashcam.poc.presentation.settings.CoolUiState
 import dev.dashcam.poc.presentation.settings.PictureRateUiState
 import dev.dashcam.poc.presentation.settings.QualitySupport
 import dev.dashcam.poc.presentation.settings.RetentionChoice
@@ -35,6 +37,7 @@ import dev.dashcam.poc.presentation.settings.TripLogSettingUiState
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -88,6 +91,7 @@ class SettingsViewModelTest {
                 tripLogger(session, settings, permissions, test.backgroundScope, location),
                 tripLogs(repository, session.state, test.backgroundScope),
                 phoneLogs(repository, session.state, test.backgroundScope),
+                cool = MutableStateFlow(null),
             ),
         )
         val state get() = viewModel.uiState.value
@@ -99,6 +103,19 @@ class SettingsViewModelTest {
 
     private fun Harness.tripLog(isOn: Boolean, problem: TripLogProblem? = null, needsPhoneSettings: Boolean = false) =
         assertEquals(TripLogSettingUiState(isOn, isExplained = false, problem, needsPhoneSettings), state.tripLog)
+
+    @Test
+    fun coolModeSaysWhatItCanDoWithThisCamera() = settingsTest {
+        assertEquals(CoolUiState(CoolChoice.Automatic, lowRate = null, isLowRateKnown = false), state.cool)
+        viewModel.refresh()
+        assertEquals(CoolUiState(CoolChoice.Automatic, lowRate = 15, isLowRateKnown = true), state.cool)
+        viewModel.selectCoolChoice(CoolChoice.Off)
+        assertEquals(CoolChoice.Off, settings.settings.value.coolChoice)
+        capabilities.lowRateOfBoth = LowPictureRate(15, RateObstacle.DoesNotWork)
+        viewModel.refresh()
+        viewModel.selectCameraMode(CameraMode.FrontAndRear)
+        assertEquals(CoolUiState(CoolChoice.Off, lowRate = null, isLowRateKnown = true), state.cool)
+    }
 
     @Test
     fun theTripLogIsOffAndIsExplainedBeforeAnythingIsAsked() = settingsTest {

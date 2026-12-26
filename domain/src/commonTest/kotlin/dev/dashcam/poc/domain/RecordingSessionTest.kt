@@ -20,6 +20,7 @@ import kotlinx.datetime.TimeZone
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
@@ -1737,6 +1738,118 @@ class RecordingSessionTest {
         repository.draftError = null
         emit(CameraReady(zoomRange))
         assertEquals(Phase.Ready, phase)
+    }
+
+    private fun Harness.automatic(rate: Int?) {
+        session.setAutomaticRate(rate)
+        settle()
+    }
+
+    private val Harness.coolRate get() = session.state.value.coolRate
+    private val normal = CameraConfig(VideoQuality.High, Zoom.Ratio(1f), dualLayout = null)
+    private val cooled = normal.copy(pictureRate = PictureRate.Low, isRateAutomatic = true)
+
+    @Test
+    fun onAHotPhoneTheCameraOpensWithFewerPictures() = sessionTest {
+        toReady()
+        automatic(15)
+        assertEquals(Phase.Opening, phase)
+        assertEquals(listOf(normal, cooled), recorder.openedConfigs)
+        assertEquals(CoolRate(15, isUsed = false), coolRate)
+        emit(CameraReady(zoomRange, picturesPerSecond = 15))
+        assertEquals(Phase.Ready, phase)
+        assertEquals(CoolRate(15, isUsed = true), coolRate)
+
+        automatic(null)
+        assertEquals(normal, recorder.openedConfigs.last())
+        assertNull(coolRate)
+        emit(CameraReady(zoomRange))
+        assertEquals(Phase.Ready, phase)
+        assertEquals(3, recorder.openCount)
+    }
+
+    @Test
+    fun theHeatCanBeKnownWhileTheCameraStillOpens() = sessionTest {
+        wanted(true)
+        automatic(15)
+        assertEquals(1, recorder.openCount)
+        emit(CameraReady(zoomRange))
+        assertEquals(listOf(normal, cooled), recorder.openedConfigs)
+        emit(CameraReady(zoomRange, picturesPerSecond = 15))
+        assertEquals(Phase.Ready, phase)
+    }
+
+    @Test
+    fun aRecordingKeepsItsPicturesUntilItEnds() = sessionTest {
+        toRecording()
+        automatic(15)
+        assertEquals(recording(0), phase)
+        assertEquals(1, recorder.openCount)
+        assertEquals(CoolRate(15, isUsed = false), coolRate)
+        stop()
+        emit(Finished(DRAFT, FinishCause.Requested))
+        assertEquals(cooled, recorder.openedConfigs.last())
+        emit(CameraReady(zoomRange, picturesPerSecond = 15))
+        assertNotNull(notice, "What happened to the recording is still told")
+
+        start()
+        emit(Started(SECOND, RecordedSound.On))
+        automatic(null)
+        assertEquals(CoolRate(15, isUsed = true), coolRate, "Until the recording ends")
+        assertEquals(2, recorder.openCount)
+        stop()
+        emit(Finished(SECOND, FinishCause.Requested))
+        assertEquals(normal, recorder.openedConfigs.last())
+        assertNull(coolRate)
+    }
+
+    @Test
+    fun aCameraThatRefusesTheRateIsNotAskedAgainAtOnce() = sessionTest {
+        toReady()
+        automatic(15)
+        // The recorder has opened it in the usual way instead.
+        emit(CameraReady(zoomRange))
+        assertEquals(Phase.Ready, phase)
+        assertEquals(2, recorder.openCount)
+        assertNull(coolRate)
+        start()
+        emit(Started(DRAFT, RecordedSound.On))
+        stop()
+        emit(Finished(DRAFT, FinishCause.Requested))
+        assertEquals(Phase.Ready, phase)
+        assertEquals(2, recorder.openCount)
+
+        wanted(false)
+        wanted(true)
+        assertEquals(cooled, recorder.openedConfigs.last())
+    }
+
+    @Test
+    fun theUsersOwnRateIsLeftAlone() = sessionTest {
+        settings.value = settings.value.copy(pictureRate = PictureRate.Low)
+        toReady()
+        automatic(15)
+        assertEquals(Phase.Ready, phase)
+        assertEquals(listOf(normal.copy(pictureRate = PictureRate.Low)), recorder.openedConfigs)
+    }
+
+    @Test
+    fun withoutPicturesTheTripGoesOnAsUsualAndSaysSo() = sessionTest {
+        toReady()
+        automatic(15)
+        emit(CameraReady(zoomRange, picturesPerSecond = 15))
+        start()
+        emit(Started(DRAFT, RecordedSound.On))
+        nothingCame()
+        emit(CameraReady(zoomRange))
+        emit(Started(SECOND, RecordedSound.On))
+        assertEquals(recording(0), phase)
+        assertEquals(Notice.StartedAgain, notice)
+        assertNull(coolRate)
+        stop()
+        emit(Finished(SECOND, FinishCause.Requested))
+        assertEquals(Phase.Ready, phase)
+        assertEquals(2, recorder.openCount)
     }
 
     @Test

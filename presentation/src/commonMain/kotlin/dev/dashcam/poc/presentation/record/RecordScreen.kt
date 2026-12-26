@@ -280,17 +280,20 @@ private fun StatusLabels(state: RecordUiState.Camera, onAllowSound: () -> Unit) 
         if (phase is Phase.Recording && !phase.continuesInBackground) {
             Label(Strings.KEEP_APP_OPEN, color = DashCamColors.Warning)
         }
-        Strings.tripLogState(state.tripLog)?.let { TripLogSign(it, state.tripLog) }
+        Strings.tripLogState(state.tripLog)?.let { tripLog ->
+            val isGoingWell = state.tripLog == TripLogState.Logging || state.tripLog == TripLogState.Searching
+            Sign(tripLog, if (isGoingWell) DashCamColors.Text else DashCamColors.Warning)
+        }
+        Strings.heat(state.heat, state.coolRate)?.let { Sign(it, DashCamColors.Warning) }
     }
 }
 
-/** Small, because it is only there to know that it works. */
+/** Small, because it is only there to know. */
 @Composable
-private fun TripLogSign(text: String, state: TripLogState) {
-    val isGoingWell = state == TripLogState.Logging || state == TripLogState.Searching
+private fun Sign(text: String, color: Color) {
     Text(
         text,
-        color = if (isGoingWell) DashCamColors.Text else DashCamColors.Warning,
+        color = color,
         style = MaterialTheme.typography.bodyMedium,
         modifier = Modifier
             .clip(PanelShape)

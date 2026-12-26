@@ -51,7 +51,8 @@ object PhoneLogCsv {
             "Colmena ${phone.appVersion}: battery and heat log of one recording",
             "Phone: ${phone.model}, ${phone.system}",
             "Chosen: quality ${setup.quality.key}, cameras ${setup.cameraMode.key}, " +
-                "clip length ${setup.clipLength.key}, picture rate ${setup.pictureRate.key}",
+                "clip length ${setup.clipLength.key}, picture rate ${setup.pictureRate.key}, " +
+                "cool mode ${setup.coolChoice.key}",
             "Sizes: video ${text(sizes.video)}, preview ${text(sizes.preview)}",
             "Battery, temperature and heat are those of the whole phone. " +
                 "Android does not tell an app how much battery it uses itself.",
@@ -68,8 +69,8 @@ object PhoneLogCsv {
             "app_in_front is 0 behind another app and while the screen is off. preview is hidden when the camera " +
                 "delivers it but nobody looks, and off when it is not drawn. pictures counts the recorded ones from the start. " +
                 "wanted_pictures_per_second is empty when the camera decides.",
-            "cool_level is how hot Colmena takes the phone to be, from 0 to 3, and cool_reason what said so. " +
-                "Nothing is done about it yet.",
+            "cool_level is how hot Colmena takes the phone to be, from 0 to 3, and cool_reason what said so. With " +
+                "cool mode automatic, a recording that begins at 2 or 3 uses fewer pictures per second, if the camera can.",
         )
         return lines.joinToString("") { "# ${it.replace(LINE_BREAKS, " ")}\n" } + columns.joinToString(",") { it.name } + "\n"
     }

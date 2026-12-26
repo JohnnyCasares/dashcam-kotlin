@@ -21,6 +21,14 @@ class CoolModeTest {
 
     private fun now(value: Float) = Measurement(value, nowMs)
 
+    /** [mode] has had its first reading, a cool one. */
+    private fun afterACoolReading(new: CoolMode = CoolMode()) {
+        mode = new
+        read(HeatStatus.None, headroom = 0.5f, battery = 30f)
+        // Long enough for the battery to count without headroom.
+        nowMs += 300_000
+    }
+
     private fun levels(vararg numbers: Int) = numbers.toList()
 
     @Test
@@ -41,12 +49,25 @@ class CoolModeTest {
         assertEquals(CoolReason.Status, mode.state.reason)
     }
 
+    /** The next recording is to begin by it. */
+    @Test
+    fun theFirstReadingCountsAlone() {
+        assertEquals(2, read(HeatStatus.None, battery = 43f))
+        mode = CoolMode()
+        assertEquals(1, read(HeatStatus.None, headroom = 0.86f, battery = 46f))
+        mode = CoolMode()
+        assertEquals(levels(0, 0, 2), listOf(42f - 3, 44f, 44f).map { read(HeatStatus.None, battery = it) })
+        mode = CoolMode()
+        assertEquals(0, read(), "It tells nothing")
+        assertEquals(0, read(battery = 44f))
+    }
+
     @Test
     fun aNumberCountsWhenTheNextOneConfirmsIt() {
         assertEquals(levels(0, 0, 1), listOf(39.9f, 40f, 40f).map { read(battery = it) })
         assertEquals(levels(1, 2, 2, 3), listOf(43f, 43.1f, 45f, 46f).map { read(battery = it) })
         assertEquals(CoolReason.Battery, mode.state.reason)
-        mode = CoolMode()
+        afterACoolReading()
         assertEquals(levels(0, 1, 1, 2, 2, 3), listOf(0.85f, 0.85f, 0.95f, 0.96f, 1f, 1f).map { read(headroom = it) })
         assertEquals(CoolReason.Headroom, mode.state.reason)
     }
@@ -58,14 +79,17 @@ class CoolModeTest {
 
     @Test
     fun anAnswerThatIsOnlyRepeatedConfirmsNothing() {
-        val hot = Measurement(44f, takenAtMs = 1_000)
-        assertEquals(CoolLevel.Normal, mode.next(HeatReading(1_000, battery = hot)).level)
-        assertEquals(CoolLevel.Normal, mode.next(HeatReading(6_000, battery = hot)).level)
-        assertEquals(CoolLevel.Hot, mode.next(HeatReading(11_000, battery = hot.copy(takenAtMs = 11_000))).level)
+        afterACoolReading()
+        val hot = now(44f)
+        assertEquals(CoolLevel.Normal, mode.next(HeatReading(nowMs, battery = hot)).level)
+        assertEquals(CoolLevel.Normal, mode.next(HeatReading(nowMs + 5_000, battery = hot)).level)
+        nowMs += 10_000
+        assertEquals(CoolLevel.Hot, mode.next(HeatReading(nowMs, battery = now(44f))).level)
     }
 
     @Test
     fun theHighestReadingCounts() {
+        afterACoolReading()
         assertEquals(1, read(HeatStatus.Light, headroom = 0.96f))
         assertEquals(CoolReason.Status, mode.state.reason)
         assertEquals(2, read(HeatStatus.Light, headroom = 0.96f))
@@ -77,7 +101,7 @@ class CoolModeTest {
     @Test
     fun theBatteryCountsOnlyWithoutHeadroom() {
         repeat(3) { assertEquals(0, read(HeatStatus.None, headroom = 0.5f, battery = 46f)) }
-        mode = CoolMode()
+        afterACoolReading()
         // What phones answer that do not know it.
         read(HeatStatus.None, headroom = 0f, battery = 46f)
         assertEquals(3, read(HeatStatus.None, headroom = 0f, battery = 46f))
@@ -144,6 +168,7 @@ class CoolModeTest {
     /** Test 131 of the plan: ten minutes around a limit. */
     @Test
     fun aroundALimitItDoesNotFlicker() {
+        afterACoolReading()
         val seen = (0 until 40).map { i -> read(HeatStatus.None, battery = 43f + if (i % 3 == 0) -0.8f else 0.7f) }
         assertEquals(levels(0, 1, 2), seen.distinct())
         assertEquals(seen.sorted(), seen)
@@ -157,7 +182,9 @@ class CoolModeTest {
 
     @Test
     fun thePhonesOwnLimitsReplaceOurs() {
-        mode = CoolMode(headroomLimits = mapOf(HeatStatus.Light to 0.6f, HeatStatus.Moderate to 0.7f, HeatStatus.Shutdown to 2f))
+        afterACoolReading(
+            CoolMode(headroomLimits = mapOf(HeatStatus.Light to 0.6f, HeatStatus.Moderate to 0.7f, HeatStatus.Shutdown to 2f)),
+        )
         assertEquals(levels(0, 1, 1, 2, 2), listOf(0.61f, 0.65f, 0.72f, 0.72f, 0.99f).map { read(headroom = it) })
         repeat(2) { read(headroom = 1f) }
         assertEquals(3, mode.state.level.number)

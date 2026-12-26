@@ -81,7 +81,13 @@ fun DashCamApp(dependencies: AppDependencies, platformViews: PlatformViews) {
     var opened by rememberSaveable(stateSaver = openedSaver) { mutableStateOf(null) }
     val savedScreens = rememberSaveableStateHolder()
     val recordViewModel = viewModel {
-        RecordViewModel(dependencies.session, dependencies.permissions, dependencies.settings, dependencies.tripLogger)
+        RecordViewModel(
+            dependencies.session,
+            dependencies.permissions,
+            dependencies.settings,
+            dependencies.tripLogger,
+            dependencies.cool,
+        )
     }
     val galleryViewModel = viewModel {
         GalleryViewModel(

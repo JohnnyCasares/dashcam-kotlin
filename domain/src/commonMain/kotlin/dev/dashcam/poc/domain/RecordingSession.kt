@@ -101,6 +101,12 @@ class RecordingSession(
     private val isReopening = MutableStateFlow(false)
     private var openedConfig: CameraConfig? = null
 
+    /** What a hot phone should record with. */
+    private var automaticRate: Int? = null
+
+    /** The camera did not work with it. Tried again when it is opened after having been off. */
+    private var isAutomaticRateRefused = false
+
     /** Starts as the saved zoom; the camera may not be able to reach it. */
     private var wantedZoom = settings.value.zoom
     private var attempt: Attempt? = null
@@ -177,6 +183,20 @@ class RecordingSession(
         }
     }
 
+    /** Fewer pictures per second because the phone is hot, or null. Never changes a recording that is running. */
+    fun setAutomaticRate(perSecond: Int?) {
+        if (perSecond == automaticRate) return
+        automaticRate = perSecond
+        showCoolRate()
+        if (phase == Phase.Ready) settle(cameraProblem = null)
+    }
+
+    private fun showCoolRate(used: Int? = _state.value.coolRate?.takeIf { it.isUsed }?.perSecond) {
+        val wanted = automaticRate.takeIf { !isAutomaticRateRefused }
+        val rate = used?.let { CoolRate(it, isUsed = true) } ?: wanted?.let { CoolRate(it, isUsed = false) }
+        _state.value = _state.value.copy(coolRate = rate)
+    }
+
     fun retry() {
         if (phase is Phase.Failed) openCamera()
     }
@@ -195,11 +215,14 @@ class RecordingSession(
 
     private fun wantedConfig(): CameraConfig {
         val settings = settings.value
+        val isRateAutomatic =
+            settings.pictureRate == PictureRate.Normal && automaticRate != null && !isAutomaticRateRefused
         return CameraConfig(
             settings.videoQuality,
             wantedZoom,
             settings.dualLayout.takeIf { settings.cameraMode == CameraMode.FrontAndRear },
-            settings.pictureRate,
+            if (isRateAutomatic) PictureRate.Low else settings.pictureRate,
+            isRateAutomatic,
         )
     }
 
@@ -213,6 +236,7 @@ class RecordingSession(
 
     private fun awaitOpening() {
         _state.value = _state.value.copy(phase = Phase.Opening, zoom = null)
+        showCoolRate(used = null)
         startTimeout(OPEN_TIMEOUT) { closeCamera(Phase.Failed(CameraProblem.Timeout)) }
     }
 
@@ -221,6 +245,8 @@ class RecordingSession(
         isReopening.value = false
         recorder.closeCamera()
         _state.value = _state.value.copy(phase = next, zoom = null)
+        isAutomaticRateRefused = false
+        showCoolRate(used = null)
     }
 
     private fun expectStorage(current: Attempt) =
@@ -494,7 +520,7 @@ class RecordingSession(
 
     private fun onRecorderEvent(event: RecorderEvent) {
         when (event) {
-            is RecorderEvent.CameraReady -> onCameraReady(event.zoom)
+            is RecorderEvent.CameraReady -> onCameraReady(event.zoom, event.picturesPerSecond)
             is RecorderEvent.CameraFailed -> onCameraFailed(event.problem)
             RecorderEvent.CameraReopens -> onCameraReopens()
             is RecorderEvent.Started -> if (isCurrent(event.draftId)) onStarted(event.sound)
@@ -510,14 +536,22 @@ class RecordingSession(
     /** During a start or a recording this only matters for what follows: see [awaitCamera] and [settle]. */
     private fun onCameraReopens() {
         isReopening.value = true
+        showCoolRate(used = null)
         attempt?.forgetCameraProblem()
         if (phase == Phase.Opening || phase == Phase.Ready) awaitOpening()
     }
 
-    private fun onCameraReady(capabilities: ZoomCapabilities) {
+    private fun onCameraReady(capabilities: ZoomCapabilities, picturesPerSecond: Int?) {
         val isOpening = phase == Phase.Opening
         if (!isOpening && !isReopening.value) return
         isReopening.value = false
+        openedConfig?.takeIf { it.isRateAutomatic }?.let { config ->
+            if (picturesPerSecond == null) {
+                isAutomaticRateRefused = true
+                openedConfig = config.copy(pictureRate = PictureRate.Normal, isRateAutomatic = false)
+            }
+            showCoolRate(used = picturesPerSecond)
+        }
         val usesBothCameras = openedConfig?.dualLayout != null
         val current = when (val zoom = wantedZoom) {
             is Zoom.Ratio -> Zoom.Ratio(capabilities.clamp(zoom.value))

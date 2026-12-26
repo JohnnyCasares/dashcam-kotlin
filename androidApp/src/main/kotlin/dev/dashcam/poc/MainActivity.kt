@@ -77,6 +77,7 @@ class MainActivity : ComponentActivity() {
             clipLength = intent.getIntExtra(EXTRA_CLIP_SECONDS, 0).takeIf { it > 0 }?.seconds,
             failingSwitch = intent.getIntExtra(EXTRA_FAIL_SWITCH, 0).takeIf { it > 0 },
             hidesLowRatePictures = intent.getBooleanExtra(EXTRA_NO_LOW_RATE_PICTURES, false),
+            hidesLowRatePreview = intent.getBooleanExtra(EXTRA_NO_LOW_RATE_PREVIEW, false),
         )
     }
 
@@ -100,6 +101,7 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_CLOCK_OFFSET = "clock_offset_ms"
         const val EXTRA_FAIL_SWITCH = "fail_switch"
         const val EXTRA_NO_LOW_RATE_PICTURES = "no_low_rate_pictures"
+        const val EXTRA_NO_LOW_RATE_PREVIEW = "no_low_rate_preview"
 
         /** Lets adb rotate the screen; fullSensor follows only the physical sensor. */
         const val EXTRA_SYSTEM_ROTATION = "system_rotation"

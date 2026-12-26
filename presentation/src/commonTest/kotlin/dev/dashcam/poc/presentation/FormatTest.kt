@@ -100,10 +100,10 @@ class FormatTest {
     }
 
     @Test
-    fun theNotificationOnlySaysHowHotThePhoneIs() {
+    fun withoutAStepOnlyTheHeatIsTold() {
         assertEquals(
             listOf(null, "Phone is warm", "Phone is hot", "Phone is very hot. If you can stop: out of the sun, unplug it, darker screen"),
-            CoolLevel.entries.map(Strings::heat),
+            CoolLevel.entries.map { Strings.heat(it, rate = null) },
         )
     }
 

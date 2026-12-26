@@ -36,8 +36,8 @@ data class HeatReading(
 )
 
 /**
- * Turns the readings of one recording into a level: up at once, but down slowly, so that it does not change all the
- * time around a limit. [headroomLimits] are those of the phone itself, if it tells any.
+ * Turns the readings from one use of the camera into a level: up at once, but down slowly, so that it does not change
+ * all the time around a limit. [headroomLimits] are those of the phone itself, if it tells any.
  */
 class CoolMode(headroomLimits: Map<HeatStatus, Float> = emptyMap()) {
     /** The [limits] are those of the three levels above [CoolLevel.Normal]. */
@@ -67,9 +67,10 @@ class CoolMode(headroomLimits: Map<HeatStatus, Float> = emptyMap()) {
             }
         }
 
-        fun reached(): CoolLevel {
+        fun reached(isFirst: Boolean): CoolLevel {
             val value = last?.value ?: return CoolLevel.Normal
-            val confirmed = if (needsConfirmation) minOf(value, beforeLast?.value ?: return CoolLevel.Normal) else value
+            val confirmed =
+                if (needsConfirmation && !isFirst) minOf(value, beforeLast?.value ?: return CoolLevel.Normal) else value
             return CoolLevel.entries[limits.indexOfLast { confirmed >= it } + 1]
         }
 
@@ -93,6 +94,9 @@ class CoolMode(headroomLimits: Map<HeatStatus, Float> = emptyMap()) {
 
     private var coolerSinceMs: Long? = null
 
+    /** The first reading has to do without confirmation, because the next recording is to begin by it. */
+    private var isFirst = true
+
     var state = CoolState()
         private set
 
@@ -108,11 +112,14 @@ class CoolMode(headroomLimits: Map<HeatStatus, Float> = emptyMap()) {
         sources.forEach { it.forgetOld(reading.atMs) }
         // The battery gets warm late, so it only counts where nothing better is known.
         val counting = sources.filter { it.isKnown && (it !== battery || !headroom.isKnown) }
-        val hottest = counting.maxByOrNull { it.reached() } ?: return state
+        val wasFirst = isFirst
+        isFirst = false
+        val hottest = counting.maxByOrNull { it.reached(wasFirst) } ?: return state
+        val reached = hottest.reached(wasFirst)
         val level = state.level
         when {
-            hottest.reached() > level -> {
-                state = CoolState(hottest.reached(), hottest.reason)
+            reached > level -> {
+                state = CoolState(reached, hottest.reason)
                 coolerSinceMs = null
             }
             level == CoolLevel.Normal || counting.any { it.holds(level) } -> coolerSinceMs = null

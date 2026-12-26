@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import dev.dashcam.poc.domain.AppSettings
 import dev.dashcam.poc.domain.CameraMode
 import dev.dashcam.poc.domain.ClipLength
+import dev.dashcam.poc.domain.CoolChoice
 import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.PictureRate
 import dev.dashcam.poc.domain.RetentionPeriod
@@ -56,6 +57,11 @@ class PreferencesSettingsRepository(private val preferences: SharedPreferences) 
         _settings.value = _settings.value.copy(pictureRate = rate)
     }
 
+    override suspend fun setCoolChoice(choice: CoolChoice) {
+        preferences.edit().putString(COOL_MODE, choice.key).apply()
+        _settings.value = _settings.value.copy(coolChoice = choice)
+    }
+
     override suspend fun setDeleteAfter(period: RetentionPeriod?) {
         preferences.edit().putString(DELETE_AFTER, period?.let { "${it.count}${it.unit.key}" } ?: NEVER).apply()
         _settings.value = _settings.value.copy(deleteAfter = period)
@@ -92,6 +98,7 @@ class PreferencesSettingsRepository(private val preferences: SharedPreferences) 
         val storedLayout = preferences.getString(DUAL_LAYOUT, null)
         val storedClipLength = preferences.getString(CLIP_LENGTH, null)
         val storedRate = preferences.getString(PICTURE_RATE, null)
+        val storedCoolChoice = preferences.getString(COOL_MODE, null)
         return defaults.copy(
             videoQuality = VideoQuality.entries.find { it.key == storedKey } ?: defaults.videoQuality,
             zoom = preferences.getString(ZOOM, null)?.let(::parseZoom) ?: defaults.zoom,
@@ -99,6 +106,7 @@ class PreferencesSettingsRepository(private val preferences: SharedPreferences) 
             dualLayout = DualLayout.entries.find { it.key == storedLayout } ?: defaults.dualLayout,
             clipLength = ClipLength.entries.find { it.key == storedClipLength } ?: defaults.clipLength,
             pictureRate = PictureRate.entries.find { it.key == storedRate } ?: defaults.pictureRate,
+            coolChoice = CoolChoice.entries.find { it.key == storedCoolChoice } ?: defaults.coolChoice,
             deleteAfter = preferences.getString(DELETE_AFTER, null)?.let(::parsePeriod),
             whenFull = when (preferences.getString(WHEN_FULL, null)) {
                 null -> defaults.whenFull
@@ -136,6 +144,7 @@ class PreferencesSettingsRepository(private val preferences: SharedPreferences) 
         const val DUAL_LAYOUT = "dual_layout"
         const val CLIP_LENGTH = "clip_length"
         const val PICTURE_RATE = "picture_rate"
+        const val COOL_MODE = "cool_mode"
         const val WHEN_FULL = "when_full"
         const val DELETE_OLDEST = "delete_oldest"
         const val STOP_RECORDING = "stop"

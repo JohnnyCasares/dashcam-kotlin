@@ -133,9 +133,10 @@ data class RecordingSetup(
     val cameraMode: CameraMode,
     val clipLength: ClipLength,
     val pictureRate: PictureRate,
+    val coolChoice: CoolChoice = CoolChoice.Automatic,
 ) {
     constructor(settings: AppSettings) :
-        this(settings.videoQuality, settings.cameraMode, settings.clipLength, settings.pictureRate)
+        this(settings.videoQuality, settings.cameraMode, settings.clipLength, settings.pictureRate, settings.coolChoice)
 }
 
 data class PhoneDescription(val model: String, val system: String, val appVersion: String)

@@ -7,6 +7,15 @@ data class SessionState(
     val zoom: ZoomState? = null,
     /** Null unless a trip is being recorded or saved. */
     val currentTripId: Long? = null,
+    /** Null unless a hot phone changes how many pictures are recorded. */
+    val coolRate: CoolRate? = null,
+)
+
+/** Fewer pictures without the user having chosen them. */
+data class CoolRate(
+    val perSecond: Int,
+    /** False: only from the next recording on. */
+    val isUsed: Boolean,
 )
 
 sealed interface Phase {

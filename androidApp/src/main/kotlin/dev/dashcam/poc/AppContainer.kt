@@ -21,6 +21,7 @@ import dev.dashcam.poc.data.RecordingFiles
 import dev.dashcam.poc.data.RecorderOverrides
 import dev.dashcam.poc.data.TripClock
 import dev.dashcam.poc.data.installedVersion
+import dev.dashcam.poc.domain.CoolSteps
 import dev.dashcam.poc.domain.HeatWatch
 import dev.dashcam.poc.domain.Phase
 import dev.dashcam.poc.domain.PhoneLogger
@@ -40,6 +41,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.IOException
@@ -101,6 +104,7 @@ class AppContainer(context: Context, limits: RecordingLimits, recorderOverrides:
         PhoneLogs(phoneLogStore, AndroidPhoneLogSharing(context), repository, session.state, scope, ::logPhoneLogProblem)
     private val phoneMonitor = AndroidPhoneMonitor(context, tripClock, repository::freeBytes)
     val heatWatch = HeatWatch(session.state, phoneMonitor, scope, ::logHeatProblem)
+    private val coolSteps = CoolSteps(session, settings.settings, heatWatch.state, recorder, scope, ::logHeatProblem)
     val dependencies = AppDependencies(
         session,
         repository,
@@ -112,6 +116,7 @@ class AppContainer(context: Context, limits: RecordingLimits, recorderOverrides:
         tripLogger,
         tripLogs,
         phoneLogs,
+        heatWatch.state,
         extension,
     )
     val platformViews = AndroidPlatformViews(recorder.previewStream, recorder.displayRotation, files)
@@ -131,6 +136,7 @@ class AppContainer(context: Context, limits: RecordingLimits, recorderOverrides:
         )
         extension?.start(repository, session.state, settings.settings, tripLogs.finished)
         scope.launch { logSession() }
+        scope.launch { logCooling() }
         scope.launch { tripLogger.state.collect { Log.i(TAG, "tripLog=$it") } }
         scope.launch { loadRecordings() }
     }
@@ -163,6 +169,12 @@ class AppContainer(context: Context, limits: RecordingLimits, recorderOverrides:
 
     private fun logHeatProblem(problem: Throwable) {
         Log.w(TAG, "The heat of the phone cannot be read: ${problem::class.simpleName}")
+    }
+
+    private suspend fun logCooling() {
+        combine(coolSteps.level, session.state) { level, state -> "coolLevel=$level coolRate=${state.coolRate}" }
+            .distinctUntilChanged()
+            .collect { Log.i(TAG, it) }
     }
 
     private suspend fun logSession() {

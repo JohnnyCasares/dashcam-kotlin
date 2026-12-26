@@ -8,6 +8,7 @@ import dev.dashcam.poc.domain.CameraConfig
 import dev.dashcam.poc.domain.CameraMode
 import dev.dashcam.poc.domain.CleanupStore
 import dev.dashcam.poc.domain.ClipLength
+import dev.dashcam.poc.domain.CoolChoice
 import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.FinishCause
 import dev.dashcam.poc.domain.LateCommit
@@ -72,7 +73,8 @@ class FakeVideoRecorder : VideoRecorder {
         isOpen = true
         openCount++
         lastConfig = config
-        channel.trySend(openResult)
+        val ready = openResult as? RecorderEvent.CameraReady
+        channel.trySend(ready?.copy(picturesPerSecond = 15.takeIf { config.pictureRate == PictureRate.Low }) ?: openResult)
     }
 
     override fun setZoomRatio(ratio: Float) {
@@ -303,6 +305,10 @@ class FakeSettingsRepository : SettingsRepository {
 
     override suspend fun setClipLength(length: ClipLength) {
         settings.value = settings.value.copy(clipLength = length)
+    }
+
+    override suspend fun setCoolChoice(choice: CoolChoice) {
+        settings.value = settings.value.copy(coolChoice = choice)
     }
 
     override suspend fun setPictureRate(rate: PictureRate) {

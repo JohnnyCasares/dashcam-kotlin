@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import dev.dashcam.poc.domain.AppSettings
 import dev.dashcam.poc.domain.CameraMode
 import dev.dashcam.poc.domain.ClipLength
+import dev.dashcam.poc.domain.CoolChoice
 import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.PictureRate
 import dev.dashcam.poc.domain.RetentionPeriod
@@ -117,6 +118,16 @@ class PreferencesSettingsRepositoryTest {
         assertEquals(listOf("1m", "3m", "5m", "10m", "off"), ClipLength.entries.map { it.key })
         preferences.edit().putString("clip_length", "2m").apply()
         assertEquals(AppSettings(), PreferencesSettingsRepository(preferences).settings.value)
+    }
+
+    @Test
+    fun coolChoiceSurvivesARestart() = runTest {
+        assertEquals(CoolChoice.Automatic, PreferencesSettingsRepository(preferences).settings.value.coolChoice)
+        CoolChoice.entries.forEach { choice ->
+            PreferencesSettingsRepository(preferences).setCoolChoice(choice)
+            assertEquals(AppSettings(coolChoice = choice), PreferencesSettingsRepository(preferences).settings.value)
+        }
+        assertEquals(listOf("automatic", "off"), CoolChoice.entries.map { it.key }, "Stored keys never change")
     }
 
     @Test

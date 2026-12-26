@@ -24,6 +24,8 @@ class RecorderOverrides(
     val failingSwitch: Int? = null,
     /** As if the camera accepted fewer pictures per second, but delivered none. */
     val hidesLowRatePictures: Boolean = false,
+    /** The same already before a recording. */
+    val hidesLowRatePreview: Boolean = false,
 )
 
 /**

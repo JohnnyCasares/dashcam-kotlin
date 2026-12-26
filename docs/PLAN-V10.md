@@ -11,9 +11,10 @@ Extends the earlier plans; what is not mentioned stays. **Cool mode** lets a rec
 | Situation | Behaviour |
 |---|---|
 | Settings, **Pictures per second** | "30" (default) or "15, keeps the phone cooler. Fast things are recorded less well". Counts from the next recording. Hidden if the camera offers no such rate |
-| Settings, **Cool mode** | "Automatic" or "Off". Comes later, see section 8 |
+| Settings, **Cool mode** | "Automatic" (default) or "Off". Off: the phone's heat is still told, but nothing is changed |
 | The phone gets warm, any app in front | The next step of section 4. No sound, no vibration, no window over the map |
-| The recording notification | One more line, such as "Phone is hot: 15 pictures a second". Changes silently, and only **after** the step has worked. Where the phone cannot change it now: "Phone is hot. The next recording uses 15 pictures a second" |
+| The recording notification | One more line, such as "Phone is hot: 15 pictures per second". Changes silently, and only **after** the step has worked. If the recording began with 30: "Phone is hot. The next recording uses 15 pictures per second" |
+| Cooled down, but the recording began with 15 | "15 pictures per second until this recording ends, because the phone was hot" |
 | Back in Colmena | The same line on the record page |
 | After the recording | "The phone got hot. 12 minutes were recorded with 15 pictures a second." |
 | Very hot | The line gives advice: "Phone is very hot. If you can stop: out of the sun, unplug it, darker screen" |
@@ -132,8 +133,9 @@ One class, `CoolMode` in `:domain`, turns readings into a level. It is pure, so 
 - **A missing number changes nothing**: the level stays. A source that has given none for 5 minutes no longer counts; if that was headroom, the battery counts again, because otherwise no source might be left. A battery temperature outside 0 to 70 C is ignored.
 - **The battery temperatures are assumptions**, to be corrected with the first logs. 45 C is often named as the upper limit for charging such batteries, but we found no primary source for it.
 - **Up at once, down slowly.** Up: a status counts immediately, any other reading only when the next one confirms it. **Only a newly taken reading confirms**, not the kept answer of the same one. Down: one level at a time, after 5 minutes below the limit by 0.05 or 2 C. So a step changes at most every few minutes.
-- **At the start.** The level is read when the camera opens and after each recording. At level 2 or higher the camera is opened with 15 pictures, so the recording starts with them. Pressing "Record" never waits for a reading.
-- **Phones that cannot change the rate during a recording** keep the one it started with until it ends. For a long drive that began cool, the automatic step then does nothing there, and only the setting helps. The page and the notification never claim otherwise.
+- **At the start.** The level is read when the camera opens, every 15 seconds while it is ready, and during a recording. The first reading counts without confirmation, or the first recording would begin before there is an answer. One `CoolMode` lasts from opening the camera to closing it, so the camera is not opened differently after every recording. At level 2 or higher the camera is opened with 15 pictures, so the recording starts with them. Pressing "Record" never waits for a reading.
+- **An automatic 15 must never cost a recording.** So, other than with 15 chosen in Settings, the camera counts as ready only after its preview has delivered a picture. If none comes within 4 seconds, it is opened with 30, and that counts as a failed opening. One picture is enough, because a preview that nobody draws may hold back the next ones. If the recording still gets nothing, it starts again by itself as described above. The automatic step is not tried again before the camera has been closed.
+- **Never during a recording, on any phone.** It keeps the pictures it started with until it ends. For a long drive that began cool, the automatic step then does nothing, and only the setting helps. Settings, page and notification say so. Android tells which phones can change the rate without a new session. The test phone is not one of them, so a change on the way could not be tested, and it is not built.
 - If way B is built: not in the same 30 seconds as the change of the rate, so that the log can tell them apart. The preview comes back only with the next recording.
 - **Location every 5 seconds** is changed inside the location source, without ending the flow, so no new segment begins (that takes 30 seconds without a position). The signal counts as lost after three intervals, but not before the 10 seconds of today. Curves get slightly shorter.
 - **No step switches the sound off or pauses the trip log.** Both would lose something the user asked for, for a saving nobody has shown.
@@ -197,7 +199,7 @@ Each is a commit of its own. Steps 7 to 12 are built only if a measurement shows
 | 3 | `CoolMode` without any step: only the level in the log and the line in the notification | Built. Shows on normal drives when it would act |
 | 4 | **Step 2 with both cameras, and the text at "Front and rear"** | Built, except for the words in the alert, see section 10. Helps in the hardest case |
 | 5 | Both cameras: do not draw the preview while nobody looks | Built. No pause on an emulator, see section 10 |
-| 6 | Automatic: a recording starts with 15 pictures at level 2, with one camera or both. With one camera it also changes during the recording, where the phone allows it | |
+| 6 | Automatic: a recording starts with 15 pictures at level 2, with one camera or both | Built, without a change during a recording, see section 4 |
 | 7 | Way A, smaller preview | **Not built for one camera**: no certain difference. With both cameras it also makes the pictures of both cameras smaller, so it can be worth building for them alone |
 | 8 | Way B with one camera, preview stream off while behind | Must save enough beyond way A |
 | 9 | Our own code: once a second while behind, and no record page state without a page | Probably small |
@@ -205,7 +207,7 @@ Each is a commit of its own. Steps 7 to 12 are built only if a measurement shows
 | 11 | Dark screen | For Colmena in front only. Must show less heat than the lit page |
 | 12 | Very hot with both cameras: go on with the rear one | **Not decided**, and only if steps 4 to 7 are not enough |
 
-**Automatic by default?** Recommended: yes, once step 3 has shown on real drives that it acts neither too early nor all the time. Without it the phone does the cooling itself, less gently, and who needs the setting will not know it.
+**Automatic by default**, because without it the phone does the cooling itself, less gently, and who needs the setting will not know it. Whether it acts too early or too often is to be read from the logs of real drives.
 
 ## 9. Tests
 
@@ -221,13 +223,14 @@ On the emulator, with heat status and battery temperature set by hand, and reset
 | 127 | Both cameras at 30 pictures: picture and preview as in 6.2 |
 | 128 | 15 pictures from the start: rate, length, seams and sound of the clips, normal gap given as 67 ms. Hidden without a fitting range. Opening with the rate made to fail: recording at 30, and nothing claims 15 |
 | 128a | Opened with 15, no pictures (debug switch), with another app in front, the activity destroyed and the screen off: the recording goes on with 30 in the same trip |
-| 129 | Another app in front, status none to severe and back, with our activity destroyed: levels, steps, notification without sound, everything back after the waiting time. The same with the rate treated as a session key: nothing changes, and the text says "next recording" |
+| 128b | Opened automatically with 15, no preview picture (debug switch): ready with 30 after 4 seconds, nothing claims 15, recording works |
+| 129 | Another app in front, status none to severe and back, with our activity destroyed: levels, notification without sound, the recording keeps its pictures, and the text says "next recording" |
 | 130 | The same with only the battery temperature, status always none |
 | 131 | Temperature moving around a limit for 10 minutes: at most one change up and one down |
 | 132 | Log and cool mode together: headroom is asked for at most every 10 seconds |
 | 133 | If way B is built: preview stopped while behind, then return: text instead of the picture, recording complete, preview back before the next recording. The change made to stop the pictures: provider set again after 2 seconds, recording goes on |
 | 134 | Dark screen: comes, first tap only wakes, Stop is not hit, text moves; portrait, landscape, 200 % text, screen reader |
-| 135 | Kill the app at level 2: the video is complete until then. The next recording goes by a new reading: still hot, it starts with 15 pictures, also where the rate is a session key; cooled down, with 30 |
+| 135 | Kill the app at level 2: the video is complete until then. The next recording goes by a new reading: still hot, it starts with 15 pictures; cooled down, with 30 |
 | 136 | No notification permission: steps still work, the record page shows them |
 
 On a real phone, because the emulator has neither its camera nor its heat:

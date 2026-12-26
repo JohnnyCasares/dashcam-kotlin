@@ -1,6 +1,7 @@
 package dev.dashcam.poc.data
 
 import android.graphics.SurfaceTexture
+import android.os.Handler
 import android.util.Size
 import android.view.Surface
 
@@ -22,10 +23,34 @@ class PreviewStream(
     var borrower: Any? = null
 }
 
-/** TextureView resizes the buffers of any texture it is given; the camera's size must win. */
-internal class PreviewTexture(size: Size) : SurfaceTexture(/* singleBufferMode = */ false) {
+/**
+ * TextureView resizes the buffers of any texture it is given; the camera's size must win. [onFirstPicture] is called on
+ * the main thread, whether a view shows the picture or not.
+ */
+internal class PreviewTexture(size: Size, private var onFirstPicture: (() -> Unit)? = null) :
+    SurfaceTexture(/* singleBufferMode = */ false) {
+
+    private var viewer: OnFrameAvailableListener? = null
+
     init {
         super.setDefaultBufferSize(size.width, size.height)
+        // Only while it is needed, because behind another app every picture would wake the main thread.
+        if (onFirstPicture != null) setOnFrameAvailableListener(null)
+    }
+
+    /** A texture has only one listener, and the view that shows it takes that place. */
+    override fun setOnFrameAvailableListener(listener: OnFrameAvailableListener?, handler: Handler?) {
+        viewer = listener
+        super.setOnFrameAvailableListener(if (onFirstPicture == null) listener else OnFrameAvailableListener(::onPicture), handler)
+    }
+
+    private fun onPicture(texture: SurfaceTexture) {
+        onFirstPicture?.let {
+            onFirstPicture = null
+            if (viewer == null) super.setOnFrameAvailableListener(null, null)
+            it()
+        }
+        viewer?.onFrameAvailable(texture)
     }
 
     override fun setDefaultBufferSize(width: Int, height: Int) = Unit

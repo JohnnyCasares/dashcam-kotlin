@@ -4,6 +4,10 @@ import dev.dashcam.poc.domain.AppPermission
 import dev.dashcam.poc.domain.AppSettings
 import dev.dashcam.poc.domain.CameraMode
 import dev.dashcam.poc.domain.CameraProblem
+import dev.dashcam.poc.domain.CoolLevel
+import dev.dashcam.poc.domain.CoolRate
+import dev.dashcam.poc.domain.CoolReason
+import dev.dashcam.poc.domain.CoolState
 import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.FinishCause
 import dev.dashcam.poc.domain.Notice
@@ -24,6 +28,7 @@ import dev.dashcam.poc.presentation.record.RecordUiState.NeedsPermission
 import dev.dashcam.poc.presentation.record.RecordViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -65,7 +70,8 @@ class RecordViewModelTest {
         )
         val location = FakeLocationSource()
         private val tripLogger = tripLogger(session, settings, permissions, test.backgroundScope, location)
-        val viewModel = RecordViewModel(session, permissions, settings, tripLogger)
+        val cool = MutableStateFlow<CoolState?>(null)
+        val viewModel = RecordViewModel(session, permissions, settings, tripLogger, cool)
         val state get() = viewModel.uiState.value
         val camera get() = assertIs<RecordUiState.Camera>(state)
 
@@ -91,6 +97,34 @@ class RecordViewModelTest {
             runCurrent()
             harness.block()
         }
+
+    @Test
+    fun aHotPhoneIsShownWithWhatIsDoneAboutIt() = viewModelTest {
+        open()
+        assertEquals(CoolLevel.Normal to null, camera.heat to camera.coolRate)
+        act { cool.value = CoolState(CoolLevel.Hot, CoolReason.Status) }
+        act { session.setAutomaticRate(15) }
+        assertEquals(CoolLevel.Hot to CoolRate(15, isUsed = true), camera.heat to camera.coolRate)
+        act { cool.value = null }
+        assertEquals(CoolLevel.Normal, camera.heat)
+    }
+
+    @Test
+    fun theHeatIsToldInOneSentence() {
+        val later = CoolRate(15, isUsed = false)
+        val now = CoolRate(15, isUsed = true)
+        assertEquals("Phone is hot: 15 pictures per second", Strings.heat(CoolLevel.Hot, now))
+        assertEquals("Phone is hot. The next recording uses 15 pictures per second", Strings.heat(CoolLevel.Hot, later))
+        assertEquals("Phone is warm. 15 pictures per second until this recording ends", Strings.heat(CoolLevel.Warm, now))
+        assertEquals(
+            "15 pictures per second until this recording ends, because the phone was hot",
+            Strings.heat(CoolLevel.Normal, now),
+        )
+        assertEquals(
+            "Phone is very hot: 15 pictures per second. If you can stop: out of the sun, unplug it, darker screen",
+            Strings.heat(CoolLevel.VeryHot, now),
+        )
+    }
 
     @Test
     fun mapsPermissionsToState() = viewModelTest(permissions(Denied, Denied)) {

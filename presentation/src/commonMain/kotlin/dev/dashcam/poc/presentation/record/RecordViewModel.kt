@@ -5,6 +5,9 @@ import androidx.lifecycle.viewModelScope
 import dev.dashcam.poc.domain.AppPermission
 import dev.dashcam.poc.domain.AppSettings
 import dev.dashcam.poc.domain.CameraMode
+import dev.dashcam.poc.domain.CoolLevel
+import dev.dashcam.poc.domain.CoolRate
+import dev.dashcam.poc.domain.CoolState
 import dev.dashcam.poc.domain.Notice
 import dev.dashcam.poc.domain.PermissionGateway
 import dev.dashcam.poc.domain.PermissionState
@@ -50,6 +53,9 @@ sealed interface RecordUiState {
         /** Both cameras are in use, so using one may solve a problem. */
         val canUseRearOnly: Boolean,
         val tripLog: TripLogState,
+        val heat: CoolLevel,
+        /** What is done about the heat. */
+        val coolRate: CoolRate?,
     ) : RecordUiState
 }
 
@@ -61,6 +67,7 @@ class RecordViewModel(
     private val permissions: PermissionGateway,
     private val settings: SettingsRepository,
     private val tripLogger: TripLogger,
+    cool: StateFlow<CoolState?>,
 ) : ViewModel() {
 
     private val permissionState = MutableStateFlow(permissions.current())
@@ -73,11 +80,18 @@ class RecordViewModel(
     private var hasPinched = false
 
     val uiState: StateFlow<RecordUiState> =
-        combine(session.state, permissionState, hint, settings.settings, tripLogger.state, ::toUiState).stateIn(
+        combine(
+            combine(session.state, cool, ::Pair),
+            permissionState,
+            hint,
+            settings.settings,
+            tripLogger.state,
+            ::toUiState,
+        ).stateIn(
             viewModelScope,
             SharingStarted.Eagerly,
             toUiState(
-                session.state.value,
+                session.state.value to cool.value,
                 permissionState.value,
                 hint.value,
                 settings.settings.value,
@@ -224,13 +238,14 @@ class RecordViewModel(
     }
 
     private fun toUiState(
-        session: SessionState,
+        sessionAndHeat: Pair<SessionState, CoolState?>,
         permissions: PermissionState,
         hint: RecordHint?,
         settings: AppSettings,
         tripLog: TripLogState,
-    ): RecordUiState =
-        if (permissions.camera == PermissionStatus.Granted) {
+    ): RecordUiState {
+        val (session, cool) = sessionAndHeat
+        return if (permissions.camera == PermissionStatus.Granted) {
             RecordUiState.Camera(
                 phase = session.phase,
                 notice = session.notice,
@@ -241,12 +256,15 @@ class RecordViewModel(
                 hint = hint,
                 canUseRearOnly = settings.cameraMode == CameraMode.FrontAndRear,
                 tripLog = tripLog,
+                heat = cool?.level ?: CoolLevel.Normal,
+                coolRate = session.coolRate,
             )
         } else {
             RecordUiState.NeedsPermission(
                 permanent = permissions.camera == PermissionStatus.PermanentlyDenied,
             )
         }
+    }
 
     /** Before a recording runs, what it will be. */
     private fun soundToShow(phase: Phase, isWanted: Boolean, microphone: PermissionStatus): Sound? = when {

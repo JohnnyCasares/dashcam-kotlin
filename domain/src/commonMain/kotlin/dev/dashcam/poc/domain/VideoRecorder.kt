@@ -9,6 +9,11 @@ data class CameraConfig(
     /** Null for the rear camera only. */
     val dualLayout: DualLayout? = null,
     val pictureRate: PictureRate = PictureRate.Normal,
+    /**
+     * [pictureRate] was not chosen by the user. Then the camera must have delivered pictures with it before it counts
+     * as ready, so that this can never cost a recording.
+     */
+    val isRateAutomatic: Boolean = false,
 )
 
 /** The camera and its encoder. Call on the main thread. */
@@ -48,7 +53,11 @@ interface VideoRecorder {
 /** Every `draftId` is that of the draft the recording was started with, whichever clip is being written. */
 sealed interface RecorderEvent {
     /** [ZoomCapabilities.hasWideLens] is also false when the wide lens turned out not to work. */
-    data class CameraReady(val zoom: ZoomCapabilities) : RecorderEvent
+    data class CameraReady(
+        val zoom: ZoomCapabilities,
+        /** What the camera was asked for. Null if it decides itself, as with [PictureRate.Normal]. */
+        val picturesPerSecond: Int? = null,
+    ) : RecorderEvent
     data class CameraFailed(val problem: CameraProblem) : RecorderEvent
 
     /**

@@ -186,6 +186,7 @@ class FakeSettingsRepository(
     override suspend fun setDualLayout(layout: DualLayout) = error("not expected")
     override suspend fun setClipLength(length: ClipLength) = error("not expected")
     override suspend fun setPictureRate(rate: PictureRate) = error("not expected")
+    override suspend fun setCoolChoice(choice: CoolChoice) = error("not expected")
 }
 
 class FakeBackgroundCapture(private val calls: MutableList<String> = mutableListOf()) : BackgroundCapture {
@@ -318,6 +319,24 @@ fun recording(id: String, createdAtEpochMs: Long = 0, durationMs: Long? = 1_000,
     sizeBytes = sizeBytes,
     isKept = false,
 )
+
+class FakeCameraCapabilities : CameraCapabilities {
+    val lowRates = mutableMapOf(CameraMode.RearOnly to LowPictureRate(15), CameraMode.FrontAndRear to LowPictureRate(10))
+    var error: Throwable? = null
+
+    /** When set, an answer about the rate suspends until the test completes it. */
+    var gate: CompletableDeferred<Unit>? = null
+
+    override suspend fun lowPictureRate(mode: CameraMode, zoom: Zoom): LowPictureRate? {
+        gate?.await()
+        error?.let { throw it }
+        return lowRates[mode]
+    }
+
+    override suspend fun supportedQualities(mode: CameraMode) = error("not expected")
+    override suspend fun supportsFrontAndRear() = error("not expected")
+    override fun retryLowPictureRate() = error("not expected")
+}
 
 class FakePhoneMonitor : PhoneMonitor {
     override val description = PhoneDescription("Test phone", "Android 16", "6.2")

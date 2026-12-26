@@ -50,6 +50,9 @@ enum class PictureRate(val key: String) {
     Low("low"),
 }
 
+/** Whether Colmena does something by itself when the phone gets hot. [key] is what gets stored; it must never change. */
+enum class CoolChoice(val key: String) { Automatic("automatic"), Off("off") }
+
 /** What happens to a recording when storage runs low. */
 enum class WhenFull { DeleteOldest, StopRecording }
 
@@ -61,6 +64,7 @@ data class AppSettings(
     val dualLayout: DualLayout = DualLayout.Inset,
     val clipLength: ClipLength = ClipLength.ThreeMinutes,
     val pictureRate: PictureRate = PictureRate.Normal,
+    val coolChoice: CoolChoice = CoolChoice.Automatic,
     /** Null: old videos are never deleted. */
     val deleteAfter: RetentionPeriod? = null,
     val whenFull: WhenFull = WhenFull.DeleteOldest,
@@ -86,6 +90,8 @@ interface SettingsRepository {
     suspend fun setClipLength(length: ClipLength)
 
     suspend fun setPictureRate(rate: PictureRate)
+
+    suspend fun setCoolChoice(choice: CoolChoice)
 
     suspend fun setDeleteAfter(period: RetentionPeriod?)
 

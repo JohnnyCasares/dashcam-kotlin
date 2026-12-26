@@ -3,7 +3,9 @@ package dev.dashcam.poc.domain
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,8 +15,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
- * Watches how hot the phone gets during a recording, whatever is on the screen. Like [PhoneLogger] it only watches,
- * has no timer of its own, and whatever goes wrong here does not touch the recording.
+ * Watches how hot the phone is while the camera is in use. During a recording it has no timer of its own, but goes by
+ * what the recording reports, because that works behind other apps and with the screen off too.
  */
 class HeatWatch(
     private val session: StateFlow<SessionState>,
@@ -24,17 +26,19 @@ class HeatWatch(
 ) {
     private val _state = MutableStateFlow<CoolState?>(null)
 
-    /** Null while there is no recording, and if the phone cannot be watched or does not answer. */
+    /** Null while the camera is not in use, and if the phone cannot be watched or does not answer. */
     val state: StateFlow<CoolState?> = _state.asStateFlow()
 
     init {
         scope.launch {
-            session.map { it.currentTripId }.distinctUntilChanged().collectLatest { tripId ->
+            session.map { it.phase.usesCamera }.distinctUntilChanged().collectLatest { isInUse ->
                 _state.value = null
-                if (tripId != null) watchSafely()
+                if (isInUse) watchSafely()
             }
         }
     }
+
+    private val Phase.usesCamera get() = this !is Phase.CameraOff && this !is Phase.Failed
 
     /** Whatever is thrown here would otherwise end the app, and the recording with it. */
     private suspend fun watchSafely() {
@@ -50,7 +54,6 @@ class HeatWatch(
 
     private suspend fun watch() = coroutineScope {
         val mode = CoolMode(phone.headroomLimits())
-        _state.value = mode.state
         val calls = Channel<Unit>(Channel.CONFLATED)
         launch {
             try {
@@ -63,12 +66,8 @@ class HeatWatch(
             }
         }
         launch {
-            var nextMs = 0L
-            session.collect { state ->
-                val elapsedMs = (state.phase as? Phase.Recording)?.elapsedMs ?: return@collect
-                if (elapsedMs < nextMs) return@collect
-                nextMs = elapsedMs + INTERVAL_MS
-                calls.trySend(Unit)
+            session.map { it.phase is Phase.Recording }.distinctUntilChanged().collectLatest { isRecording ->
+                if (isRecording) callWithProgress(calls) else callRegularly(calls)
             }
         }
         for (call in calls) {
@@ -77,9 +76,26 @@ class HeatWatch(
                 _state.value = phone.readHeat()?.let(mode::next)
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 onProblem(e)
             }
+        }
+    }
+
+    private suspend fun callWithProgress(calls: SendChannel<Unit>) {
+        var nextMs = 0L
+        session.collect { state ->
+            val elapsedMs = (state.phase as? Phase.Recording)?.elapsedMs ?: return@collect
+            if (elapsedMs < nextMs) return@collect
+            nextMs = elapsedMs + INTERVAL_MS
+            calls.trySend(Unit)
+        }
+    }
+
+    private suspend fun callRegularly(calls: SendChannel<Unit>) {
+        while (true) {
+            calls.trySend(Unit)
+            delay(INTERVAL_MS)
         }
     }
 

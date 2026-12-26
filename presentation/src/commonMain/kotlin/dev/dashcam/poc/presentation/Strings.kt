@@ -4,7 +4,9 @@ import dev.dashcam.poc.domain.BatteryUse
 import dev.dashcam.poc.domain.CameraMode
 import dev.dashcam.poc.domain.CameraProblem
 import dev.dashcam.poc.domain.ClipLength
+import dev.dashcam.poc.domain.CoolChoice
 import dev.dashcam.poc.domain.CoolLevel
+import dev.dashcam.poc.domain.CoolRate
 import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.HeatStatus
 import dev.dashcam.poc.domain.Notice
@@ -133,6 +135,7 @@ object Strings {
     const val IN_FRONT = "Colmena on the screen"
     const val BEHIND = "Colmena in the background"
     const val PICTURES_PER_SECOND = "Pictures per second"
+    const val COOL_MODE = "Cool mode"
     const val WAS_CHARGING = "The phone was charging, so this trip tells nothing about battery use."
     const val TOO_SHORT_FOR_BATTERY_USE =
         "Battery use per hour is shown from 30 minutes on. Android tells the level in whole percent only, which is " +
@@ -271,16 +274,27 @@ object Strings {
     }
 
     /** Null if there is nothing to tell. Says nothing about what the app does, because it does nothing about it yet. */
-    fun heat(level: CoolLevel) = when (level) {
-        CoolLevel.Normal -> null
-        CoolLevel.Warm -> "Phone is warm"
-        CoolLevel.Hot -> "Phone is hot"
-        CoolLevel.VeryHot -> "Phone is very hot. If you can stop: out of the sun, unplug it, darker screen"
+    /** Null if there is nothing to tell. [rate] is what is done about it. */
+    fun heat(level: CoolLevel, rate: CoolRate?): String? {
+        val pictures = rate?.let { "${it.perSecond} pictures per second" }
+        val step = when {
+            rate == null -> ""
+            rate.isUsed -> ": $pictures"
+            else -> ". The next recording uses $pictures"
+        }
+        // The rate cannot go back before the recording ends.
+        val rest = "$pictures until this recording ends".takeIf { rate?.isUsed == true }
+        return when (level) {
+            CoolLevel.Normal -> rest?.let { "$it, because the phone was hot" }
+            CoolLevel.Warm -> listOfNotNull("Phone is warm", rest).joinToString(". ")
+            CoolLevel.Hot -> "Phone is hot$step"
+            CoolLevel.VeryHot -> "Phone is very hot$step. If you can stop: out of the sun, unplug it, darker screen"
+        }
     }
 
     /** What the notification says besides that it records. Null if there is nothing to tell. */
-    fun recordingNotes(notice: Notice?, heat: CoolLevel): String? =
-        listOfNotNull(heat(heat), notice?.takeIf { it == Notice.StartedAgain }?.let(::notice))
+    fun recordingNotes(notice: Notice?, heat: CoolLevel, rate: CoolRate?): String? =
+        listOfNotNull(heat(heat, rate), notice?.takeIf { it == Notice.StartedAgain }?.let(::notice))
             .joinToString("\n")
             .ifEmpty { null }
 
@@ -322,6 +336,20 @@ object Strings {
     fun pictureRateDescription(rate: PictureRate) = when (rate) {
         PictureRate.Normal -> "Best for fast things"
         PictureRate.Low -> "Keeps the phone cooler. Fast things are recorded less well"
+    }
+
+    fun coolChoiceName(choice: CoolChoice) = when (choice) {
+        CoolChoice.Automatic -> "Automatic"
+        CoolChoice.Off -> "Off"
+    }
+
+    /** [lowRate] is null if the camera has no such rate, did not work with it, or [isRateKnown] is false. */
+    fun coolChoiceDescription(choice: CoolChoice, lowRate: Int?, isRateKnown: Boolean) = when {
+        choice == CoolChoice.Off -> "Colmena only tells you when the phone gets hot."
+        isRateKnown && lowRate == null -> "Your camera can only record with 30 pictures per second, so nothing changes there."
+        else ->
+            "A recording that begins on a hot phone uses ${lowRate ?: "fewer"} pictures per second. One that began with 30 keeps " +
+                "them until it ends, however hot the phone gets."
     }
 
     fun clipLengthName(length: ClipLength) =

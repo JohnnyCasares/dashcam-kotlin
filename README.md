@@ -19,8 +19,10 @@ the shared code already compiles for iOS, but there is no iOS app yet.
   with the rear camera and the screen off, 15 pictures per second kept the case about 3 °C cooler after 20 minutes than
   30. Fast things, such as the number plates of other cars, are recorded less well. You choose it in Settings, and it
   counts from the next recording.
-- **The recording notification says when the phone gets warm, hot or very hot**, also while you use another app. Colmena
-  does nothing about it by itself yet, except for the advice when it is very hot.
+- **Cool mode**: when a recording begins on a hot phone, Colmena uses 15 pictures per second by itself, if the camera can.
+  A recording that began with 30 keeps them until it ends, however hot the phone gets. The record page and the recording
+  notification say when the phone is warm, hot or very hot and what was changed, also while you use another app. "Off" in
+  Settings leaves only the messages.
 - **Slide** right for the gallery and left for the settings, or use the buttons. A running recording goes on.
 - **Record without sound** if you prefer: the microphone button on the record screen, or the switch in Settings, turns
   sound off and on, also in the middle of a recording.
@@ -148,6 +150,8 @@ you keep in `recordings-kept` next to it. Both are reachable over USB or `adb pu
   again. If a recording gets no pictures at all in its first seconds, it starts again by itself with 30, once, as part of
   the same trip; 5 to 10 seconds are missing then. If none with 15 has worked before, it stays with 30 until the app or
   Android is updated. Choosing 15 once more in Settings tries it again at once. One slow start of the camera is forgiven.
+- If cool mode chooses 15, the camera must have delivered a picture with it before you can record. If none comes within
+  4 seconds, it is opened with 30.
 - Recording with both cameras was tested only on an emulator, so its frame rate, heat and battery use on a real
   phone are unknown. If one camera fails, the recording ends and is saved. A rear camera that
   freezes without reporting an error is not noticed.

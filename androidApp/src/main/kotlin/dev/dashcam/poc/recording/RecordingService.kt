@@ -149,7 +149,11 @@ class RecordingService : Service() {
 
     private suspend fun updateNotification(container: AppContainer) {
         combine(container.dependencies.session.state, container.heatWatch.state) { session, heat ->
-            session.phase to Strings.recordingNotes(session.notice, heat?.level ?: CoolLevel.Normal)
+            session.phase to Strings.recordingNotes(
+                session.notice,
+                heat?.level ?: CoolLevel.Normal,
+                session.coolRate,
+            )
         }
             .distinctUntilChangedBy { (phase, text) -> Triple(phase::class, (phase as? Phase.Recording)?.sound, text) }
             .collect { (phase, text) ->

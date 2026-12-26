@@ -110,6 +110,12 @@ class CameraXVideoRecorder(
         val lowRate: LowRateTrial,
         val usesWideLens: Boolean = false,
     ) {
+        /** With a rate that the user has not chosen, the camera is not ready before it has delivered something. */
+        var isWaitingForPicture = config.isRateAutomatic && pictureRate != null
+
+        /** What the camera said while [isWaitingForPicture]. */
+        var heldReady: RecorderEvent.CameraReady? = null
+
         /** Fewer pictures are chosen, but were not asked for because of an earlier failure. */
         val isInsteadOfLowRate
             get() = config.pictureRate == PictureRate.Low && pictureRate == null && lowRate.obstacle != null
@@ -500,11 +506,11 @@ class CameraXVideoRecorder(
         val lens = wideLens?.takeIf { config.zoom is Zoom.WideLens } ?: mainLens
         val zoom = zoomCapabilities(mainLens, hasWideLens = wideLens != null)
         val sensorRotation = lens.sensorRotationDegrees
-        val preview = previewBuilder().build()
-        preview.setSurfaceProvider { request ->
-            providePreview(request) { PreviewStream(it, request.resolution, sensorRotation) }
-        }
         val request = requestFor(config, listOf(lens), usesWideLens = lens !== mainLens)
+        val preview = previewBuilder().build()
+        preview.setSurfaceProvider { surface ->
+            providePreview(surface, request) { PreviewStream(it, surface.resolution, sensorRotation) }
+        }
         val videoCapture = createVideoCapture(config.quality, pictureRate = request.pictureRate)
 
         val boundCamera = try {
@@ -527,18 +533,18 @@ class CameraXVideoRecorder(
     ) {
         val rotation = _displayRotation.value
         val zoom = zoomCapabilities(pair.rear, hasWideLens = false)
-        // The layout is relative to the target rotation, so the preview needs it as well.
-        val preview = previewBuilder().setTargetRotation(rotation).build()
-        val surfaceProvider = Preview.SurfaceProvider { request ->
-            providePreview(request) {
-                PreviewStream(it, request.resolution, sensorRotation = 0, rotation, showsWholePicture = true)
-            }
-        }
-        preview.surfaceProvider = surfaceProvider
         // CameraX would only ask what the rear camera can do.
         val cameras = listOf(pair.rear, pair.front)
         val recordedAs = config.quality.closestIn(qualitiesOf(cameras)) ?: config.quality
         val request = requestFor(config, cameras, recordedAs)
+        // The layout is relative to the target rotation, so the preview needs it as well.
+        val preview = previewBuilder().setTargetRotation(rotation).build()
+        val surfaceProvider = Preview.SurfaceProvider { surface ->
+            providePreview(surface, request) {
+                PreviewStream(it, surface.resolution, sensorRotation = 0, rotation, showsWholePicture = true)
+            }
+        }
+        preview.surfaceProvider = surfaceProvider
         val videoCapture = createVideoCapture(config.quality, recordedAs, request.pictureRate)
         val useCases = UseCaseGroup.Builder().addUseCase(preview).addUseCase(videoCapture).build()
         val placement = placementFor(layout, isPortrait = pair.rear.getSensorRotationDegrees(rotation) % 180 != 0)
@@ -624,9 +630,10 @@ class CameraXVideoRecorder(
     private fun onCameraEvent(event: RecorderEvent, request: Request) {
         if (event is RecorderEvent.CameraFailed) camera?.problem = event.problem
         when {
+            event is RecorderEvent.CameraReady && request.isWaitingForPicture -> request.heldReady = event
             event is RecorderEvent.CameraReady -> {
                 if (request.pictureRate == null) request.lowRate.onNormalOpened() else request.lowRate.onLowOpened()
-                emit(event)
+                emit(event.copy(picturesPerSecond = request.pictureRate?.upper))
             }
             !isOpeningFault(event) -> emit(event)
             request.pictureRate != null && camera?.isProven != true -> when (currentRecording()) {
@@ -677,7 +684,16 @@ class CameraXVideoRecorder(
     private fun currentRecording(): ActiveRecording? = activeRecording?.takeIf { it.camera === camera }
 
     /** Whether everything that was opened really runs. */
-    private fun isReady(): Boolean = camera?.states?.all { it.observer.isReady } == true
+    private fun isReady(): Boolean =
+        camera?.let { open -> !open.request.isWaitingForPicture && open.states.all { it.observer.isReady } } == true
+
+    private fun onFirstPreviewPicture(request: Request) {
+        if (overrides.hidesLowRatePreview) return
+        request.isWaitingForPicture = false
+        // Otherwise the camera has yet to say so, or another one is open by now.
+        val ready = request.heldReady ?: return
+        if (camera?.request === request) onCameraEvent(ready, request)
+    }
 
     private fun zoomCapabilities(mainLens: CameraInfo, hasWideLens: Boolean): ZoomCapabilities {
         val state = mainLens.zoomState.value
@@ -699,10 +715,17 @@ class CameraXVideoRecorder(
         )
     }
 
-    private fun providePreview(request: SurfaceRequest, createStream: (SurfaceTexture) -> PreviewStream) {
-        val texture = PreviewTexture(request.resolution)
+    private fun providePreview(
+        surfaceRequest: SurfaceRequest,
+        request: Request,
+        createStream: (SurfaceTexture) -> PreviewStream,
+    ) {
+        val texture = PreviewTexture(
+            surfaceRequest.resolution,
+            onFirstPicture = if (request.isWaitingForPicture) ({ onFirstPreviewPicture(request) }) else null,
+        )
         val surface = Surface(texture)
-        request.provideSurface(surface, context.mainExecutor) {
+        surfaceRequest.provideSurface(surface, context.mainExecutor) {
             // The camera has let go of the surface; releasing it any earlier would break the session.
             surface.release()
             texture.release()

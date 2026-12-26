@@ -127,7 +127,7 @@ class PhoneLogTest {
     @Test
     fun theFileSaysWhatWasChosen() {
         val chosen = RecordingSetup(AppSettings(pictureRate = PictureRate.Low))
-        val expected = "# Chosen: quality high, cameras rear, clip length 3m, picture rate low\n"
+        val expected = "# Chosen: quality high, cameras rear, clip length 3m, picture rate low, cool mode automatic\n"
         assertTrue(expected in PhoneLogCsv.head(description, chosen, StreamSizes()))
     }
 

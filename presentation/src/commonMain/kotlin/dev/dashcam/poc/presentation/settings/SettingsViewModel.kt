@@ -6,6 +6,7 @@ import dev.dashcam.poc.domain.AppPermission
 import dev.dashcam.poc.domain.AppSettings
 import dev.dashcam.poc.domain.CameraMode
 import dev.dashcam.poc.domain.ClipLength
+import dev.dashcam.poc.domain.CoolChoice
 import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.ExpiredVideos
 import dev.dashcam.poc.domain.PermissionState
@@ -13,6 +14,7 @@ import dev.dashcam.poc.domain.PermissionStatus
 import dev.dashcam.poc.domain.Phase
 import dev.dashcam.poc.domain.LowPictureRate
 import dev.dashcam.poc.domain.PictureRate
+import dev.dashcam.poc.domain.RateObstacle
 import dev.dashcam.poc.domain.RetentionPeriod
 import dev.dashcam.poc.domain.RetentionUnit
 import dev.dashcam.poc.domain.SessionState
@@ -93,11 +95,19 @@ data class PictureRateUiState(
     val lowRate: LowPictureRate,
 )
 
+data class CoolUiState(
+    val selected: CoolChoice,
+    /** What a recording on a hot phone uses. Null if the camera cannot, or if it has not answered yet. */
+    val lowRate: Int?,
+    val isLowRateKnown: Boolean,
+)
+
 data class SettingsUiState(
     val cameras: CamerasUiState,
     val qualities: List<QualityOption>,
     /** Null if there is no choice, or until the phone has answered. */
     val pictureRate: PictureRateUiState?,
+    val cool: CoolUiState,
     val sound: SoundUiState,
     val tripLog: TripLogSettingUiState,
     val logsPhone: Boolean,
@@ -204,6 +214,10 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
             dependencies.settings.setPictureRate(rate)
             askForLowPictureRates()
         }
+    }
+
+    fun selectCoolChoice(choice: CoolChoice) {
+        viewModelScope.launch { dependencies.settings.setCoolChoice(choice) }
     }
 
     fun selectCameraMode(mode: CameraMode) {
@@ -360,6 +374,11 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
                 )
             },
             pictureRate = phone.lowPictureRates[mode]?.let { PictureRateUiState(settings.pictureRate, lowRate = it) },
+            cool = CoolUiState(
+                settings.coolChoice,
+                phone.lowPictureRates[mode]?.takeIf { it.obstacle != RateObstacle.DoesNotWork }?.perSecond,
+                isLowRateKnown = mode in phone.lowPictureRates,
+            ),
             sound = SoundUiState(
                 isOn = settings.recordSound,
                 isMicrophoneAllowed = phone.permissions.microphone == PermissionStatus.Granted,

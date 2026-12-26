@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dashcam.poc.domain.CameraMode
+import dev.dashcam.poc.domain.CoolChoice
 import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.PictureRate
 import dev.dashcam.poc.presentation.ConfirmDialog
@@ -109,6 +110,7 @@ fun SettingsScreen(
                 QualityCard(option, onSelect = { viewModel.selectQuality(option.quality) })
             }
             state.pictureRate?.let { pictureRateSection(it, state.appliesToNextRecording, viewModel::selectPictureRate) }
+            coolSection(state.cool, viewModel::selectCoolChoice)
             camerasSection(state, viewModel)
             soundSection(state.sound, viewModel::setSound)
             tripLogSection(state.tripLog, tripLogNote, viewModel)
@@ -146,6 +148,19 @@ private fun LazyGridScope.pictureRateSection(
             Detail(Strings.pictureRateDescription(rate))
             val obstacle = state.lowRate.obstacle.takeIf { rate == PictureRate.Low && state.selected == rate }
             if (obstacle != null) Warning(Strings.rateObstacle(obstacle, state.lowRate.perSecond))
+        }
+    }
+}
+
+private fun LazyGridScope.coolSection(state: CoolUiState, onSelect: (CoolChoice) -> Unit) {
+    item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle(Strings.COOL_MODE) }
+    items(CoolChoice.entries, key = { it }) { choice ->
+        OptionCard(
+            title = Strings.coolChoiceName(choice),
+            isSelected = state.selected == choice,
+            onSelect = { onSelect(choice) },
+        ) {
+            Detail(Strings.coolChoiceDescription(choice, state.lowRate, state.isLowRateKnown))
         }
     }
 }
