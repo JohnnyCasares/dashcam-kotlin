@@ -153,7 +153,7 @@ interface PhoneMonitor {
     suspend fun readHeat(): HeatReading
 
     /** Where the phone's own limits are on the scale of the headroom. Empty if it does not say. */
-    fun headroomLimits(): Map<HeatStatus, Float>
+    suspend fun headroomLimits(): Map<HeatStatus, Float>
 
     /** Screen, charger and heat, as they change, for as long as this is collected. */
     fun events(): Flow<PhoneLogEvent>

@@ -353,7 +353,7 @@ class FakePhoneMonitor : PhoneMonitor {
         )
     }
 
-    override fun headroomLimits() = emptyMap<HeatStatus, Float>()
+    override suspend fun headroomLimits() = emptyMap<HeatStatus, Float>()
 
     override fun events(): Flow<PhoneLogEvent> = changes
 

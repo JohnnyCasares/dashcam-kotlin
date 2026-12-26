@@ -5,11 +5,15 @@ import android.os.PowerManager
 import dev.dashcam.poc.domain.HeatStatus
 import dev.dashcam.poc.domain.Measurement
 import dev.dashcam.poc.domain.PowerSource
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 
 class PhoneMappingTest {
@@ -50,6 +54,19 @@ class PhoneMappingTest {
         )
         assertEquals(listOf("a", "b"), events.take(2).toList())
         assertEquals(listOf("end a", "end b"), calls)
+    }
+
+    @Test
+    fun aSourceThatHangsHoldsUpNobody() = runBlocking {
+        val thread = CompletableDeferred<Thread>()
+        val events = flowOfSources<String>({
+            thread.complete(Thread.currentThread())
+            val end: () -> Unit = {}
+            end
+        })
+        val collecting = launch { events.collect {} }
+        assertNotEquals(Thread.currentThread(), thread.await())
+        collecting.cancelAndJoin()
     }
 
     @Test

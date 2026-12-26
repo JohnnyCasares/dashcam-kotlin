@@ -24,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 
 /** Asks Android only when [read] is called. None of this needs a permission. */
@@ -88,12 +89,13 @@ class AndroidPhoneMonitor(
         battery = batteryTemperature.read(),
     )
 
-    override fun headroomLimits(): Map<HeatStatus, Float> =
+    override suspend fun headroomLimits(): Map<HeatStatus, Float> = withContext(Dispatchers.IO) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             emptyMap()
         } else {
             headroomLimitsFor(orNull { power.thermalHeadroomThresholds }.orEmpty())
         }
+    }
 
     override fun events(): Flow<PhoneLogEvent> = flowOfSources(::listenToSystem, ::listenToHeat)
 
@@ -192,12 +194,13 @@ internal fun batteryTemperatureFor(tenths: Int): Float? = (tenths / 10f).takeIf 
 
 /**
  * Each source gets what to call with its events, and returns what ends it. If one fails, at the start or at the end,
- * the others still begin and end.
+ * the others still begin and end. They do so in the background, because a part of Android that hangs, such as its heat
+ * service, would otherwise hold up the recording.
  */
 internal fun <T> flowOfSources(vararg sources: (send: (T) -> Unit) -> () -> Unit): Flow<T> = callbackFlow {
     val ends = sources.mapNotNull { source -> orNull { source { trySend(it) } } }
     awaitClose { ends.forEach { end -> orNull(end) } }
-}
+}.flowOn(Dispatchers.IO)
 
 internal fun powerSourceFor(plugged: Int): PowerSource = when (plugged) {
     0 -> PowerSource.Battery
