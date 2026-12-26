@@ -187,7 +187,7 @@ Each is a commit of its own. Steps 7 to 12 are built only if a measurement shows
 | 2 | **Setting: 15 pictures a second from the next recording** | Built for one camera. **30 % less processor time** |
 | 3 | `CoolMode` without any step: only the level in the log and the line in the notification | Built. Shows on normal drives when it would act |
 | 4 | **Step 2 with both cameras, and the text at "Front and rear"** | Built. Helps in the hardest case |
-| 5 | Both cameras: do not draw the preview while nobody looks | Small, and by the sources without a gap. Needs test 159 |
+| 5 | Both cameras: do not draw the preview while nobody looks | Built. No pause on an emulator, see section 10 |
 | 6 | Automatic: a recording starts with 15 pictures at level 2, with one camera or both. With one camera it also changes during the recording, where the phone allows it | |
 | 7 | Way A, smaller preview | With both cameras it also makes the pictures of both cameras smaller, so it can be worth building for them alone |
 | 8 | Way B with one camera, preview stream off while behind | Must save enough beyond way A |
@@ -249,7 +249,7 @@ On a phone that can use both cameras:
 
 ## 10. Both cameras at once
 
-The test phone cannot use both, so **nothing here is measured**. It comes from the sources of CameraX 1.7.0 and from calculation.
+The test phone cannot use both, so **nothing here is measured on a phone**. It comes from the sources of CameraX 1.7.0 and from calculation.
 
 **What is different**
 
@@ -274,7 +274,9 @@ So with both cameras a lower quality does not make the cameras work less: at 480
 
 **Not during a recording.** CameraX hands out only the controls of the rear camera, but the front camera sets the beat. So with both cameras 15 pictures always begin with a recording.
 
-**Not drawing the hidden preview.** `Preview.setSurfaceProvider(null)` does something else here than in way B: it only takes the preview away from the drawing. Both cameras go on unchanged, and by the sources the preview can come back during the recording without a gap. So it needs no heat level: always after 10 seconds behind, back when Colmena is opened. This too is an exception to plan v2, and only allowed once test 159 has shown that there is no pause.
+**Not drawing the hidden preview.** `Preview.setSurfaceProvider(null)` does something else here than in way B: it only takes the preview away from the drawing. Both cameras go on unchanged, and by the sources the preview can come back during the recording without a gap. So it needs no heat level: always after 10 seconds behind, back when Colmena is opened. This too is an exception to plan v2.
+
+Measured on an emulator with Android 13, because the test phone cannot use both: the preview was taken away 18 times during recordings, with the screen on and off, and with the activity destroyed. Not once did it cause a pause: at 15 pictures the longest distance between two was 68 ms, before, during and after. Neither camera was opened again. Returning costs a few late pictures there, but just as many when the preview had not been taken away. How much it saves on a phone is not known.
 
 **What the log shows.** Pauses are those of the front camera and of the drawing. If the rear camera stutters, there is no pause: its picture stands still. More late pictures towards the end fit heat, but darkness can cause them as well.
 

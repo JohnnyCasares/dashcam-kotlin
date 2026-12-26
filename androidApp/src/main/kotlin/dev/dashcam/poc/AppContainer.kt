@@ -129,6 +129,7 @@ class AppContainer(context: Context, limits: RecordingLimits, recorderOverrides:
 
     fun setAppVisible(visible: Boolean) {
         isAppVisible.value = visible
+        recorder.setAppVisible(visible)
         alerts.setAppVisible(visible)
     }
 

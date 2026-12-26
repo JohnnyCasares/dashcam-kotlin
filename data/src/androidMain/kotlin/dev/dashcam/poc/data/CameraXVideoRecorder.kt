@@ -65,6 +65,7 @@ import dev.dashcam.poc.domain.ZoomCapabilities
 import dev.dashcam.poc.domain.closestIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -114,8 +115,8 @@ class CameraXVideoRecorder(
         val request: Request,
         val control: CameraControl,
         val videoCapture: VideoCapture<Recorder>,
-        /** The `Surface.ROTATION_` value a composed picture was laid out for; null for one camera. */
-        val composedRotation: Int?,
+        /** Null for one camera. */
+        val composition: Composition?,
         val states: List<ObservedState>,
     ) {
         /** Follows every change of the zoom. */
@@ -124,6 +125,25 @@ class CameraXVideoRecorder(
         /** A recording got pictures from it. If it fails after that, it is not because of how it was opened. */
         var isProven = false
         var problem: CameraProblem? = null
+    }
+
+    /** The picture of two cameras. */
+    private class Composition(
+        /** The `Surface.ROTATION_` value it was laid out for. */
+        val rotation: Int,
+        private val preview: Preview,
+        private val surfaceProvider: Preview.SurfaceProvider,
+    ) {
+        /**
+         * CameraX draws the preview apart from the video, which goes on without it. With one camera this would
+         * change what the camera itself delivers, so it is not done there.
+         */
+        var drawsPreview = true
+            set(value) {
+                if (field == value) return
+                field = value
+                preview.surfaceProvider = if (value) surfaceProvider else null
+            }
     }
 
     private class ObservedState(val state: LiveData<CameraState>, val observer: CameraStateObserver)
@@ -178,6 +198,9 @@ class CameraXVideoRecorder(
     private var generation = 0
 
     private var activeRecording: ActiveRecording? = null
+
+    /** Waits until the app has been away for a while. */
+    private var hidingPreview: Job? = null
 
     /** Of the recording in progress; null does not split it. Read on the thread of CameraX's recorder. */
     @Volatile
@@ -309,6 +332,24 @@ class CameraXVideoRecorder(
         provider.unbindAll()
         cameraLifecycle.moveTo(Lifecycle.State.CREATED)
         _previewStream.value = null
+    }
+
+    /** Saves the drawing of a preview that nobody sees, where that does not touch the recording. */
+    fun setAppVisible(visible: Boolean) {
+        hidingPreview?.cancel()
+        if (visible) {
+            camera?.composition?.drawsPreview = true
+            return
+        }
+        hidingPreview = scope.launch {
+            // Going back and forth between apps is no reason.
+            delay(PREVIEW_PATIENCE)
+            val composition = camera?.composition
+            if (composition == null || activeRecording == null || previewStream.value?.borrower != null) return@launch
+            composition.drawsPreview = false
+            // Its texture is released as soon as nothing draws into it any more.
+            _previewStream.value = null
+        }
     }
 
     override fun start(draft: RecordingDraft, withAudio: Boolean, clipLength: Duration?) {
@@ -470,11 +511,12 @@ class CameraXVideoRecorder(
         val zoom = zoomCapabilities(pair.rear, hasWideLens = false)
         // The layout is relative to the target rotation, so the preview needs it as well.
         val preview = previewBuilder().setTargetRotation(rotation).build()
-        preview.setSurfaceProvider { request ->
+        val surfaceProvider = Preview.SurfaceProvider { request ->
             providePreview(request) {
                 PreviewStream(it, request.resolution, sensorRotation = 0, rotation, showsWholePicture = true)
             }
         }
+        preview.surfaceProvider = surfaceProvider
         // CameraX would only ask what the rear camera can do.
         val cameras = listOf(pair.rear, pair.front)
         val recordedAs = config.quality.closestIn(qualitiesOf(cameras)) ?: config.quality
@@ -506,7 +548,8 @@ class CameraXVideoRecorder(
             ObservedState(pair.rear.cameraState, CameraStateObserver(zoom, events::onRear)),
             ObservedState(pair.front.cameraState, CameraStateObserver(zoom, events::onFront)),
         )
-        activate(OpenCamera(request, boundCamera.cameraControl, videoCapture, rotation, states), zoom)
+        val composition = Composition(rotation, preview, surfaceProvider)
+        activate(OpenCamera(request, boundCamera.cameraControl, videoCapture, composition, states), zoom)
     }
 
     private fun onBindFailure(e: Exception, request: Request) {
@@ -653,9 +696,9 @@ class CameraXVideoRecorder(
     private fun applyRotation() {
         val open = camera ?: return
         if (activeRecording != null) return
-        if (open.composedRotation == null) {
+        if (open.composition == null) {
             open.videoCapture.targetRotation = _displayRotation.value
-        } else if (open.composedRotation != _displayRotation.value) {
+        } else if (open.composition.rotation != _displayRotation.value) {
             composeAgain(open)
         }
     }
@@ -760,6 +803,7 @@ class CameraXVideoRecorder(
         val ATTEMPT_TIMEOUT = 4.seconds
         val CAMERA_SERVICE_LOSS = 1.seconds
         val REBIND_TIMEOUT = 10.seconds
+        val PREVIEW_PATIENCE = 10.seconds
 
         /** Less than the session waits for the first picture. */
         const val PATIENCE_MS = 4_000L

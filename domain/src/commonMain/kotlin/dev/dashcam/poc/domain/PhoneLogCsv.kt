@@ -66,7 +66,7 @@ object PhoneLogCsv {
                 "There, one missing picture already counts as a pause over 100 ms, so compare the number of pauses " +
                 "only between recordings with the same rate.",
             "app_in_front is 0 behind another app and while the screen is off. preview is hidden when the camera " +
-                "delivers it but nobody looks. pictures counts the recorded ones from the start. " +
+                "delivers it but nobody looks, and off when it is not drawn. pictures counts the recorded ones from the start. " +
                 "wanted_pictures_per_second is empty when the camera decides.",
             "cool_level is how hot Colmena takes the phone to be, from 0 to 3, and cool_reason what said so. " +
                 "Nothing is done about it yet.",
