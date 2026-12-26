@@ -41,11 +41,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        container.alerts.setAppVisible(true)
+        container.setAppVisible(true)
     }
 
     override fun onStop() {
-        container.alerts.setAppVisible(false)
+        container.setAppVisible(false)
         super.onStop()
     }
 

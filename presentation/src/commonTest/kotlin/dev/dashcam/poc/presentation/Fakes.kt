@@ -182,6 +182,7 @@ class FakeLocationSource : LocationSource {
     val updates = MutableSharedFlow<LocationUpdate>()
     override fun isTurnedOn() = isOn
     override fun updates(tripId: Long, isPrecise: Boolean): Flow<LocationUpdate> = updates
+    override val intervalMs = null
 }
 
 /** Keeps the logs in memory. */

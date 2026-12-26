@@ -9,6 +9,7 @@ import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.util.Size
 import android.view.Display
 import android.view.Surface
 import androidx.camera.core.CameraControl
@@ -39,14 +40,18 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.LiveData
 import dev.dashcam.poc.domain.CameraCapabilities
 import dev.dashcam.poc.domain.CameraConfig
+import dev.dashcam.poc.domain.CameraFigures
 import dev.dashcam.poc.domain.CameraMode
+import dev.dashcam.poc.domain.CameraMonitor
 import dev.dashcam.poc.domain.CameraProblem
 import dev.dashcam.poc.domain.ClipFigures
-import dev.dashcam.poc.domain.ClipMonitor
 import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.FinishCause
+import dev.dashcam.poc.domain.PictureSize
+import dev.dashcam.poc.domain.PreviewUse
 import dev.dashcam.poc.domain.RecorderEvent
 import dev.dashcam.poc.domain.RecordingDraft
+import dev.dashcam.poc.domain.StreamSizes
 import dev.dashcam.poc.domain.VideoQuality
 import dev.dashcam.poc.domain.VideoRecorder
 import dev.dashcam.poc.domain.Zoom
@@ -77,7 +82,7 @@ class CameraXVideoRecorder(
     private val files: RecordingFiles,
     private val scope: CoroutineScope,
     private val overrides: SplitOverrides = SplitOverrides(),
-) : VideoRecorder, CameraCapabilities, ClipMonitor {
+) : VideoRecorder, CameraCapabilities, CameraMonitor {
 
     /** Belongs to this class instead of an Activity: the domain decides when the camera runs. */
     private class CameraLifecycle : LifecycleOwner {
@@ -154,6 +159,10 @@ class CameraXVideoRecorder(
     @Volatile
     private var clipLength: Duration? = null
 
+    /** Of the recording in progress, or else of the last one. Null before its first picture, and if it is not split. */
+    @Volatile
+    private var splittingMuxer: SplittingMuxer? = null
+
     private val lenses = CameraLenses(context)
 
     /** Until the next launch, the wide lens is then no longer offered. */
@@ -168,6 +177,24 @@ class CameraXVideoRecorder(
             _displayRotation.value = readDisplayRotation()
             applyRotation()
         }
+    }
+
+    override val sizes: StreamSizes
+        get() = StreamSizes(
+            video = camera?.videoCapture?.resolutionInfo?.resolution?.toPictureSize(),
+            preview = previewStream.value?.bufferSize?.toPictureSize(),
+        )
+
+    override fun read(): CameraFigures {
+        val stream = previewStream.value
+        return CameraFigures(
+            preview = when {
+                stream == null -> PreviewUse.Off
+                stream.borrower == null -> PreviewUse.Hidden
+                else -> PreviewUse.Drawn
+            },
+            pictures = if (clipLength == null) null else splittingMuxer?.pictures ?: 0,
+        )
     }
 
     override fun openCamera(config: CameraConfig) {
@@ -228,6 +255,7 @@ class CameraXVideoRecorder(
             return
         }
         this.clipLength = overrides.clipLength ?: clipLength
+        splittingMuxer = null
         try {
             val recording = startRecording(open.videoCapture.output, draft, withAudio)
             activeRecording = ActiveRecording(draft.id, recording)
@@ -399,13 +427,14 @@ class CameraXVideoRecorder(
                 ),
             )
             .setTargetVideoEncodingBitRate(quality.videoBitsPerSecond)
-            .setMuxerFactory {
-                clipLength?.let { length -> SplittingMuxer(length, files, overrides.failingSwitch, ::emit, _finishedClips::tryEmit) }
-                    ?: Media3MuxerImpl()
-            }
+            .setMuxerFactory { clipLength?.let(::createSplittingMuxer) ?: Media3MuxerImpl() }
             .build()
         return VideoCapture.Builder(recorder).setTargetRotation(_displayRotation.value).build()
     }
+
+    private fun createSplittingMuxer(clipLength: Duration) =
+        SplittingMuxer(clipLength, files, overrides.failingSwitch, ::emit, _finishedClips::tryEmit)
+            .also { splittingMuxer = it }
 
     /**
      * A lens that fails after it was ready is retired too. Otherwise a saved choice of the wide lens
@@ -543,6 +572,8 @@ class CameraXVideoRecorder(
     private fun emit(event: RecorderEvent) {
         channel.trySend(event)
     }
+
+    private fun Size.toPictureSize() = PictureSize(width, height)
 
     private fun readDisplayRotation(): Int = displayManager.getDisplay(Display.DEFAULT_DISPLAY).rotation
 

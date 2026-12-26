@@ -21,6 +21,9 @@ import kotlin.time.Duration.Companion.milliseconds
 class AndroidLocationSource(context: Context, private val clock: TripClock) : LocationSource {
     private val manager = context.getSystemService(LocationManager::class.java)
 
+    override var intervalMs: Long? = null
+        private set
+
     override fun isTurnedOn(): Boolean = manager.isLocationEnabled
 
     /** Without the permission Android throws, which ends the flow. */
@@ -51,7 +54,11 @@ class AndroidLocationSource(context: Context, private val clock: TripClock) : Lo
         }
         trySend(LocationUpdate.Switched(manager.isProviderEnabled(provider)))
         manager.requestLocationUpdates(provider, INTERVAL_MS, 0f, listener, Looper.getMainLooper())
-        awaitClose { manager.removeUpdates(listener) }
+        intervalMs = INTERVAL_MS
+        awaitClose {
+            intervalMs = null
+            manager.removeUpdates(listener)
+        }
     }
 
     /** Before Android 12, GPS is only for apps that may know the precise position. */

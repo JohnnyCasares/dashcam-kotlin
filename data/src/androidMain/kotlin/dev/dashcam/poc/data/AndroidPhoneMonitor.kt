@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
+import android.provider.Settings
 import dev.dashcam.poc.domain.HeatStatus
 import dev.dashcam.poc.domain.PhoneDescription
 import dev.dashcam.poc.domain.PhoneFigures
@@ -63,6 +64,9 @@ class AndroidPhoneMonitor(
                 freeStorageBytes = freeStorage,
                 freeMemoryBytes = orNull { ActivityManager.MemoryInfo().also(activities::getMemoryInfo).availMem },
                 isScreenOn = orNull { power.isInteractive },
+                brightness = systemSetting(Settings.System.SCREEN_BRIGHTNESS),
+                isBrightnessAutomatic = systemSetting(Settings.System.SCREEN_BRIGHTNESS_MODE)
+                    ?.let { it == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC },
             )
         }
     }
@@ -92,6 +96,8 @@ class AndroidPhoneMonitor(
     }
 
     private fun batteryProperty(id: Int): Int? = orNull { battery.getIntProperty(id) }?.takeIf { it != Int.MIN_VALUE }
+
+    private fun systemSetting(name: String): Int? = orNull { Settings.System.getInt(context.contentResolver, name) }
 
     private fun Intent.batteryPercent(): Int? {
         val level = value(BatteryManager.EXTRA_LEVEL) ?: return null

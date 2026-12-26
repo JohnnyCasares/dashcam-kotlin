@@ -51,11 +51,16 @@ class PhoneLogTest {
                 freeStorageBytes = 5_000_000_000,
                 freeMemoryBytes = 2_000_000_000,
                 isScreenOn = true,
+                brightness = 128,
+                isBrightnessAutomatic = false,
             ),
             clip = clipFigures(2, tripId = 0),
+            isAppInFront = false,
+            camera = CameraFigures(PreviewUse.Hidden, pictures = 1_830, wantedPicturesPerSecond = 15),
+            locationIntervalMs = 1_000,
         )
         val empty = PhoneLogRow(start, PhoneLogEvent.Start, 0, null, false, PhoneFigures())
-        val csv = PhoneLogCsv.head(description, setup) + PhoneLogCsv.row(empty) + PhoneLogCsv.row(full)
+        val csv = PhoneLogCsv.head(description, setup, StreamSizes()) + PhoneLogCsv.row(empty) + PhoneLogCsv.row(full)
         assertEquals(listOf(empty, full), PhoneLogCsv.parse(csv))
         assertTrue("# Phone: Test phone, Android 16\n" in csv)
         val table = csv.lines().filter { it.isNotEmpty() && !it.startsWith("#") }
@@ -64,9 +69,90 @@ class PhoneLogTest {
     }
 
     @Test
+    fun aLogOfVersion6_2IsReadAsBefore() {
+        val rows = PhoneLogCsv.parse(PHONE_LOG_OF_6_2)
+        assertEquals(14, rows.size)
+        assertEquals(PhoneLogEvent.Start, rows.first().event)
+        assertEquals(PhoneFigures(
+            batteryPercent = 77,
+            chargeMicroampereHours = 10_000,
+            currentMicroamperes = 900_000,
+            power = PowerSource.Battery,
+            isCharging = false,
+            temperature = 36.5f,
+            heat = HeatStatus.None,
+            headroom = 0.43f,
+            appProcessorMs = 110_771,
+            freeStorageBytes = 5_829_644_288,
+            freeMemoryBytes = 1_077_071_872,
+            isScreenOn = true,
+        ), rows.single { it.event == PhoneLogEvent.Stop }.phone)
+        assertEquals(ClipFigures(0, 3, 120_847, 6_801, 6_998, gapBeforeMs = 33, 171, longPauses = 1, longestPauseMs = 123), rows.last().clip)
+
+        val summary = rows.summary()!!
+        assertEquals(127_654, summary.durationMs)
+        assertEquals(listOf(80, 77), listOf(summary.batteryFrom, summary.batteryTo))
+        assertEquals(36.5f, summary.highestTemperature)
+        assertEquals(HeatStatus.Moderate, summary.worstHeat)
+        assertEquals(46, summary.longestGapMs)
+        assertTrue(summary.hasEnd)
+        // Nobody asked then.
+        assertNull(summary.inFrontMs)
+        assertNull(summary.behindMs)
+        assertTrue(rows.all { it.isAppInFront == null && it.camera == CameraFigures() && it.phone.brightness == null })
+    }
+
+    @Test
+    fun columnsAreFoundByTheirNames() {
+        val csv = """
+            # A comment, with a comma
+            event,something_new,time,battery_percent,recorded_ms
+            regular,x,2026-12-24T20:12:56.628Z,64,30000
+            regular,x,2026-12-24T20:13:26.628Z,63
+            regular,x,2026-12-24T20:13:56.628Z,62,90000
+        """.trimIndent()
+        assertEquals(listOf(64, 62), PhoneLogCsv.parse(csv).map { it.phone.batteryPercent })
+        assertTrue(PhoneLogCsv.parse(csv.lines().drop(2).joinToString("\n")).isEmpty(), "Without names nothing is known")
+    }
+
+    @Test
+    fun theFileSaysHowTheCameraWorked() {
+        val sizes = StreamSizes(video = PictureSize(720, 480), preview = PictureSize(640, 480))
+        assertTrue("# Sizes: video 720x480, preview 640x480\n" in PhoneLogCsv.head(description, setup, sizes))
+        assertTrue("# Sizes: video unknown, preview unknown\n" in PhoneLogCsv.head(description, setup, StreamSizes()))
+    }
+
+    @Test
+    fun saysHowLongTheAppWasInFrontAndBehind() {
+        val rows = listOf(
+            row(0.0, event = PhoneLogEvent.Start).copy(isAppInFront = true),
+            row(2.0, event = PhoneLogEvent.AppBehind).copy(isAppInFront = false),
+            row(2.5).copy(isAppInFront = false),
+            row(9.0, event = PhoneLogEvent.AppFront).copy(isAppInFront = true),
+            row(10.0, event = PhoneLogEvent.Stop).copy(isAppInFront = true),
+            // Not part of the recording any more.
+            row(12.0, event = PhoneLogEvent.AppBehind).copy(isAppInFront = false),
+        )
+        val summary = rows.summary()!!
+        assertEquals(3 * 60_000L, summary.inFrontMs)
+        assertEquals(7 * 60_000L, summary.behindMs)
+        assertEquals(summary.durationMs, summary.inFrontMs!! + summary.behindMs!!)
+    }
+
+    @Test
+    fun saysHowManyPicturesWereReallyRecorded() {
+        fun clip(number: Int, pictures: Int, lengthMs: Long) =
+            row(number.toDouble(), event = PhoneLogEvent.Clip, clip = clipFigures(number).copy(pictures = pictures, lengthMs = lengthMs))
+        val rows = listOf(row(0.0, event = PhoneLogEvent.Start), clip(1, pictures = 901, lengthMs = 60_000), clip(2, pictures = 151, lengthMs = 10_000))
+        assertEquals(15.0, rows.summary()!!.picturesPerSecond!!, absoluteTolerance = 0.001)
+        assertNull(rows.take(1).summary()!!.picturesPerSecond)
+        assertNull(listOf(rows.first(), clip(1, pictures = 1, lengthMs = 0)).summary()!!.picturesPerSecond)
+    }
+
+    @Test
     fun aBrokenLineIsLeftOut() {
         val rows = listOf(row(0.0), row(1.0))
-        val csv = PhoneLogCsv.head(description, setup) + rows.joinToString("", transform = PhoneLogCsv::row)
+        val csv = PhoneLogCsv.head(description, setup, StreamSizes()) + rows.joinToString("", transform = PhoneLogCsv::row)
         val cut = PhoneLogCsv.row(row(2.0)).take(60)
         assertEquals(rows, PhoneLogCsv.parse(csv + cut))
         assertEquals(rows, PhoneLogCsv.parse(csv + "\u0000".repeat(500)))
@@ -137,7 +223,9 @@ class PhoneLogTest {
             row(30.4, battery = 71, temperature = 45f, event = PhoneLogEvent.Clip, power = PowerSource.Usb, clip = clipFigures(2, gapBeforeMs = 33)),
         )
         val rows = recording + afterwards
-        assertEquals(recording.summary()!!.copy(longestGapMs = 33), rows.summary())
+        val lastClip = rows.summary()!!
+        assertEquals(33, lastClip.longestGapMs)
+        assertEquals(recording.summary()!!.copy(longestGapMs = 33, picturesPerSecond = lastClip.picturesPerSecond), lastClip)
         assertEquals(recording.temperatures(), rows.temperatures())
         assertEquals(recording.batteryLevels(), rows.batteryLevels())
     }
@@ -159,7 +247,7 @@ class PhoneLogTest {
 
     @Test
     fun theFileSaysHowFarItsFiguresCanBeTrusted() {
-        val head = PhoneLogCsv.head(description, setup)
+        val head = PhoneLogCsv.head(description, setup, StreamSizes())
         assertTrue("charge_uah" in head.lines().filter { it.startsWith("#") }.joinToString())
         assertTrue("A 0 that never changes can mean that the phone does not tell." in head)
     }

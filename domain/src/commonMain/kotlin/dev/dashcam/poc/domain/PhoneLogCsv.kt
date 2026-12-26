@@ -8,7 +8,7 @@ import kotlin.time.Instant
 object PhoneLogCsv {
     private class Column(val name: String, val write: (PhoneLogRow) -> Any?)
 
-    /** The order is that of the stored files, so new ones belong at the end. */
+    /** A name must never change. New ones belong at the end, for whoever goes by the order. */
     private val columns = listOf(
         Column("time") { Instant.fromEpochMilliseconds(it.timeMs) },
         Column("event") { it.event.key },
@@ -35,13 +35,24 @@ object PhoneLogCsv {
         Column("clip_pictures") { it.clip?.pictures },
         Column("clip_pauses_over_100_ms") { it.clip?.longPauses },
         Column("clip_longest_pause_ms") { it.clip?.longestPauseMs },
+        Column("app_in_front") { it.isAppInFront?.asNumber() },
+        Column("preview") { it.camera.preview?.key },
+        Column("pictures") { it.camera.pictures },
+        Column("wanted_pictures_per_second") { it.camera.wantedPicturesPerSecond },
+        Column("location_interval_ms") { it.locationIntervalMs },
+        Column("brightness") { it.phone.brightness },
+        Column("brightness_automatic") { it.phone.isBrightnessAutomatic?.asNumber() },
+        // Reserved for what the app does against heat, so that the file does not change again. Nothing fills them yet.
+        Column("cool_level") { null },
+        Column("cool_reason") { null },
     )
 
-    fun head(phone: PhoneDescription, setup: RecordingSetup): String {
+    fun head(phone: PhoneDescription, setup: RecordingSetup, sizes: StreamSizes): String {
         val lines = listOf(
             "Colmena ${phone.appVersion}: battery and heat log of one recording",
             "Phone: ${phone.model}, ${phone.system}",
             "Chosen: quality ${setup.quality.key}, cameras ${setup.cameraMode.key}, clip length ${setup.clipLength.key}",
+            "Sizes: video ${text(sizes.video)}, preview ${text(sizes.preview)}",
             "Battery, temperature and heat are those of the whole phone. " +
                 "Android does not tell an app how much battery it uses itself.",
             "charge_uah and current_ua are as the phone tells them: how exact they are, their unit and the sign of " +
@@ -49,20 +60,30 @@ object PhoneLogCsv {
             "app_cpu_ms counts from the start of the app and leaves out the camera and the video encoder.",
             "A clip runs from its first to its last picture; clip_clock_ms is the same by the phone's clock. " +
                 "clip_gap_before_ms is the time between two pictures across two clips.",
+            "app_in_front is 0 behind another app and while the screen is off. preview is hidden when the camera " +
+                "delivers it but nobody looks. pictures counts the recorded ones from the start. " +
+                "wanted_pictures_per_second is empty when the camera decides.",
         )
         return lines.joinToString("") { "# ${it.replace(LINE_BREAKS, " ")}\n" } + columns.joinToString(",") { it.name } + "\n"
     }
 
     fun row(row: PhoneLogRow): String = columns.joinToString(",", postfix = "\n") { it.write(row)?.toString().orEmpty() }
 
-    /** Leaves out what is no complete row, such as a line that was cut off. */
-    fun parse(csv: String): List<PhoneLogRow> = csv.split('\n').mapNotNull(::parseRow)
+    /**
+     * Goes by the names in the file, because other versions have other columns. Leaves out what is no complete row,
+     * such as a line that was cut off.
+     */
+    fun parse(csv: String): List<PhoneLogRow> {
+        val table = csv.split('\n').filter { !it.startsWith('#') }
+        val names = table.firstOrNull().orEmpty().split(',')
+        return table.drop(1).mapNotNull { parseRow(names, it) }
+    }
 
-    private fun parseRow(line: String): PhoneLogRow? {
+    private fun parseRow(names: List<String>, line: String): PhoneLogRow? {
         val fields = line.split(',')
-        if (fields.size != columns.size) return null
-        val byName = columns.indices.associate { columns[it].name to fields[it] }
-        fun text(name: String) = byName.getValue(name)
+        if (fields.size != names.size) return null
+        val byName = names.zip(fields).toMap()
+        fun text(name: String) = byName[name].orEmpty()
         fun flag(name: String) = text(name).toIntOrNull()?.let { it != 0 }
         return PhoneLogRow(
             timeMs = Instant.parseOrNull(text("time"))?.toEpochMilliseconds() ?: return null,
@@ -83,6 +104,8 @@ object PhoneLogCsv {
                 freeStorageBytes = text("free_storage_bytes").toLongOrNull(),
                 freeMemoryBytes = text("free_memory_bytes").toLongOrNull(),
                 isScreenOn = flag("screen_on"),
+                brightness = text("brightness").toIntOrNull(),
+                isBrightnessAutomatic = flag("brightness_automatic"),
             ),
             clip = text("clip").toIntOrNull()?.let { number ->
                 ClipFigures(
@@ -98,8 +121,17 @@ object PhoneLogCsv {
                     longestPauseMs = text("clip_longest_pause_ms").toLongOrNull() ?: return null,
                 )
             },
+            isAppInFront = flag("app_in_front"),
+            camera = CameraFigures(
+                preview = PreviewUse.entries.find { it.key == text("preview") },
+                pictures = text("pictures").toIntOrNull(),
+                wantedPicturesPerSecond = text("wanted_pictures_per_second").toIntOrNull(),
+            ),
+            locationIntervalMs = text("location_interval_ms").toLongOrNull(),
         )
     }
+
+    private fun text(size: PictureSize?) = size?.let { "${it.width}x${it.height}" } ?: "unknown"
 
     private fun Boolean.asNumber() = if (this) 1 else 0
 

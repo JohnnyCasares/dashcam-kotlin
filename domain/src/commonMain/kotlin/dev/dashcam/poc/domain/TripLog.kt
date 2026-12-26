@@ -14,6 +14,9 @@ interface LocationSource {
      * times within one trip go on evenly, also when the phone's clock is changed.
      */
     fun updates(tripId: Long, isPrecise: Boolean): Flow<LocationUpdate>
+
+    /** How often the phone is asked right now. Null while [updates] is not collected. */
+    val intervalMs: Long?
 }
 
 sealed interface LocationUpdate {

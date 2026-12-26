@@ -130,6 +130,9 @@ fun chartRange(values: List<Double>, leastSpan: Int, limits: IntRange? = null): 
     return range.first + shift..range.last + shift
 }
 
+/** Rounded, because 29.97 is what a camera calls 30. */
+fun formatRate(perSecond: Double): String = oneDecimal(perSecond + 0.05)
+
 /** Rounded down. */
 private fun oneDecimal(value: Double): String {
     val tenths = (value * 10).toLong()

@@ -7,6 +7,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -19,16 +20,26 @@ import kotlinx.coroutines.launch
 class PhoneLogger(
     private val session: StateFlow<SessionState>,
     private val settings: StateFlow<AppSettings>,
+    private val isAppInFront: StateFlow<Boolean>,
     private val phone: PhoneMonitor,
-    private val clips: ClipMonitor,
+    private val camera: CameraMonitor,
+    private val locationIntervalMs: () -> Long?,
     private val store: PhoneLogStore,
     scope: CoroutineScope,
     private val onProblem: (Throwable) -> Unit,
 ) {
     private enum class Task { Wait, Log, End }
 
-    /** [phase] is that of the moment, because writing the row can take until the recording is over. */
-    private class Cause(val event: PhoneLogEvent, val phase: Phase, val clip: ClipFigures? = null)
+    /** Keeps what was so at the moment, because writing the row can take until the recording is over. */
+    private inner class Cause(
+        val event: PhoneLogEvent,
+        val phase: Phase = session.value.phase,
+        val clip: ClipFigures? = null,
+        val isAppInFront: Boolean = this@PhoneLogger.isAppInFront.value,
+    ) {
+        val cameraFigures = camera.read()
+        val locationIntervalMs = this@PhoneLogger.locationIntervalMs()
+    }
 
     init {
         scope.launch {
@@ -69,7 +80,7 @@ class PhoneLogger(
         val causes = Channel<Cause>(Channel.UNLIMITED)
         val phoneEvents = launch {
             try {
-                phone.events().collect { causes.trySend(Cause(it, session.value.phase)) }
+                phone.events().collect { causes.trySend(Cause(it)) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -77,8 +88,13 @@ class PhoneLogger(
             }
         }
         val finishedClips = launch {
-            clips.finishedClips.collect {
-                if (it.tripId == tripId) causes.trySend(Cause(PhoneLogEvent.Clip, session.value.phase, it))
+            camera.finishedClips.collect {
+                if (it.tripId == tripId) causes.trySend(Cause(PhoneLogEvent.Clip, clip = it))
+            }
+        }
+        val appSwitches = launch {
+            isAppInFront.drop(1).collect {
+                causes.trySend(Cause(if (it) PhoneLogEvent.AppFront else PhoneLogEvent.AppBehind, isAppInFront = it))
             }
         }
         launch {
@@ -102,7 +118,8 @@ class PhoneLogger(
             causes.close()
         }
 
-        val head = PhoneLogCsv.head(phone.description, setup)
+        // Made with the first row, because the sizes are only known once the camera is open.
+        val head by lazy(LazyThreadSafetyMode.NONE) { PhoneLogCsv.head(phone.description, setup, camera.sizes) }
         val pending = StringBuilder()
         for (cause in causes) {
             try {
@@ -117,6 +134,7 @@ class PhoneLogger(
         write(tripId, head, pending)
         phoneEvents.cancel()
         finishedClips.cancel()
+        appSwitches.cancel()
     }
 
     private suspend fun rowFor(tripId: Long, cause: Cause): PhoneLogRow {
@@ -132,6 +150,9 @@ class PhoneLogger(
             logsTrip = settings.value.logTrips,
             phone = phone.read(),
             clip = cause.clip,
+            isAppInFront = cause.isAppInFront,
+            camera = cause.cameraFigures,
+            locationIntervalMs = cause.locationIntervalMs,
         )
     }
 

@@ -117,8 +117,9 @@ object Strings {
     const val LOG_PHONE = "Log battery and heat"
     const val LOG_PHONE_TEXT =
         "For trying the app out. While you record, saves about twice a minute how battery, charger, temperature and " +
-            "free space are, whether screen and sound are on, and the gaps between clips. Also your phone model and " +
-            "the recording settings. No location. Stays on this phone."
+            "free space are, how bright the screen is, whether screen and sound are on and Colmena is on the screen, " +
+            "and how the clips are recorded. Also your phone model and the recording settings. No location. Stays on " +
+            "this phone."
     const val BATTERY = "Battery"
     const val BATTERY_USE = "Battery use"
     const val TEMPERATURE = "Battery temperature"
@@ -126,7 +127,9 @@ object Strings {
     const val AVERAGE_TEMPERATURE = "Average temperature"
     const val HEAT_WARNINGS = "Heat warning"
     const val LONGEST_GAP = "Longest gap between clips"
-    const val NORMAL_GAP = "A gap of about 30 ms is normal: the time from one picture to the next."
+    const val IN_FRONT = "Colmena on the screen"
+    const val BEHIND = "Colmena in the background"
+    const val PICTURES_PER_SECOND = "Pictures per second"
     const val WAS_CHARGING = "The phone was charging, so this trip tells nothing about battery use."
     const val TOO_SHORT_FOR_BATTERY_USE =
         "Battery use per hour is shown from 30 minutes on. Android tells the level in whole percent only, which is " +
@@ -143,8 +146,9 @@ object Strings {
     const val SHARE_PHONE_LOG_TITLE = "Share this battery log?"
     const val SHARE_PHONE_LOG_DETAILS =
         "The file shows your phone model, the versions of Android and Colmena, when you recorded and with which " +
-            "settings, when the screen, the charger, the sound and the trip log were on, and how battery, " +
-            "temperature, free space and the clips did. No location, picture or sound."
+            "settings, when the screen, the charger, the sound and the trip log were on, when Colmena was on the " +
+            "screen, and how battery, temperature, brightness, free space and the clips did. No location, picture or " +
+            "sound."
     const val DELETE_PHONE_LOG = "Delete battery log"
     const val DELETE_PHONE_LOG_TITLE = "Delete this battery log?"
     const val CLIP_LENGTH = "Clip length"
@@ -230,6 +234,9 @@ object Strings {
     }
 
     fun milliseconds(ms: Long) = "$ms ms"
+
+    fun normalGap(picturesPerSecond: Double) =
+        "A gap of about ${(1_000 / picturesPerSecond).roundToInt()} ms is normal: the time from one picture to the next."
 
     fun heatStatus(status: HeatStatus) = when (status) {
         HeatStatus.None -> "None"

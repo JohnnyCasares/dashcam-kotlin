@@ -16,12 +16,16 @@ class PhoneLoggerTest {
     private val session = MutableStateFlow(SessionState(Phase.Ready))
     private val settings = MutableStateFlow(AppSettings(logPhone = true))
     private val phone = FakePhoneMonitor()
-    private val clips = FakeClipMonitor()
+    private val camera = FakeCameraMonitor()
+    private val isAppInFront = MutableStateFlow(true)
+    private var locationIntervalMs: Long? = null
     private val store = FakePhoneLogStore()
     private val problems = mutableListOf<Throwable>()
 
     private fun loggerTest(block: suspend TestScope.() -> Unit) = runTest {
-        PhoneLogger(session, settings, phone, clips, store, backgroundScope, problems::add)
+        PhoneLogger(
+            session, settings, isAppInFront, phone, camera, { locationIntervalMs }, store, backgroundScope, problems::add,
+        )
         runCurrent()
         block()
     }
@@ -88,12 +92,12 @@ class PhoneLoggerTest {
     @Test
     fun theLastClipIsLoggedAlthoughItComesAfterTheEnd() = loggerTest {
         record(0)
-        clips.finishedClips.tryEmit(clipFigures(1))
-        clips.finishedClips.tryEmit(clipFigures(7, tripId = 99))
+        camera.finishedClips.tryEmit(clipFigures(1))
+        camera.finishedClips.tryEmit(clipFigures(7, tripId = 99))
         runCurrent()
         phone.gate = CompletableDeferred()
         stop(61_000)
-        clips.finishedClips.tryEmit(clipFigures(2))
+        camera.finishedClips.tryEmit(clipFigures(2))
         runCurrent()
         saved()
         phone.gate!!.complete(Unit)
@@ -130,6 +134,50 @@ class PhoneLoggerTest {
         record(30_000, Sound.Muted)
         assertEquals(listOf(Sound.On, Sound.Muted), rows().map { it.sound })
         assertEquals(listOf(false, true), rows().map { it.logsTrip })
+    }
+
+    @Test
+    fun leavingTheAppAndComingBackGetRowsOfTheirOwn() = loggerTest {
+        record(0)
+        isAppInFront.value = false
+        camera.figures = CameraFigures(PreviewUse.Hidden, pictures = 300)
+        runCurrent()
+        record(30_000)
+        isAppInFront.value = true
+        runCurrent()
+        val expected = listOf(PhoneLogEvent.Start, PhoneLogEvent.AppBehind, PhoneLogEvent.Regular, PhoneLogEvent.AppFront)
+        assertEquals(expected, events())
+        assertEquals(listOf<Boolean?>(true, false, false, true), rows().map { it.isAppInFront })
+        stop(31_000)
+        saved()
+        isAppInFront.value = false
+        runCurrent()
+        assertEquals(5, rows().size)
+    }
+
+    @Test
+    fun aRowTellsWhatWasTrueWhenItWasAskedFor() = loggerTest {
+        phone.gate = CompletableDeferred()
+        camera.figures = CameraFigures(PreviewUse.Drawn, pictures = 10, wantedPicturesPerSecond = 15)
+        record(0)
+        isAppInFront.value = false
+        camera.figures = CameraFigures(PreviewUse.Hidden, pictures = 20)
+        runCurrent()
+        phone.gate!!.complete(Unit)
+        runCurrent()
+        assertEquals(listOf(PhoneLogEvent.Start, PhoneLogEvent.AppBehind), events())
+        assertEquals(listOf<Boolean?>(true, false), rows().map { it.isAppInFront })
+        assertEquals(CameraFigures(PreviewUse.Drawn, pictures = 10, wantedPicturesPerSecond = 15), rows().first().camera)
+        assertEquals(CameraFigures(PreviewUse.Hidden, pictures = 20), rows().last().camera)
+    }
+
+    @Test
+    fun saysHowOftenTheLocationIsAskedFor() = loggerTest {
+        record(0)
+        locationIntervalMs = 1_000
+        record(30_000)
+        assertEquals(listOf(null, 1_000L), rows().map { it.locationIntervalMs })
+        assertTrue("# Sizes: video 1920x1080, preview 1280x720\n" in store.logs.getValue(TRIP))
     }
 
     @Test

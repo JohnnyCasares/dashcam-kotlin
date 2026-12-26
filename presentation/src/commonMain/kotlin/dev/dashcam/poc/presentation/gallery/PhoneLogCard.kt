@@ -30,6 +30,7 @@ import dev.dashcam.poc.presentation.PanelShape
 import dev.dashcam.poc.presentation.Strings
 import dev.dashcam.poc.presentation.chartRange
 import dev.dashcam.poc.presentation.formatDuration
+import dev.dashcam.poc.presentation.formatRate
 import dev.dashcam.poc.presentation.formatTemperature
 import dev.dashcam.poc.presentation.formatTime
 import dev.dashcam.poc.presentation.settings.Detail
@@ -79,6 +80,9 @@ private fun PhoneFigures(summary: PhoneLogSummary, usesFahrenheit: Boolean) = Fi
     }
     summary.averageTemperature?.let { Figure(Strings.AVERAGE_TEMPERATURE, formatTemperature(it, usesFahrenheit)) }
     summary.worstHeat?.let { Figure(Strings.HEAT_WARNINGS, Strings.heatStatus(it)) }
+    summary.inFrontMs?.let { Figure(Strings.IN_FRONT, formatDuration(it)) }
+    summary.behindMs?.let { Figure(Strings.BEHIND, formatDuration(it)) }
+    summary.picturesPerSecond?.let { Figure(Strings.PICTURES_PER_SECOND, formatRate(it)) }
     summary.longestGapMs?.let { Figure(Strings.LONGEST_GAP, Strings.milliseconds(it)) }
 }
 
@@ -92,7 +96,7 @@ private fun Notes(summary: PhoneLogSummary, isRunning: Boolean) {
         else -> Unit
     }
     Detail(Strings.PHONE_LOG_IS_ABOUT_THE_PHONE)
-    if (summary.longestGapMs != null) Detail(Strings.NORMAL_GAP)
+    if (summary.longestGapMs != null) summary.picturesPerSecond?.let { Detail(Strings.normalGap(it)) }
 }
 
 /** At least [leastSpan] high, so that a small change does not look like a large one. */

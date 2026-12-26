@@ -13,6 +13,11 @@ data class PhoneLogSummary(
     val worstHeat: HeatStatus?,
     /** Between the pictures of two clips; null if there was only one clip, or if none was measured. */
     val longestGapMs: Long?,
+    /** How long the app was on the screen, and how long not. Null in logs that are older than this. */
+    val inFrontMs: Long?,
+    val behindMs: Long?,
+    /** As recorded, not as wanted. Null if no clip was measured. */
+    val picturesPerSecond: Double?,
     /** False if the app was ended during the recording, or the log turned off. */
     val hasEnd: Boolean,
 )
@@ -62,6 +67,9 @@ fun List<PhoneLogRow>.summary(): PhoneLogSummary? {
         worstHeat = recording.mapNotNull { it.phone.heat }.maxOrNull(),
         // The last clip is finished after the end.
         longestGapMs = mapNotNull { it.clip?.gapBeforeMs }.maxOrNull(),
+        inFrontMs = recording.durationWhere(isAppInFront = true),
+        behindMs = recording.durationWhere(isAppInFront = false),
+        picturesPerSecond = picturesPerSecond(mapNotNull { it.clip }),
         hasEnd = recording.last().event == PhoneLogEvent.Stop,
     )
 }
@@ -79,6 +87,18 @@ fun List<PhoneLogRow>.temperatures(): List<LogPoint> =
 fun List<PhoneLogRow>.batteryLevels(): List<LogPoint> =
     untilStop().mapNotNull { row -> row.phone.batteryPercent?.let { LogPoint(row.timeMs, it.toDouble()) } }
 
+/** What a row says holds until the next one. */
+private fun List<PhoneLogRow>.durationWhere(isAppInFront: Boolean): Long? {
+    if (all { it.isAppInFront == null }) return null
+    return zipWithNext { row, next -> if (row.isAppInFront == isAppInFront) next.timeMs - row.timeMs else 0 }.sum()
+}
+
+/** A clip runs from its first to its last picture, so it has one picture more than steps. */
+private fun picturesPerSecond(clips: List<ClipFigures>): Double? {
+    val totalMs = clips.sumOf { it.lengthMs }
+    return if (totalMs <= 0) null else clips.sumOf { it.pictures - 1 } * MS_PER_SECOND / totalMs
+}
+
 /** Over time, because many rows can follow each other quickly. */
 private fun average(points: List<LogPoint>): Double? {
     if (points.isEmpty()) return null
@@ -90,3 +110,4 @@ private fun average(points: List<LogPoint>): Double? {
 /** From here on the margin is at most 2 % per hour. */
 private const val LEAST_FOR_RATE_MS = 30 * 60_000L
 private const val MS_PER_HOUR = 3_600_000L
+private const val MS_PER_SECOND = 1_000.0

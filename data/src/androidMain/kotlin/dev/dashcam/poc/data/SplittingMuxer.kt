@@ -40,7 +40,10 @@ internal class SplittingMuxer(
         override fun write(sample: ClipSample, timeUs: Long) {
             val info = MediaCodec.BufferInfo().apply { set(sample.offset, sample.size, timeUs, sample.flags) }
             muxer.writeSampleData(sample.track, sample.data, info)
-            if (sample.track == videoTrack) meter.picture(clip, sample.timeUs)
+            if (sample.track == videoTrack) {
+                meter.picture(clip, sample.timeUs)
+                pictures++
+            }
         }
 
         override fun close() {
@@ -61,6 +64,11 @@ internal class SplittingMuxer(
     private var trackCount = 0
     private var videoTrack = -1
     private var switchCount = 0
+
+    /** In all clips together. Written on one thread, but can be read on any. */
+    @Volatile
+    var pictures = 0
+        private set
 
     /** Null until started and after closing. */
     private var splitter: ClipSplitter? = null

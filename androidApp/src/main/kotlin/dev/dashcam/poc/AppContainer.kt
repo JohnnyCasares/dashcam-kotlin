@@ -45,6 +45,7 @@ import kotlin.time.Clock
 /** The composition root: the only place where implementations are created and connected. */
 class AppContainer(context: Context, limits: RecordingLimits, splitOverrides: SplitOverrides, cleanupClock: Clock) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val isAppVisible = MutableStateFlow(false)
     private val files = RecordingFiles { context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) }
     private val tripClock = TripClock()
     private val repository = FileRecordingRepository(
@@ -71,14 +72,15 @@ class AppContainer(context: Context, limits: RecordingLimits, splitOverrides: Sp
     private val session =
         RecordingSession(recorder, repository, backgroundCapture, cleanup, settings.settings, scope, limits)
 
-    val alerts = RecordingAlerts(session.state, notifications, scope)
+    private val alerts = RecordingAlerts(session.state, notifications, scope)
     val permissions = AndroidPermissionGateway(context)
     private val tripLogStore = FileTripLogStore(File(context.noBackupFilesDir, "trip-logs"))
+    private val locationSource = AndroidLocationSource(context, tripClock)
     private val tripLogger = TripLogger(
         session.state,
         settings.settings,
         permissions,
-        AndroidLocationSource(context, tripClock),
+        locationSource,
         tripLogStore,
         scope,
         ::logTripLogProblem,
@@ -107,8 +109,10 @@ class AppContainer(context: Context, limits: RecordingLimits, splitOverrides: Sp
         PhoneLogger(
             session.state,
             settings.settings,
+            isAppVisible,
             AndroidPhoneMonitor(context, tripClock, repository::freeBytes),
             recorder,
+            locationSource::intervalMs,
             phoneLogStore,
             scope,
             ::logPhoneLogProblem,
@@ -117,6 +121,11 @@ class AppContainer(context: Context, limits: RecordingLimits, splitOverrides: Sp
         scope.launch { logSession() }
         scope.launch { tripLogger.state.collect { Log.i(TAG, "tripLog=$it") } }
         scope.launch { loadRecordings() }
+    }
+
+    fun setAppVisible(visible: Boolean) {
+        isAppVisible.value = visible
+        alerts.setAppVisible(visible)
     }
 
     private suspend fun loadRecordings() {

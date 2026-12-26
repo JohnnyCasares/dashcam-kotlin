@@ -40,7 +40,33 @@ data class PhoneFigures(
     val freeStorageBytes: Long? = null,
     val freeMemoryBytes: Long? = null,
     val isScreenOn: Boolean? = null,
+    /** What the phone is set to, from 0 to 255. While [isBrightnessAutomatic] it can shine differently. */
+    val brightness: Int? = null,
+    val isBrightnessAutomatic: Boolean? = null,
 )
+
+/** What happens to the preview pictures of the camera. [key] is what gets stored; it must never change. */
+enum class PreviewUse(val key: String) {
+    Drawn("drawn"),
+
+    /** The camera delivers them, but nobody looks. */
+    Hidden("hidden"),
+    Off("off"),
+}
+
+/** How the camera works at one moment. */
+data class CameraFigures(
+    val preview: PreviewUse? = null,
+    /** Recorded since the start. Null if they are not counted, which is so for a recording that is not split. */
+    val pictures: Int? = null,
+    /** Null: the camera decides. */
+    val wantedPicturesPerSecond: Int? = null,
+)
+
+data class PictureSize(val width: Int, val height: Int)
+
+/** As the camera delivers them, before they are turned. Null is what is not known. */
+data class StreamSizes(val video: PictureSize? = null, val preview: PictureSize? = null)
 
 /** Measured from the pictures of one finished clip. */
 data class ClipFigures(
@@ -71,6 +97,8 @@ enum class PhoneLogEvent(val key: String) {
     ChargerOn("charger_on"),
     ChargerOff("charger_off"),
     Heat("heat"),
+    AppFront("app_front"),
+    AppBehind("app_behind"),
     Stop("stop"),
 }
 
@@ -85,6 +113,11 @@ data class PhoneLogRow(
     val phone: PhoneFigures,
     /** Only for [PhoneLogEvent.Clip]. */
     val clip: ClipFigures? = null,
+    /** False also while the screen is off. Null in logs that are older than this. */
+    val isAppInFront: Boolean? = null,
+    val camera: CameraFigures = CameraFigures(),
+    /** How often the phone was asked where it is. Null: not at all. */
+    val locationIntervalMs: Long? = null,
 )
 
 /** What stays the same during a recording. */
@@ -107,9 +140,16 @@ interface PhoneMonitor {
     fun events(): Flow<PhoneLogEvent>
 }
 
-interface ClipMonitor {
+/** What the camera and the recording do. */
+interface CameraMonitor {
     /** Every clip, once it is finished. Sent whether anybody listens or not. */
     val finishedClips: Flow<ClipFigures>
+
+    /** Of the camera as it is open now. */
+    val sizes: StreamSizes
+
+    /** Call on the main thread. */
+    fun read(): CameraFigures
 }
 
 /** At most one log per trip, stored on this phone only. */

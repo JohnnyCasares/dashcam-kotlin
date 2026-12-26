@@ -10,6 +10,7 @@ import dev.dashcam.poc.domain.PhoneLogRow
 import dev.dashcam.poc.domain.RecordingSetup
 import dev.dashcam.poc.domain.SessionState
 import dev.dashcam.poc.domain.Sound
+import dev.dashcam.poc.domain.StreamSizes
 import dev.dashcam.poc.presentation.gallery.LogFailure
 import dev.dashcam.poc.presentation.gallery.LogRequest
 import dev.dashcam.poc.presentation.gallery.PhoneLogViewModel
@@ -32,7 +33,7 @@ class PhoneLogViewModelTest {
     private val store = FakePhoneLogStore()
     private val sharing = FakePhoneLogSharing()
     private val dispatcher = UnconfinedTestDispatcher()
-    private val head = PhoneLogCsv.head(PhoneDescription("Phone", "Android 16", "6.2"), RecordingSetup(AppSettings()))
+    private val head = PhoneLogCsv.head(PhoneDescription("Phone", "Android 16", "6.2"), RecordingSetup(AppSettings()), StreamSizes())
 
     @BeforeTest
     fun setUp() = Dispatchers.setMain(dispatcher)

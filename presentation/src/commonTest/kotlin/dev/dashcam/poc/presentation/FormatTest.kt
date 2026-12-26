@@ -99,6 +99,16 @@ class FormatTest {
     }
 
     @Test
+    fun theNormalGapFollowsThePicturesPerSecond() {
+        assertEquals("30.0", formatRate(29.97))
+        assertEquals("14.9", formatRate(14.93))
+        assertEquals(
+            "A gap of about 67 ms is normal: the time from one picture to the next.",
+            Strings.normalGap(picturesPerSecond = 15.0),
+        )
+    }
+
+    @Test
     fun batteryUseIsNotMoreExactThanTheLevel() {
         assertEquals("12 ± 2 % per hour", Strings.percentPerHour(BatteryUse.PerHour(percent = 12.0, margin = 2.0)))
         // 1.33 ± 1.33 reaches from 0 to 2.67.

@@ -212,6 +212,7 @@ class FakeLocationSource : LocationSource {
     var error: Exception? = null
     val requests = mutableListOf<Boolean>()
     var isCollected = false
+    override val intervalMs get() = if (isCollected) 1_000L else null
     private var channel = Channel<LocationUpdate>(Channel.UNLIMITED)
 
     override fun isTurnedOn() = true
@@ -343,8 +344,12 @@ class FakePhoneMonitor : PhoneMonitor {
     fun report(event: PhoneLogEvent) = check(changes.tryEmit(event))
 }
 
-class FakeClipMonitor : ClipMonitor {
+class FakeCameraMonitor : CameraMonitor {
     override val finishedClips = MutableSharedFlow<ClipFigures>(extraBufferCapacity = 10)
+    override var sizes = StreamSizes(PictureSize(1920, 1080), PictureSize(1280, 720))
+    var figures = CameraFigures(PreviewUse.Drawn, pictures = 0)
+
+    override fun read() = figures
 }
 
 /** Keeps the logs in memory, with the same rules. */
