@@ -185,6 +185,7 @@ class FakeSettingsRepository(
     override suspend fun setCameraMode(mode: CameraMode) = error("not expected")
     override suspend fun setDualLayout(layout: DualLayout) = error("not expected")
     override suspend fun setClipLength(length: ClipLength) = error("not expected")
+    override suspend fun setPictureRate(rate: PictureRate) = error("not expected")
 }
 
 class FakeBackgroundCapture(private val calls: MutableList<String> = mutableListOf()) : BackgroundCapture {

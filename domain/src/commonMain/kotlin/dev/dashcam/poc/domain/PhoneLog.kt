@@ -82,7 +82,10 @@ data class ClipFigures(
     /** From the last picture of the clip before to the first of this one; null for the first clip. */
     val gapBeforeMs: Long?,
     val pictures: Int,
-    /** How often it took more than 100 ms from one picture to the next. */
+    /**
+     * How often it took more than 100 ms from one picture to the next. At 15 pictures per second a single missing
+     * one is enough, at 30 it is not, so this can only be compared between recordings with the same rate.
+     */
     val longPauses: Int,
     val longestPauseMs: Long,
 )
@@ -121,8 +124,14 @@ data class PhoneLogRow(
 )
 
 /** What stays the same during a recording. */
-data class RecordingSetup(val quality: VideoQuality, val cameraMode: CameraMode, val clipLength: ClipLength) {
-    constructor(settings: AppSettings) : this(settings.videoQuality, settings.cameraMode, settings.clipLength)
+data class RecordingSetup(
+    val quality: VideoQuality,
+    val cameraMode: CameraMode,
+    val clipLength: ClipLength,
+    val pictureRate: PictureRate,
+) {
+    constructor(settings: AppSettings) :
+        this(settings.videoQuality, settings.cameraMode, settings.clipLength, settings.pictureRate)
 }
 
 data class PhoneDescription(val model: String, val system: String, val appVersion: String)

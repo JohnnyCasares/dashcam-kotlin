@@ -51,7 +51,8 @@ object PhoneLogCsv {
         val lines = listOf(
             "Colmena ${phone.appVersion}: battery and heat log of one recording",
             "Phone: ${phone.model}, ${phone.system}",
-            "Chosen: quality ${setup.quality.key}, cameras ${setup.cameraMode.key}, clip length ${setup.clipLength.key}",
+            "Chosen: quality ${setup.quality.key}, cameras ${setup.cameraMode.key}, " +
+                "clip length ${setup.clipLength.key}, picture rate ${setup.pictureRate.key}",
             "Sizes: video ${text(sizes.video)}, preview ${text(sizes.preview)}",
             "Battery, temperature and heat are those of the whole phone. " +
                 "Android does not tell an app how much battery it uses itself.",
@@ -62,6 +63,9 @@ object PhoneLogCsv {
             "app_cpu_ms counts from the start of the app and leaves out the camera and the video encoder.",
             "A clip runs from its first to its last picture; clip_clock_ms is the same by the phone's clock. " +
                 "clip_gap_before_ms is the time between two pictures across two clips.",
+            "From one picture to the next it normally takes about 33 ms at 30 pictures per second, and 67 ms at 15. " +
+                "There, one missing picture already counts as a pause over 100 ms, so compare the number of pauses " +
+                "only between recordings with the same rate.",
             "app_in_front is 0 behind another app and while the screen is off. preview is hidden when the camera " +
                 "delivers it but nobody looks. pictures counts the recorded ones from the start. " +
                 "wanted_pictures_per_second is empty when the camera decides.",

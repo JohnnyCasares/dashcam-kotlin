@@ -115,6 +115,22 @@ class CameraXMappingTest {
     }
 
     @Test
+    fun theLowRateIs15OrElseTheHighestBelowTheNormalOne() {
+        assertEquals(15..15, lowRateOf(listOf(8..30, 30..30, 20..20, 15..15, 24..24)))
+        assertEquals(24..24, lowRateOf(listOf(30..30, 20..20, 7..24, 24..24, 10..15)))
+        assertEquals(7..20, lowRateOf(listOf(7..30, 7..20, 5..10)))
+    }
+
+    @Test
+    fun withoutAFittingRangeThereIsNoLowRate() {
+        assertEquals(null, lowRateOf(listOf(30..30)))
+        // May go low, but does so only in the dark.
+        assertEquals(null, lowRateOf(listOf(8..30, 15..30, 60..60)))
+        assertEquals(null, lowRateOf(listOf(5..10, 14..14)))
+        assertEquals(null, lowRateOf(emptyList()))
+    }
+
+    @Test
     fun audioStatesSayWhatIsRecorded() {
         assertEquals(RecordedSound.On, recordedSoundFor(AudioStats.AUDIO_STATE_ACTIVE))
         assertEquals(RecordedSound.Muted, recordedSoundFor(AudioStats.AUDIO_STATE_MUTED))

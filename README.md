@@ -15,6 +15,9 @@ the shared code already compiles for iOS, but there is no iOS app yet.
 - **Keep** a clip with the lock next to it, and it is never deleted automatically.
 - **Settings** offers three video qualities, from about 4.5 GB down to 1 GB per hour, and shows how
   much recording time is left with each. A change during a recording applies to the next one.
+- **15 instead of 30 pictures per second**, if the camera can do that, so that the phone stays cooler: on the one phone we
+  measured, recording took 30 % less processor time. Fast things, such as the number plates of other cars, are recorded
+  less well. You choose it in Settings, and it counts from the next recording.
 - **Slide** right for the gallery and left for the settings, or use the buttons. A running recording goes on.
 - **Record without sound** if you prefer: the microphone button on the record screen, or the switch in Settings, turns
   sound off and on, also in the middle of a recording.
@@ -136,6 +139,8 @@ you keep in `recordings-kept` next to it. Both are reachable over USB or `adb pu
 - **Uninstalling the app deletes the videos.** They do not appear in the phone's own gallery.
 - Zoom is digital: far beyond 2x the picture gets larger, not more detailed.
 - The lens cannot be changed during a recording.
+- 15 pictures per second work with the rear camera only, and not on every phone, which then does not offer them. If the
+  camera does not open with them, it records with 30 until the app is started again.
 - Recording with both cameras was tested only on an emulator, so its frame rate, heat and battery use on a real
   phone are unknown. If one camera fails, the recording ends and is saved. A rear camera that
   freezes without reporting an error is not noticed.

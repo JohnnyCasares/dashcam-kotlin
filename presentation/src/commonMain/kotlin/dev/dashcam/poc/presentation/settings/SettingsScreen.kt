@@ -40,6 +40,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dashcam.poc.domain.CameraMode
 import dev.dashcam.poc.domain.DualLayout
+import dev.dashcam.poc.domain.PictureRate
 import dev.dashcam.poc.presentation.ConfirmDialog
 import dev.dashcam.poc.presentation.DashCamColors
 import dev.dashcam.poc.presentation.PanelShape
@@ -107,6 +108,7 @@ fun SettingsScreen(
             items(state.qualities, key = { it.quality }) { option ->
                 QualityCard(option, onSelect = { viewModel.selectQuality(option.quality) })
             }
+            state.pictureRate?.let { pictureRateSection(it, state.appliesToNextRecording, viewModel::selectPictureRate) }
             camerasSection(state, viewModel)
             soundSection(state.sound, viewModel::setSound)
             tripLogSection(state.tripLog, tripLogNote, viewModel)
@@ -123,6 +125,25 @@ fun SettingsScreen(
                     NotificationCard(onTurnOn = viewModel::turnOnNotifications)
                 }
             }
+        }
+    }
+}
+
+private fun LazyGridScope.pictureRateSection(
+    state: PictureRateUiState,
+    appliesToNextRecording: Boolean,
+    onSelect: (PictureRate) -> Unit,
+) {
+    item(span = { GridItemSpan(maxLineSpan) }) {
+        SectionTitle(Strings.PICTURES_PER_SECOND, note = Strings.APPLIES_TO_NEXT.takeIf { appliesToNextRecording })
+    }
+    items(PictureRate.entries, key = { it }) { rate ->
+        OptionCard(
+            title = Strings.pictureRateName(rate, state.lowRate),
+            isSelected = state.selected == rate,
+            onSelect = { onSelect(rate) },
+        ) {
+            Detail(Strings.pictureRateDescription(rate))
         }
     }
 }

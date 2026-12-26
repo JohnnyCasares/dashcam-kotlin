@@ -60,6 +60,17 @@ internal fun <T : Any> findWideLens(main: LensGeometry, lenses: List<T>, geometr
 /** Normal phone lenses see about 65 to 80 degrees. */
 private const val SMALLEST_WIDE_ANGLE = 85.0
 
+/**
+ * The one of [ranges], in pictures per second, that makes the camera work less without making the video useless.
+ * Only the end of a range counts: in daylight the camera goes as high as it may.
+ */
+internal fun lowRateOf(ranges: Collection<IntRange>): IntRange? =
+    ranges.find { it.first == LOWEST_USEFUL_RATE && it.last == LOWEST_USEFUL_RATE }
+        ?: ranges.filter { it.last in LOWEST_USEFUL_RATE..HIGHEST_LOW_RATE }.maxWithOrNull(compareBy({ it.last }, { it.first }))
+
+private const val LOWEST_USEFUL_RATE = 15
+private const val HIGHEST_LOW_RATE = 24
+
 /** Null for errors CameraX recovers from; the session's timeouts cover failed recovery. */
 internal fun problemFor(errorCode: Int): CameraProblem? = when (errorCode) {
     CameraState.ERROR_OTHER_RECOVERABLE_ERROR -> null

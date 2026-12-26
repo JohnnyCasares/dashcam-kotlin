@@ -41,6 +41,15 @@ enum class ClipLength(val key: String, /** Null: never. */ val duration: Duratio
     DoNotSplit("off", null),
 }
 
+/** How many pictures per second are recorded. [key] is what gets stored; it must never change. */
+enum class PictureRate(val key: String) {
+    /** The camera decides, which means 30 in daylight. */
+    Normal("normal"),
+
+    /** Fewer, so that the phone has less to do and stays cooler. See [CameraCapabilities.lowPictureRate]. */
+    Low("low"),
+}
+
 /** What happens to a recording when storage runs low. */
 enum class WhenFull { DeleteOldest, StopRecording }
 
@@ -51,6 +60,7 @@ data class AppSettings(
     /** Kept while only the rear camera is used. */
     val dualLayout: DualLayout = DualLayout.Inset,
     val clipLength: ClipLength = ClipLength.ThreeMinutes,
+    val pictureRate: PictureRate = PictureRate.Normal,
     /** Null: old videos are never deleted. */
     val deleteAfter: RetentionPeriod? = null,
     val whenFull: WhenFull = WhenFull.DeleteOldest,
@@ -75,6 +85,8 @@ interface SettingsRepository {
 
     suspend fun setClipLength(length: ClipLength)
 
+    suspend fun setPictureRate(rate: PictureRate)
+
     suspend fun setDeleteAfter(period: RetentionPeriod?)
 
     suspend fun setWhenFull(whenFull: WhenFull)
@@ -92,4 +104,10 @@ interface CameraCapabilities {
 
     /** Whether the phone can use a front and a rear camera at the same time. */
     suspend fun supportsFrontAndRear(): Boolean
+
+    /**
+     * The pictures per second of [PictureRate.Low] with the rear camera alone. Null if it has no such rate, and
+     * then it always records as with [PictureRate.Normal].
+     */
+    suspend fun lowPictureRate(): Int?
 }

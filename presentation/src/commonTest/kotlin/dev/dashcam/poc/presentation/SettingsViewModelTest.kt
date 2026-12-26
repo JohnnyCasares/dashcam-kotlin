@@ -9,6 +9,7 @@ import dev.dashcam.poc.domain.ExpiredVideos
 import dev.dashcam.poc.domain.PermissionStatus.Denied
 import dev.dashcam.poc.domain.PermissionStatus.Granted
 import dev.dashcam.poc.domain.PermissionStatus.PermanentlyDenied
+import dev.dashcam.poc.domain.PictureRate
 import dev.dashcam.poc.domain.RecordingLimits
 import dev.dashcam.poc.domain.RecordingSession
 import dev.dashcam.poc.domain.Notice
@@ -21,6 +22,7 @@ import dev.dashcam.poc.domain.StopReason
 import dev.dashcam.poc.domain.VideoQuality
 import dev.dashcam.poc.domain.WhenFull
 import dev.dashcam.poc.presentation.settings.CamerasUiState
+import dev.dashcam.poc.presentation.settings.PictureRateUiState
 import dev.dashcam.poc.presentation.settings.QualitySupport
 import dev.dashcam.poc.presentation.settings.RetentionChoice
 import dev.dashcam.poc.presentation.settings.SettingsViewModel
@@ -218,6 +220,30 @@ class SettingsViewModelTest {
         capabilities.supportsBoth = false
         viewModel.refresh()
         assertEquals(CamerasUiState(CameraMode.RearOnly, DualLayout.Split, supportsBoth = false), state.cameras)
+    }
+
+    @Test
+    fun fewerPicturesAreOfferedAsWhatTheCameraReallyDoes() = settingsTest {
+        capabilities.lowRate = 20
+        assertNull(state.pictureRate, "Not known yet")
+        viewModel.refresh()
+        assertEquals(PictureRateUiState(PictureRate.Normal, lowRate = 20), state.pictureRate)
+        viewModel.selectPictureRate(PictureRate.Low)
+        assertEquals(PictureRate.Low, settings.settings.value.pictureRate)
+        assertEquals(PictureRateUiState(PictureRate.Low, lowRate = 20), state.pictureRate)
+        assertEquals(listOf("30", "20"), PictureRate.entries.map { Strings.pictureRateName(it, lowRate = 20) })
+    }
+
+    @Test
+    fun fewerPicturesAreHiddenWhereTheyAreNotPossible() = settingsTest {
+        viewModel.refresh()
+        viewModel.selectCameraMode(CameraMode.FrontAndRear)
+        assertNull(state.pictureRate)
+        viewModel.selectCameraMode(CameraMode.RearOnly)
+        assertEquals(15, state.pictureRate?.lowRate)
+        capabilities.lowRate = null
+        viewModel.refresh()
+        assertNull(state.pictureRate)
     }
 
     @Test

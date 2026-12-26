@@ -11,6 +11,7 @@ import dev.dashcam.poc.domain.ExpiredVideos
 import dev.dashcam.poc.domain.PermissionState
 import dev.dashcam.poc.domain.PermissionStatus
 import dev.dashcam.poc.domain.Phase
+import dev.dashcam.poc.domain.PictureRate
 import dev.dashcam.poc.domain.RetentionPeriod
 import dev.dashcam.poc.domain.RetentionUnit
 import dev.dashcam.poc.domain.SessionState
@@ -83,9 +84,17 @@ data class SoundUiState(
     val appliesToNextRecording: Boolean,
 )
 
+data class PictureRateUiState(
+    val selected: PictureRate,
+    /** What [PictureRate.Low] means for this camera. */
+    val lowRate: Int,
+)
+
 data class SettingsUiState(
     val cameras: CamerasUiState,
     val qualities: List<QualityOption>,
+    /** Null if there is no choice, or until the phone has answered. */
+    val pictureRate: PictureRateUiState?,
     val sound: SoundUiState,
     val tripLog: TripLogSettingUiState,
     val logsPhone: Boolean,
@@ -103,6 +112,7 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
         val permissions: PermissionState,
         val supportsBoth: Boolean? = null,
         val supportedQualities: Map<CameraMode, Set<VideoQuality>> = emptyMap(),
+        val lowPictureRate: Int? = null,
         val freeBytes: Long? = null,
         val isLocationOn: Boolean = true,
     ) {
@@ -170,10 +180,18 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
             val supported = CameraMode.entries.associateWith { dependencies.capabilities.supportedQualities(it) }
             phone.update { it.copy(supportedQualities = supported) }
         }
+        viewModelScope.launch {
+            val lowPictureRate = dependencies.capabilities.lowPictureRate()
+            phone.update { it.copy(lowPictureRate = lowPictureRate) }
+        }
     }
 
     fun selectQuality(quality: VideoQuality) {
         viewModelScope.launch { dependencies.settings.setVideoQuality(quality) }
+    }
+
+    fun selectPictureRate(rate: PictureRate) {
+        viewModelScope.launch { dependencies.settings.setPictureRate(rate) }
     }
 
     fun selectCameraMode(mode: CameraMode) {
@@ -324,6 +342,9 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
                     roomMs = phone.freeBytes?.let { roomMs(it, quality) },
                 )
             },
+            pictureRate = phone.lowPictureRate
+                ?.takeIf { mode == CameraMode.RearOnly }
+                ?.let { PictureRateUiState(settings.pictureRate, lowRate = it) },
             sound = SoundUiState(
                 isOn = settings.recordSound,
                 isMicrophoneAllowed = phone.permissions.microphone == PermissionStatus.Granted,

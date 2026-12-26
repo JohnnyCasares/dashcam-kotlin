@@ -21,6 +21,7 @@ import dev.dashcam.poc.domain.PhoneLogStore
 import dev.dashcam.poc.domain.PhoneLogs
 import dev.dashcam.poc.domain.RecordedSound
 import dev.dashcam.poc.domain.RecorderEvent
+import dev.dashcam.poc.domain.PictureRate
 import dev.dashcam.poc.domain.Recording
 import dev.dashcam.poc.domain.RecordingDraft
 import dev.dashcam.poc.domain.RecordingRepository
@@ -303,6 +304,10 @@ class FakeSettingsRepository : SettingsRepository {
         settings.value = settings.value.copy(clipLength = length)
     }
 
+    override suspend fun setPictureRate(rate: PictureRate) {
+        settings.value = settings.value.copy(pictureRate = rate)
+    }
+
     override suspend fun setDeleteAfter(period: RetentionPeriod?) {
         settings.value = settings.value.copy(deleteAfter = period)
     }
@@ -372,6 +377,8 @@ class FakeCameraCapabilities : CameraCapabilities {
     override suspend fun supportedQualities(mode: CameraMode) =
         if (mode == CameraMode.FrontAndRear) supportedByBoth else supported
     override suspend fun supportsFrontAndRear() = supportsBoth
+    var lowRate: Int? = 15
+    override suspend fun lowPictureRate() = lowRate
 }
 
 fun recording(

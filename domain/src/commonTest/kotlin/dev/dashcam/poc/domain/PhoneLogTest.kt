@@ -123,6 +123,13 @@ class PhoneLogTest {
     }
 
     @Test
+    fun theFileSaysWhatWasChosen() {
+        val chosen = RecordingSetup(AppSettings(pictureRate = PictureRate.Low))
+        val expected = "# Chosen: quality high, cameras rear, clip length 3m, picture rate low\n"
+        assertTrue(expected in PhoneLogCsv.head(description, chosen, StreamSizes()))
+    }
+
+    @Test
     fun saysHowLongTheAppWasInFrontAndBehind() {
         val rows = listOf(
             row(0.0, event = PhoneLogEvent.Start).copy(isAppInFront = true),

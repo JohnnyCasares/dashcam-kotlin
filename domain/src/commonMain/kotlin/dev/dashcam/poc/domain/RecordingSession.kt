@@ -182,6 +182,7 @@ class RecordingSession(
             settings.videoQuality,
             wantedZoom,
             settings.dualLayout.takeIf { settings.cameraMode == CameraMode.FrontAndRear },
+            settings.pictureRate,
         )
     }
 
@@ -558,7 +559,8 @@ class RecordingSession(
     }
 
     private companion object {
-        val OPEN_TIMEOUT = 10.seconds
+        /** The recorder may need several attempts, each with less asked of the camera. */
+        val OPEN_TIMEOUT = 15.seconds
         val START_TIMEOUT = 5.seconds
         val STALL_TIMEOUT = 5.seconds
         val STOP_TIMEOUT = 5.seconds

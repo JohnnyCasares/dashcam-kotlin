@@ -190,9 +190,9 @@ class RecordingSessionTest {
     }
 
     @Test
-    fun openingTimesOutAfterTenSeconds() = sessionTest {
+    fun openingTimesOutAfterFifteenSeconds() = sessionTest {
         wanted(true)
-        pass(9_999)
+        pass(14_999)
         assertEquals(Phase.Opening, phase)
         pass(1)
         assertEquals(Phase.Failed(CameraProblem.Timeout), phase)
@@ -730,6 +730,25 @@ class RecordingSessionTest {
             assertEquals(Phase.Ready, phase)
             assertEquals(Zoom.Ratio(2f), zoom)
         }
+    }
+
+    @Test
+    fun anotherPictureRateReopensTheCameraButNeverDuringARecording() = sessionTest {
+        toReady()
+        settings.value = settings.value.copy(pictureRate = PictureRate.Low)
+        settle()
+        assertEquals(listOf(PictureRate.Normal, PictureRate.Low), recorder.openedConfigs.map { it.pictureRate })
+        emit(CameraReady(zoomRange))
+        start()
+        emit(Started(DRAFT, RecordedSound.On))
+        settings.value = settings.value.copy(pictureRate = PictureRate.Normal)
+        settle()
+        progress(1_000)
+        assertEquals(2, recorder.openCount)
+        stop()
+        emit(Finished(DRAFT, FinishCause.Requested))
+        assertEquals(PictureRate.Normal, recorder.openedConfigs.last().pictureRate)
+        assertEquals(3, recorder.openCount)
     }
 
     @Test

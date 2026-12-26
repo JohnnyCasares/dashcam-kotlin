@@ -9,6 +9,7 @@ import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.util.Range
 import android.util.Size
 import android.view.Display
 import android.view.Surface
@@ -19,6 +20,7 @@ import androidx.camera.core.CameraState
 import androidx.camera.core.ConcurrentCamera.SingleCameraConfig
 import androidx.camera.core.DynamicRange
 import androidx.camera.core.Preview
+import androidx.camera.core.SessionConfig
 import androidx.camera.core.SurfaceRequest
 import androidx.camera.core.UseCaseGroup
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
@@ -47,6 +49,7 @@ import dev.dashcam.poc.domain.CameraProblem
 import dev.dashcam.poc.domain.ClipFigures
 import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.FinishCause
+import dev.dashcam.poc.domain.PictureRate
 import dev.dashcam.poc.domain.PictureSize
 import dev.dashcam.poc.domain.PreviewUse
 import dev.dashcam.poc.domain.RecorderEvent
@@ -103,7 +106,12 @@ class CameraXVideoRecorder(
         /** The `Surface.ROTATION_` value a composed picture was laid out for; null for one camera. */
         val composedRotation: Int?,
         val states: List<ObservedState>,
-    )
+        /** What was asked for; null lets the camera decide. */
+        val pictureRate: Range<Int>? = null,
+    ) {
+        /** A recording got pictures from it. If it fails after that, it is not because of how it was opened. */
+        var isProven = false
+    }
 
     private class ObservedState(val state: LiveData<CameraState>, val observer: CameraStateObserver)
 
@@ -168,6 +176,12 @@ class CameraXVideoRecorder(
     /** Until the next launch, the wide lens is then no longer offered. */
     private var isWideLensBroken = false
 
+    /**
+     * Until the next launch, the camera is then opened without asking for less work. So whatever keeps the phone
+     * cool can never be the reason why there is no camera.
+     */
+    private var isSavingBroken = false
+
     /** Turning the phone by 180 degrees causes no configuration change, only a display change. */
     private val rotationListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) = Unit
@@ -194,6 +208,7 @@ class CameraXVideoRecorder(
                 else -> PreviewUse.Drawn
             },
             pictures = if (clipLength == null) null else splittingMuxer?.pictures ?: 0,
+            wantedPicturesPerSecond = camera?.pictureRate?.upper,
         )
     }
 
@@ -218,13 +233,25 @@ class CameraXVideoRecorder(
     private fun replaceWideLens(config: CameraConfig) {
         Log.w(TAG, "The wide lens does not work, using the main one")
         isWideLensBroken = true
+        openAgain(config)
+    }
+
+    private fun openWithoutSaving(config: CameraConfig) {
+        Log.w(TAG, "The camera does not work when asked for less, opening it as usual")
+        isSavingBroken = true
+        openAgain(camera?.config ?: config)
+    }
+
+    private fun openAgain(config: CameraConfig) {
         closeCamera()
         val closedGeneration = generation
         scope.launch {
             // A bad lens can take the phone's camera service down for a few seconds. CameraX waits for
             // it, but gives up on a camera that was opened before it noticed.
             delay(CAMERA_SERVICE_LOSS)
-            if (closedGeneration == generation) openCamera(config)
+            if (closedGeneration != generation) return@launch
+            openCamera(config)
+            failUnlessReady()
         }
     }
 
@@ -306,6 +333,29 @@ class CameraXVideoRecorder(
         false
     }
 
+    override suspend fun lowPictureRate(): Int? = try {
+        val lens = ProcessCameraProvider.awaitInstance(context).getCameraInfo(CameraSelector.DEFAULT_BACK_CAMERA)
+        // The quality that asks most of the camera, so that a rate it has is there for the others too.
+        val quality = qualitiesOf(listOf(lens)).firstOrNull()
+        if (isSavingBroken || quality == null) null else lowRateRange(lens, quality)?.upper
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "Cannot ask for the camera", e)
+        null
+    }
+
+    /** Null if there is none. Never throws, because the camera can be opened without knowing. */
+    private fun lowRateRange(lens: CameraInfo, quality: VideoQuality): Range<Int>? = try {
+        // Only to ask with, because what is possible depends on what is wanted together.
+        val session = SessionConfig(previewBuilder().build(), createVideoCapture(quality))
+        lowRateOf(lens.getSupportedFrameRateRanges(session).map { it.lower..it.upper })
+            ?.let { Range(it.first, it.last) }
+    } catch (e: Exception) {
+        Log.w(TAG, "Cannot ask for the camera's picture rates", e)
+        null
+    }
+
     private fun bind(provider: ProcessCameraProvider, config: CameraConfig) {
         if (!provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)) {
             emit(RecorderEvent.CameraFailed(CameraProblem.NoCamera))
@@ -333,22 +383,35 @@ class CameraXVideoRecorder(
         preview.setSurfaceProvider { request ->
             providePreview(request) { PreviewStream(it, request.resolution, sensorRotation) }
         }
-        val videoCapture = createVideoCapture(config.quality)
+        val pictureRate = if (config.pictureRate == PictureRate.Normal || isSavingBroken) {
+            null
+        } else {
+            lowRateRange(lens, config.quality)
+        }
+        val videoCapture = createVideoCapture(config.quality, pictureRate = pictureRate)
+        val asksForLess = pictureRate != null
 
         val boundCamera = try {
             provider.bindToLifecycle(cameraLifecycle, lens.cameraSelector, preview, videoCapture)
         } catch (e: Exception) {
-            if (!usesWideLens) throw e
-            Log.w(TAG, "Cannot open the wide lens", e)
-            replaceWideLens(config)
+            if (!asksForLess && !usesWideLens) throw e
+            Log.w(TAG, "Cannot open the ${if (usesWideLens) "wide" else "main"} lens", e)
+            if (asksForLess) openWithoutSaving(config) else replaceWideLens(config)
             return
         }
         val observer = CameraStateObserver(zoom) { event ->
-            if (usesWideLens) onWideLensEvent(event, config) else emit(event)
+            when {
+                asksForLess && isSavingFault(event) -> onSavingFault(event, config)
+                usesWideLens -> onWideLensEvent(event, config)
+                else -> emit(event)
+            }
         }
         val states = listOf(ObservedState(boundCamera.cameraInfo.cameraState, observer))
-        activate(OpenCamera(config, boundCamera.cameraControl, videoCapture, null, states), zoom)
-        if (usesWideLens) replaceWideLensUnlessReady(observer, config)
+        activate(OpenCamera(config, boundCamera.cameraControl, videoCapture, null, states, pictureRate), zoom)
+        when {
+            asksForLess -> unlessReady(observer) { openWithoutSaving(config) }
+            usesWideLens -> unlessReady(observer) { replaceWideLens(config) }
+        }
     }
 
     /** CameraX draws both cameras into one picture, which the preview and the video share. */
@@ -418,6 +481,7 @@ class CameraXVideoRecorder(
     private fun createVideoCapture(
         quality: VideoQuality,
         recordedAs: VideoQuality = quality,
+        pictureRate: Range<Int>? = null,
     ): VideoCapture<Recorder> {
         val recorder = Recorder.Builder()
             .setQualitySelector(
@@ -429,7 +493,9 @@ class CameraXVideoRecorder(
             .setTargetVideoEncodingBitRate(quality.videoBitsPerSecond)
             .setMuxerFactory { clipLength?.let(::createSplittingMuxer) ?: Media3MuxerImpl() }
             .build()
-        return VideoCapture.Builder(recorder).setTargetRotation(_displayRotation.value).build()
+        val builder = VideoCapture.Builder(recorder).setTargetRotation(_displayRotation.value)
+        pictureRate?.let(builder::setTargetFrameRate)
+        return builder.build()
     }
 
     private fun createSplittingMuxer(clipLength: Duration) =
@@ -441,9 +507,8 @@ class CameraXVideoRecorder(
      * would fail again on every retry.
      */
     private fun onWideLensEvent(event: RecorderEvent, config: CameraConfig) {
-        val isLensFault = event is RecorderEvent.CameraFailed && event.problem == CameraProblem.Unknown
         when {
-            !isLensFault -> emit(event)
+            !isOpeningFault(event) -> emit(event)
             camera?.states?.none { it.observer.isReady } == true -> replaceWideLens(config)
             else -> {
                 isWideLensBroken = true
@@ -452,12 +517,29 @@ class CameraXVideoRecorder(
         }
     }
 
-    /** Leaves the main lens enough of the time the session allows for opening. */
-    private fun replaceWideLensUnlessReady(observer: CameraStateObserver, config: CameraConfig) {
+    /** A camera that another app uses or that the user has turned off has nothing to do with how it is opened. */
+    private fun isOpeningFault(event: RecorderEvent) =
+        event is RecorderEvent.CameraFailed && event.problem == CameraProblem.Unknown
+
+    private fun isSavingFault(event: RecorderEvent) = isOpeningFault(event) && camera?.isProven != true
+
+    /** A camera can say that it is open and fail right after, when the session has already accepted it. */
+    private fun onSavingFault(event: RecorderEvent, config: CameraConfig) {
+        if (activeRecording == null) {
+            openWithoutSaving(config)
+        } else {
+            // This recording is lost, because it needs the camera that has just failed.
+            isSavingBroken = true
+            emit(event)
+        }
+    }
+
+    /** Leaves the next attempt enough of the time the session allows for opening. */
+    private fun unlessReady(observer: CameraStateObserver, replace: () -> Unit) {
         val openGeneration = generation
         scope.launch {
-            delay(WIDE_LENS_TIMEOUT)
-            if (openGeneration == generation && !observer.isReady) replaceWideLens(config)
+            delay(ATTEMPT_TIMEOUT)
+            if (openGeneration == generation && !observer.isReady) replace()
         }
     }
 
@@ -550,6 +632,7 @@ class CameraXVideoRecorder(
                     val durationMs = TimeUnit.NANOSECONDS.toMillis(event.recordingStats.recordedDurationNanos)
                     if (durationMs - lastProgressMs >= PROGRESS_INTERVAL_MS) {
                         lastProgressMs = durationMs
+                        camera?.isProven = true
                         val state = event.recordingStats.audioStats.audioState
                         emit(RecorderEvent.Progress(draft.id, durationMs, sound.next(state)))
                     }
@@ -580,7 +663,7 @@ class CameraXVideoRecorder(
     private companion object {
         const val TAG = "DashCamCamera"
         const val PROGRESS_INTERVAL_MS = 200L
-        val WIDE_LENS_TIMEOUT = 4.seconds
+        val ATTEMPT_TIMEOUT = 4.seconds
         val CAMERA_SERVICE_LOSS = 1.seconds
         val REBIND_TIMEOUT = 10.seconds
 

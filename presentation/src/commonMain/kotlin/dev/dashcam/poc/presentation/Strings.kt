@@ -7,6 +7,7 @@ import dev.dashcam.poc.domain.ClipLength
 import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.HeatStatus
 import dev.dashcam.poc.domain.Notice
+import dev.dashcam.poc.domain.PictureRate
 import dev.dashcam.poc.domain.RetentionPeriod
 import dev.dashcam.poc.domain.RetentionUnit
 import dev.dashcam.poc.domain.Sound
@@ -287,6 +288,16 @@ object Strings {
         VideoQuality.High -> "1080p"
         VideoQuality.Standard -> "720p"
         VideoQuality.SpaceSaver -> "480p"
+    }
+
+    fun pictureRateName(rate: PictureRate, lowRate: Int) = when (rate) {
+        PictureRate.Normal -> "30"
+        PictureRate.Low -> "$lowRate"
+    }
+
+    fun pictureRateDescription(rate: PictureRate) = when (rate) {
+        PictureRate.Normal -> "Best for fast things"
+        PictureRate.Low -> "Keeps the phone cooler. Fast things are recorded less well"
     }
 
     fun clipLengthName(length: ClipLength) =

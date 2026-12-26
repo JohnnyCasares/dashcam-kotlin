@@ -5,6 +5,7 @@ import dev.dashcam.poc.domain.AppSettings
 import dev.dashcam.poc.domain.CameraMode
 import dev.dashcam.poc.domain.ClipLength
 import dev.dashcam.poc.domain.DualLayout
+import dev.dashcam.poc.domain.PictureRate
 import dev.dashcam.poc.domain.RetentionPeriod
 import dev.dashcam.poc.domain.RetentionUnit
 import dev.dashcam.poc.domain.SpaceNews
@@ -115,6 +116,18 @@ class PreferencesSettingsRepositoryTest {
         }
         assertEquals(listOf("1m", "3m", "5m", "10m", "off"), ClipLength.entries.map { it.key })
         preferences.edit().putString("clip_length", "2m").apply()
+        assertEquals(AppSettings(), PreferencesSettingsRepository(preferences).settings.value)
+    }
+
+    @Test
+    fun pictureRateSurvivesARestart() = runTest {
+        assertEquals(PictureRate.Normal, PreferencesSettingsRepository(preferences).settings.value.pictureRate)
+        for (rate in listOf(PictureRate.Low, PictureRate.Normal)) {
+            PreferencesSettingsRepository(preferences).setPictureRate(rate)
+            assertEquals(AppSettings(pictureRate = rate), PreferencesSettingsRepository(preferences).settings.value)
+        }
+        assertEquals(listOf("normal", "low"), PictureRate.entries.map { it.key })
+        preferences.edit().putString("picture_rate", "15").apply()
         assertEquals(AppSettings(), PreferencesSettingsRepository(preferences).settings.value)
     }
 

@@ -8,6 +8,7 @@ data class CameraConfig(
     val zoom: Zoom,
     /** Null for the rear camera only. */
     val dualLayout: DualLayout? = null,
+    val pictureRate: PictureRate = PictureRate.Normal,
 )
 
 /** The camera and its encoder. Call on the main thread. */
@@ -17,7 +18,8 @@ interface VideoRecorder {
 
     /**
      * A wide lens that cannot be opened is replaced by the main one, without zoom. Phones that
-     * cannot use both cameras open the rear one.
+     * cannot use both cameras open the rear one. [PictureRate.Low] is ignored with both cameras, and
+     * where the camera has no such rate or does not open with it.
      */
     fun openCamera(config: CameraConfig)
 
