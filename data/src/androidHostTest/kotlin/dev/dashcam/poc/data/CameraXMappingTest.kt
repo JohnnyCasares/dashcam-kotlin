@@ -131,6 +131,18 @@ class CameraXMappingTest {
     }
 
     @Test
+    fun camerasThatRecordTogetherNeedTheSameRange() {
+        val rear = listOf(15..15, 20..20, 7..30, 30..30)
+        assertEquals(15..15, commonLowRateOf(listOf(rear, listOf(30..30, 15..15))))
+        // Not 15, which only the rear one has.
+        assertEquals(20..20, commonLowRateOf(listOf(rear, listOf(20..20, 5..15, 30..30))))
+        assertEquals(null, commonLowRateOf(listOf(rear, listOf(15..30, 30..30))))
+        assertEquals(null, commonLowRateOf(listOf(rear, emptyList())))
+        assertEquals(15..15, commonLowRateOf(listOf(rear)))
+        assertEquals(null, commonLowRateOf(emptyList()))
+    }
+
+    @Test
     fun audioStatesSayWhatIsRecorded() {
         assertEquals(RecordedSound.On, recordedSoundFor(AudioStats.AUDIO_STATE_ACTIVE))
         assertEquals(RecordedSound.Muted, recordedSoundFor(AudioStats.AUDIO_STATE_MUTED))

@@ -68,6 +68,13 @@ internal fun lowRateOf(ranges: Collection<IntRange>): IntRange? =
     ranges.find { it.first == LOWEST_USEFUL_RATE && it.last == LOWEST_USEFUL_RATE }
         ?: ranges.filter { it.last in LOWEST_USEFUL_RATE..HIGHEST_LOW_RATE }.maxWithOrNull(compareBy({ it.last }, { it.first }))
 
+/**
+ * The same for several cameras that record together, each with its own ranges. A camera that has not got the range
+ * takes another one without saying so, and then the cameras would differ.
+ */
+internal fun commonLowRateOf(rangesOfEach: List<Collection<IntRange>>): IntRange? =
+    rangesOfEach.map { it.toSet() }.reduceOrNull(Set<IntRange>::intersect)?.let(::lowRateOf)
+
 private const val LOWEST_USEFUL_RATE = 15
 private const val HIGHEST_LOW_RATE = 24
 

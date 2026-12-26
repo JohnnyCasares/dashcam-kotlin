@@ -49,6 +49,8 @@ data class CamerasUiState(
     val layout: DualLayout,
     /** Null until the phone has answered. */
     val supportsBoth: Boolean?,
+    /** The pictures per second that both can do instead of the normal ones, if they can. */
+    val lowRateOfBoth: Int? = null,
 )
 
 /** What is being chosen, which can be incomplete. */
@@ -112,7 +114,7 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
         val permissions: PermissionState,
         val supportsBoth: Boolean? = null,
         val supportedQualities: Map<CameraMode, Set<VideoQuality>> = emptyMap(),
-        val lowPictureRate: Int? = null,
+        val lowPictureRates: Map<CameraMode, Int?> = emptyMap(),
         val freeBytes: Long? = null,
         val isLocationOn: Boolean = true,
     ) {
@@ -181,8 +183,8 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
             phone.update { it.copy(supportedQualities = supported) }
         }
         viewModelScope.launch {
-            val lowPictureRate = dependencies.capabilities.lowPictureRate()
-            phone.update { it.copy(lowPictureRate = lowPictureRate) }
+            val lowPictureRates = CameraMode.entries.associateWith { dependencies.capabilities.lowPictureRate(it) }
+            phone.update { it.copy(lowPictureRates = lowPictureRates) }
         }
     }
 
@@ -328,7 +330,12 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
         // A choice from another phone, restored here, means the rear camera, and is shown as that.
         val mode = if (phone.supportsBoth == false) CameraMode.RearOnly else settings.cameraMode
         return SettingsUiState(
-            cameras = CamerasUiState(mode, settings.dualLayout, phone.supportsBoth),
+            cameras = CamerasUiState(
+                mode,
+                settings.dualLayout,
+                phone.supportsBoth,
+                lowRateOfBoth = phone.lowPictureRates[CameraMode.FrontAndRear],
+            ),
             qualities = VideoQuality.entries.map { quality ->
                 QualityOption(
                     quality = quality,
@@ -342,9 +349,7 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
                     roomMs = phone.freeBytes?.let { roomMs(it, quality) },
                 )
             },
-            pictureRate = phone.lowPictureRate
-                ?.takeIf { mode == CameraMode.RearOnly }
-                ?.let { PictureRateUiState(settings.pictureRate, lowRate = it) },
+            pictureRate = phone.lowPictureRates[mode]?.let { PictureRateUiState(settings.pictureRate, lowRate = it) },
             sound = SoundUiState(
                 isOn = settings.recordSound,
                 isMicrophoneAllowed = phone.permissions.microphone == PermissionStatus.Granted,

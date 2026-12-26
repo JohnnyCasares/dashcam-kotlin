@@ -234,7 +234,8 @@ private fun LazyGridScope.camerasSection(state: SettingsUiState, viewModel: Sett
             drawing = { LayoutDrawing(cameras.layout.takeIf { needsBoth }) },
         ) {
             if (needsBoth) {
-                Detail(if (cameras.supportsBoth == false) Strings.DUAL_UNAVAILABLE else Strings.DUAL_COST)
+                val isUnavailable = cameras.supportsBoth == false
+                Detail(if (isUnavailable) Strings.DUAL_UNAVAILABLE else Strings.dualCost(cameras.lowRateOfBoth))
             }
         }
     }

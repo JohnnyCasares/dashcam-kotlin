@@ -378,7 +378,9 @@ class FakeCameraCapabilities : CameraCapabilities {
         if (mode == CameraMode.FrontAndRear) supportedByBoth else supported
     override suspend fun supportsFrontAndRear() = supportsBoth
     var lowRate: Int? = 15
-    override suspend fun lowPictureRate() = lowRate
+    var lowRateOfBoth: Int? = 15
+    override suspend fun lowPictureRate(mode: CameraMode) =
+        if (mode == CameraMode.FrontAndRear) lowRateOfBoth else lowRate
 }
 
 fun recording(

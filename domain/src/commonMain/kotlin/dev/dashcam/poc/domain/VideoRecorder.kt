@@ -18,8 +18,8 @@ interface VideoRecorder {
 
     /**
      * A wide lens that cannot be opened is replaced by the main one, without zoom. Phones that
-     * cannot use both cameras open the rear one. [PictureRate.Low] is ignored with both cameras, and
-     * where the camera has no such rate or does not open with it.
+     * cannot use both cameras open the rear one. [PictureRate.Low] is ignored where there is no such
+     * rate, see [CameraCapabilities.lowPictureRate], and where the camera does not open with it.
      */
     fun openCamera(config: CameraConfig)
 

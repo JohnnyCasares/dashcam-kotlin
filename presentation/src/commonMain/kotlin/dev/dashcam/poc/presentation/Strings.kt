@@ -87,7 +87,6 @@ object Strings {
     const val QUALITY_NOT_WITH_BOTH = "Not available with both cameras"
     const val CAMERAS = "Cameras"
     const val DUAL_UNAVAILABLE = "This phone cannot use both cameras at the same time."
-    const val DUAL_COST = "Experimental. Uses more battery and makes the phone warmer."
     const val DUAL_LAYOUT = "Layout"
     const val USE_REAR_ONLY = "Use rear camera only"
     const val SOUND = "Sound"
@@ -347,6 +346,12 @@ object Strings {
 
     fun releaseDetails(period: RetentionPeriod) =
         "This clip is older than ${period(period)} and will be deleted soon."
+
+    /** [lowRate] is what both cameras can do, if they can. */
+    fun dualCost(lowRate: Int?): String {
+        val otherwise = if (lowRate == null) "Rear only" else "Rear only or $lowRate pictures per second"
+        return "Experimental. Two cameras work at once, so the phone gets warmer. If it gets too hot, choose $otherwise."
+    }
 
     fun cameraModeName(mode: CameraMode) = when (mode) {
         CameraMode.RearOnly -> "Rear only"

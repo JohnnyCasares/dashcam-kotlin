@@ -214,12 +214,12 @@ class SettingsViewModelTest {
         assertEquals(true, state.cameras.supportsBoth)
         viewModel.selectCameraMode(CameraMode.FrontAndRear)
         viewModel.selectLayout(DualLayout.Split)
-        assertEquals(CamerasUiState(CameraMode.FrontAndRear, DualLayout.Split, supportsBoth = true), state.cameras)
+        assertEquals(CamerasUiState(CameraMode.FrontAndRear, DualLayout.Split, supportsBoth = true, 15), state.cameras)
         assertEquals(CameraMode.FrontAndRear, settings.settings.value.cameraMode)
 
         capabilities.supportsBoth = false
         viewModel.refresh()
-        assertEquals(CamerasUiState(CameraMode.RearOnly, DualLayout.Split, supportsBoth = false), state.cameras)
+        assertEquals(CamerasUiState(CameraMode.RearOnly, DualLayout.Split, supportsBoth = false, 15), state.cameras)
     }
 
     @Test
@@ -236,6 +236,7 @@ class SettingsViewModelTest {
 
     @Test
     fun fewerPicturesAreHiddenWhereTheyAreNotPossible() = settingsTest {
+        capabilities.lowRateOfBoth = null
         viewModel.refresh()
         viewModel.selectCameraMode(CameraMode.FrontAndRear)
         assertNull(state.pictureRate)
@@ -244,6 +245,26 @@ class SettingsViewModelTest {
         capabilities.lowRate = null
         viewModel.refresh()
         assertNull(state.pictureRate)
+    }
+
+    @Test
+    fun bothCamerasOfferWhatBothCanDo() = settingsTest {
+        capabilities.lowRateOfBoth = 20
+        viewModel.refresh()
+        assertEquals(15, state.pictureRate?.lowRate)
+        assertEquals(20, state.cameras.lowRateOfBoth)
+        viewModel.selectCameraMode(CameraMode.FrontAndRear)
+        assertEquals(20, state.pictureRate?.lowRate)
+        // A phone that cannot use both records with the rear one, and at its rate.
+        capabilities.supportsBoth = false
+        viewModel.refresh()
+        assertEquals(15, state.pictureRate?.lowRate)
+    }
+
+    @Test
+    fun theHintAboutHeatNamesOnlyWhatCanBeChosen() {
+        assertTrue(Strings.dualCost(lowRate = 20).endsWith("choose Rear only or 20 pictures per second."))
+        assertTrue(Strings.dualCost(lowRate = null).endsWith("choose Rear only."))
     }
 
     @Test

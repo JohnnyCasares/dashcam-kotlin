@@ -106,8 +106,8 @@ interface CameraCapabilities {
     suspend fun supportsFrontAndRear(): Boolean
 
     /**
-     * The pictures per second of [PictureRate.Low] with the rear camera alone. Null if it has no such rate, and
-     * then it always records as with [PictureRate.Normal].
+     * The pictures per second of [PictureRate.Low]. With both cameras it is what each of them can do. Null if there
+     * is no such rate, and then [mode] always records as with [PictureRate.Normal].
      */
-    suspend fun lowPictureRate(): Int?
+    suspend fun lowPictureRate(mode: CameraMode): Int?
 }
