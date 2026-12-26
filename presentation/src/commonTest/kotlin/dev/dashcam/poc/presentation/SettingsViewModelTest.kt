@@ -5,6 +5,7 @@ import dev.dashcam.poc.domain.AppSettings
 import dev.dashcam.poc.domain.CameraMode
 import dev.dashcam.poc.domain.ClipLength
 import dev.dashcam.poc.domain.CoolChoice
+import dev.dashcam.poc.domain.CoolLevel
 import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.ExpiredVideos
 import dev.dashcam.poc.domain.PermissionStatus.Denied
@@ -92,6 +93,7 @@ class SettingsViewModelTest {
                 tripLogs(repository, session.state, test.backgroundScope),
                 phoneLogs(repository, session.state, test.backgroundScope),
                 cool = MutableStateFlow(null),
+                coolStep = MutableStateFlow(CoolLevel.Normal),
             ),
         )
         val state get() = viewModel.uiState.value

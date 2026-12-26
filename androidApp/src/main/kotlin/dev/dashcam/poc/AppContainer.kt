@@ -117,6 +117,7 @@ class AppContainer(context: Context, limits: RecordingLimits, recorderOverrides:
         tripLogs,
         phoneLogs,
         heatWatch.state,
+        coolSteps.level,
         extension,
     )
     val platformViews = AndroidPlatformViews(recorder.previewStream, recorder.displayRotation, files)

@@ -131,6 +131,13 @@ class PreferencesSettingsRepositoryTest {
     }
 
     @Test
+    fun darkScreenIsOffUntilChosenAndSurvivesARestart() = runTest {
+        assertFalse(PreferencesSettingsRepository(preferences).settings.value.darkensScreen)
+        PreferencesSettingsRepository(preferences).setDarkensScreen(true)
+        assertEquals(AppSettings(darkensScreen = true), PreferencesSettingsRepository(preferences).settings.value)
+    }
+
+    @Test
     fun pictureRateSurvivesARestart() = runTest {
         assertEquals(PictureRate.Normal, PreferencesSettingsRepository(preferences).settings.value.pictureRate)
         for (rate in listOf(PictureRate.Low, PictureRate.Normal)) {

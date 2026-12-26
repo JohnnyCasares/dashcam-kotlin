@@ -1,6 +1,7 @@
 package dev.dashcam.poc.presentation
 
 import dev.dashcam.poc.domain.CameraCapabilities
+import dev.dashcam.poc.domain.CoolLevel
 import dev.dashcam.poc.domain.CoolState
 import dev.dashcam.poc.domain.PermissionGateway
 import dev.dashcam.poc.domain.PhoneLogs
@@ -27,5 +28,7 @@ class AppDependencies(
     val phoneLogs: PhoneLogs,
     /** How hot the phone is, or null if nothing is known. */
     val cool: StateFlow<CoolState?>,
+    /** The same as far as something may be done about it: normal if cool mode is off. */
+    val coolStep: StateFlow<CoolLevel>,
     val extension: AppExtension? = null,
 )

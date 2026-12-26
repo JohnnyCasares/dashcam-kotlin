@@ -3,8 +3,11 @@ package dev.dashcam.poc
 import android.content.Context
 import android.net.Uri
 import android.view.LayoutInflater
+import android.view.Window
+import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler as SystemBackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -13,8 +16,12 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.AudioAttributes
@@ -81,9 +88,36 @@ class AndroidPlatformViews(
     }
 
     @Composable
+    override fun DarkWindow() {
+        val activity = LocalActivity.current ?: return
+        // In a split screen both would affect the app beside this one too.
+        val isAlone = key(LocalConfiguration.current) { !activity.isInMultiWindowMode }
+        // Not only when this disappears: a page that is not in front is not drawn again, so it would stay dim.
+        LifecycleResumeEffect(activity, isAlone) {
+            val window = activity.window
+            val bars = WindowCompat.getInsetsController(window, window.decorView)
+            if (isAlone) {
+                window.setBrightness(LOWEST_BRIGHTNESS)
+                bars.hide(WindowInsetsCompat.Type.systemBars())
+            }
+            onPauseOrDispose {
+                window.setBrightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE)
+                bars.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+
+    @Composable
     override fun BackHandler(enabled: Boolean, onBack: () -> Unit) {
         SystemBackHandler(enabled = enabled, onBack = onBack)
     }
+}
+
+/** Not 0, which may turn the light off completely; then nobody would see that it still records. */
+private const val LOWEST_BRIGHTNESS = 0.01f
+
+private fun Window.setBrightness(brightness: Float) {
+    attributes = attributes.apply { screenBrightness = brightness }
 }
 
 /** Looks a clip up at every opening, because keeping it moves its file. */

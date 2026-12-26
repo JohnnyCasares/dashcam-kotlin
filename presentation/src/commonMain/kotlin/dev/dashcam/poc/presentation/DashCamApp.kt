@@ -87,6 +87,7 @@ fun DashCamApp(dependencies: AppDependencies, platformViews: PlatformViews) {
             dependencies.settings,
             dependencies.tripLogger,
             dependencies.cool,
+            dependencies.coolStep,
         )
     }
     val galleryViewModel = viewModel {

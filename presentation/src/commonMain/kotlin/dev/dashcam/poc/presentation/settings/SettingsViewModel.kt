@@ -108,6 +108,7 @@ data class SettingsUiState(
     /** Null if there is no choice, or until the phone has answered. */
     val pictureRate: PictureRateUiState?,
     val cool: CoolUiState,
+    val darkensScreen: Boolean,
     val sound: SoundUiState,
     val tripLog: TripLogSettingUiState,
     val logsPhone: Boolean,
@@ -218,6 +219,10 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
 
     fun selectCoolChoice(choice: CoolChoice) {
         viewModelScope.launch { dependencies.settings.setCoolChoice(choice) }
+    }
+
+    fun setDarkensScreen(darkensScreen: Boolean) {
+        viewModelScope.launch { dependencies.settings.setDarkensScreen(darkensScreen) }
     }
 
     fun selectCameraMode(mode: CameraMode) {
@@ -379,6 +384,7 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
                 phone.lowPictureRates[mode]?.takeIf { it.obstacle != RateObstacle.DoesNotWork }?.perSecond,
                 isLowRateKnown = mode in phone.lowPictureRates,
             ),
+            darkensScreen = settings.darkensScreen,
             sound = SoundUiState(
                 isOn = settings.recordSound,
                 isMicrophoneAllowed = phone.permissions.microphone == PermissionStatus.Granted,

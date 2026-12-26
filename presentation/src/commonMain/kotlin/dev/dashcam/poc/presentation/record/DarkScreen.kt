@@ -1,0 +1,98 @@
+package dev.dashcam.poc.presentation.record
+
+import dev.dashcam.poc.domain.AppSettings
+import dev.dashcam.poc.domain.CoolLevel
+import dev.dashcam.poc.domain.Notice
+import dev.dashcam.poc.domain.Phase
+import dev.dashcam.poc.domain.SessionState
+import dev.dashcam.poc.domain.Sound
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * Decides when the record page goes dark: only while it records, when the user says so or some time after the last
+ * touch, if that is turned on in Settings. What the user should know lights it up again.
+ */
+internal class DarkScreen(
+    private val session: StateFlow<SessionState>,
+    settings: StateFlow<AppSettings>,
+    coolLevel: StateFlow<CoolLevel>,
+    scope: CoroutineScope,
+) {
+    /** What is worth looking at when it changes. */
+    private data class News(val isRecording: Boolean, val notice: Notice?, val sound: Sound?, val hasPermit: Boolean?)
+
+    /** [count] tells two short touches apart. */
+    private data class Touch(val isDown: Boolean, val count: Int)
+
+    private data class Countdown(val duration: Duration?, val touch: Touch)
+
+    private val _isOn = MutableStateFlow(false)
+    val isOn: StateFlow<Boolean> = _isOn.asStateFlow()
+
+    private val isInFront = MutableStateFlow(false)
+    private val touch = MutableStateFlow(Touch(isDown = false, count = 0))
+
+    init {
+        scope.launch { session.map(::newsOf).distinctUntilChanged().collect { turnOff() } }
+        val patience = combine(settings, coolLevel, ::patienceFor)
+        val isRecording = session.map { it.phase is Phase.Recording }
+        scope.launch {
+            combine(patience, isRecording, isInFront, isOn, touch) { patience, isRecording, isInFront, isOn, touch ->
+                Countdown(patience.takeIf { isRecording && isInFront && !isOn && !touch.isDown }, touch)
+            }
+                .distinctUntilChanged()
+                .collectLatest { countdown ->
+                    delay(countdown.duration ?: return@collectLatest)
+                    turnOn()
+                }
+        }
+    }
+
+    /** The record page can be seen. */
+    fun setInFront(isInFront: Boolean) {
+        this.isInFront.value = isInFront
+        if (!isInFront) turnOff()
+    }
+
+    fun onTouch(isDown: Boolean) {
+        val last = touch.value
+        if (isDown != last.isDown) touch.value = Touch(isDown, last.count + 1)
+    }
+
+    fun turnOn() {
+        if (session.value.phase is Phase.Recording && isInFront.value) _isOn.value = true
+    }
+
+    fun turnOff() {
+        _isOn.value = false
+    }
+
+    private fun newsOf(state: SessionState): News {
+        val recording = state.phase as? Phase.Recording
+        return News(recording != null, state.notice, recording?.sound, recording?.continuesInBackground)
+    }
+
+    /** Null: never. */
+    private fun patienceFor(settings: AppSettings, coolLevel: CoolLevel): Duration? = when {
+        !settings.darkensScreen -> null
+        coolLevel >= CoolLevel.Warm -> PATIENCE_WHEN_WARM
+        else -> PATIENCE
+    }
+
+    private companion object {
+        val PATIENCE = 1.minutes
+        val PATIENCE_WHEN_WARM = 10.seconds
+    }
+}

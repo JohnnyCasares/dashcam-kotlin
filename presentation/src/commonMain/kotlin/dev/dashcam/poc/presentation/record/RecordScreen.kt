@@ -33,6 +33,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -41,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.dashcam.poc.domain.CoolLevel
 import dev.dashcam.poc.domain.Phase
 import dev.dashcam.poc.domain.Sound
 import dev.dashcam.poc.domain.TripLogState
@@ -125,8 +128,51 @@ private fun CameraContent(
     onOpenSettings: () -> Unit,
 ) {
     val phase = state.phase
-    val screen = Modifier.fillMaxSize().pinchToZoom(isSliding, viewModel::onPinch, viewModel::onPinchEnd)
+    val isDark by viewModel.isDark.collectAsStateWithLifecycle()
+    val screen = Modifier
+        .fillMaxSize()
+        .onTouch(viewModel::onTouch)
+        .pinchToZoom(isSliding, viewModel::onPinch, viewModel::onPinchEnd)
     Box(if (phase.isBusy) screen.keepScreenOn() else screen) {
+        // Nothing is drawn below the dark page. The camera goes on, as it does behind another app.
+        if (!isDark) LitContent(state, viewModel, platformViews, question, onOpenGallery, onOpenSettings)
+        val elapsedMs = phase.elapsedMs ?: 0
+        DarkCover(
+            isDark = isDark,
+            time = formatTimer(elapsedMs),
+            minutes = elapsedMs / 60_000,
+            warning = Strings.heat(state.heat, state.coolRate).takeIf { state.heat == CoolLevel.VeryHot },
+            platformViews = platformViews,
+            onWake = viewModel::lightUp,
+        )
+    }
+}
+
+/** Tells about every touch without taking part in it. */
+private fun Modifier.onTouch(onTouch: (isDown: Boolean) -> Unit) = pointerInput(onTouch) {
+    awaitPointerEventScope {
+        while (true) onTouch(awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed })
+    }
+}
+
+private val Phase.elapsedMs: Long?
+    get() = when (this) {
+        is Phase.Recording -> elapsedMs
+        is Phase.Stopping -> elapsedMs
+        else -> null
+    }
+
+@Composable
+private fun LitContent(
+    state: RecordUiState.Camera,
+    viewModel: RecordViewModel,
+    platformViews: PlatformViews,
+    question: @Composable () -> Unit,
+    onOpenGallery: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    val phase = state.phase
+    Box(Modifier.fillMaxSize()) {
         // Needed while opening too: the camera is ready only once it can draw into the preview.
         platformViews.CameraPreview(Modifier.fillMaxSize())
         if (phase != Phase.Ready && !phase.isBusy) {
@@ -153,6 +199,7 @@ private fun CameraContent(
                     SoundButton(state.wantsSound, !state.isMicrophoneAllowed, viewModel::setSound)
                 }
             },
+            darkButton = { if (phase is Phase.Recording) DarkButton(viewModel::goDark) },
             message = {
                 val notice = state.notice
                 val hint = state.hint
@@ -183,7 +230,8 @@ private fun CameraContent(
 /**
  * Places the controls in a strip at the bottom (portrait) or at the end edge (landscape), with the
  * record button always in the middle of that strip. The zoom control lies on the content, beside the
- * strip and centred on the record button; a message never covers it, nor the sound button above it.
+ * strip and centred on the record button; a message never covers it, nor the sound button above it. The dark button is
+ * where there is more room, below the sound button (portrait) or beside it (landscape).
  */
 @Composable
 private fun ControlsLayout(
@@ -193,13 +241,22 @@ private fun ControlsLayout(
     settingsButton: @Composable () -> Unit,
     status: @Composable () -> Unit = {},
     soundButton: @Composable () -> Unit = {},
+    darkButton: @Composable () -> Unit = {},
     message: @Composable () -> Unit = {},
     zoomControl: @Composable (isVertical: Boolean) -> Unit = {},
 ) {
-    val topRow = @Composable {
+    val topRow = @Composable { isLandscape: Boolean ->
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
             Box(Modifier.weight(1f)) { status() }
-            soundButton()
+            if (isLandscape) {
+                darkButton()
+                soundButton()
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    soundButton()
+                    darkButton()
+                }
+            }
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -219,7 +276,7 @@ private fun ControlsLayout(
                             contentAlignment = Alignment.BottomCenter,
                             modifier = Modifier.weight(1f).fillMaxHeight().padding(vertical = 16.dp),
                         ) {
-                            Box(Modifier.align(Alignment.TopStart)) { topRow() }
+                            Box(Modifier.align(Alignment.TopStart)) { topRow(true) }
                             message()
                         }
                         zoomControl(true)
@@ -235,7 +292,7 @@ private fun ControlsLayout(
             Column(safeArea) {
                 Box(Modifier.weight(1f).fillMaxWidth().padding(16.dp)) {
                     content()
-                    topRow()
+                    topRow(false)
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -264,11 +321,7 @@ private fun ControlsLayout(
 @Composable
 private fun StatusLabels(state: RecordUiState.Camera, onAllowSound: () -> Unit) {
     val phase = state.phase
-    val elapsedMs = when (phase) {
-        is Phase.Recording -> phase.elapsedMs
-        is Phase.Stopping -> phase.elapsedMs
-        else -> null
-    }
+    val elapsedMs = phase.elapsedMs
     // Turned off before a recording, the crossed-out microphone says enough.
     val sound = state.sound.takeIf { phase.isBusy || it == Sound.Unavailable }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -111,6 +111,12 @@ fun SettingsScreen(
             }
             state.pictureRate?.let { pictureRateSection(it, state.appliesToNextRecording, viewModel::selectPictureRate) }
             coolSection(state.cool, viewModel::selectCoolChoice)
+            item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle(Strings.DARK_SCREEN) }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                SwitchCard(Strings.DARKEN_SCREEN, isOn = state.darkensScreen, onChange = viewModel::setDarkensScreen) {
+                    Detail(Strings.darkenScreenText(isEarlierWhenWarm = state.cool.selected == CoolChoice.Automatic))
+                }
+            }
             camerasSection(state, viewModel)
             soundSection(state.sound, viewModel::setSound)
             tripLogSection(state.tripLog, tripLogNote, viewModel)

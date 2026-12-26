@@ -26,6 +26,7 @@ import dev.dashcam.poc.presentation.record.RecordHint
 import dev.dashcam.poc.presentation.record.RecordUiState
 import dev.dashcam.poc.presentation.record.RecordUiState.NeedsPermission
 import dev.dashcam.poc.presentation.record.RecordViewModel
+import dev.dashcam.poc.presentation.record.dimPosition
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,6 +37,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlin.math.abs
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -71,7 +73,9 @@ class RecordViewModelTest {
         val location = FakeLocationSource()
         private val tripLogger = tripLogger(session, settings, permissions, test.backgroundScope, location)
         val cool = MutableStateFlow<CoolState?>(null)
-        val viewModel = RecordViewModel(session, permissions, settings, tripLogger, cool)
+        val coolStep = MutableStateFlow(CoolLevel.Normal)
+        val viewModel = RecordViewModel(session, permissions, settings, tripLogger, cool, coolStep)
+        val isDark get() = viewModel.isDark.value
         val state get() = viewModel.uiState.value
         val camera get() = assertIs<RecordUiState.Camera>(state)
 
@@ -83,6 +87,20 @@ class RecordViewModelTest {
         fun open() = act {
             onAppVisibleChanged(true)
             onInViewChanged(true)
+        }
+
+        private var recordedMs = 0L
+
+        /** Passes the time while the camera delivers pictures. */
+        fun record(ms: Long) {
+            val end = recordedMs + ms
+            while (recordedMs < end) {
+                val step = minOf(1_000, end - recordedMs)
+                recordedMs += step
+                pass(step)
+                recorder.progress(recordedMs)
+                test.runCurrent()
+            }
         }
 
         fun pass(ms: Long) {
@@ -124,6 +142,119 @@ class RecordViewModelTest {
             "Phone is very hot: 15 pictures per second. If you can stop: out of the sun, unplug it, darker screen",
             Strings.heat(CoolLevel.VeryHot, now),
         )
+    }
+
+    @Test
+    fun itGoesDarkOnlyWhileRecording() = viewModelTest {
+        open()
+        act { goDark() }
+        assertFalse(isDark)
+        act { onRecordButton() }
+        act { goDark() }
+        assertTrue(isDark)
+        record(600_000)
+        assertTrue(isDark)
+        act { lightUp() }
+        assertFalse(isDark)
+        act { goDark() }
+        act { onRecordButton() }
+        assertFalse(isDark)
+        assertEquals(Notice.Saved(StopReason.User), camera.notice)
+    }
+
+    @Test
+    fun byItselfItGoesDarkOnlyIfTheUserWantsThat() = viewModelTest {
+        open()
+        act { onRecordButton() }
+        coolStep.value = CoolLevel.VeryHot
+        record(600_000)
+        assertFalse(isDark)
+        coolStep.value = CoolLevel.Normal
+        act { settings.settings.value = AppSettings(darkensScreen = true) }
+        record(59_999)
+        assertFalse(isDark)
+        record(1)
+        assertTrue(isDark)
+    }
+
+    @Test
+    fun aTouchStartsTheWaitingAgain() = viewModelTest {
+        settings.settings.value = AppSettings(darkensScreen = true)
+        open()
+        act { onRecordButton() }
+        record(50_000)
+        // So short that nobody sees it in between.
+        act {
+            onTouch(true)
+            onTouch(false)
+        }
+        record(59_999)
+        assertFalse(isDark)
+        act { onTouch(true) }
+        record(120_000)
+        assertFalse(isDark, "The finger is still there")
+        act { onTouch(false) }
+        record(60_000)
+        assertTrue(isDark)
+    }
+
+    @Test
+    fun aWarmPhoneGoesDarkAfterTenSeconds() = viewModelTest {
+        settings.settings.value = AppSettings(darkensScreen = true)
+        open()
+        act { onRecordButton() }
+        record(30_000)
+        act { coolStep.value = CoolLevel.Warm }
+        record(9_999)
+        assertFalse(isDark)
+        record(1)
+        assertTrue(isDark)
+        act { lightUp() }
+        record(10_000)
+        assertTrue(isDark)
+    }
+
+    @Test
+    fun leavingThePageOrTheAppLightsItUp() = viewModelTest {
+        settings.settings.value = AppSettings(darkensScreen = true)
+        open()
+        act { onRecordButton() }
+        act { goDark() }
+        act { onAppVisibleChanged(false) }
+        assertFalse(isDark)
+        act { goDark() }
+        record(600_000)
+        assertFalse(isDark, "Another app is in front")
+        act { onAppVisibleChanged(true) }
+        assertFalse(isDark)
+        act { goDark() }
+        assertTrue(isDark)
+        act { onInViewChanged(false) }
+        record(600_000)
+        assertFalse(isDark, "Another page is in view")
+    }
+
+    @Test
+    fun whatTheUserShouldKnowLightsItUp() = viewModelTest {
+        open()
+        act { onRecordButton() }
+        act { goDark() }
+        act { recorder.setMuted(true) }
+        assertFalse(isDark, "The sound has changed")
+        act { goDark() }
+        recorder.finish(FinishCause.EncoderError)
+        pass(0)
+        assertFalse(isDark)
+        assertEquals(Notice.Saved(StopReason.Error), camera.notice)
+    }
+
+    @Test
+    fun theDimTextMovesEveryMinuteAndStaysOnTheScreen() {
+        val places = (0L until 24 * 60).map(::dimPosition)
+        places.zipWithNext().forEach { (before, after) -> assertTrue(abs(before.first - after.first) > 0.2f, "$before $after") }
+        assertTrue(places.all { (x, y) -> x in -1f..1f && y in -1f..1f })
+        // Not always in the same corner.
+        assertEquals(4, places.take(10).distinctBy { (x, y) -> (x > 0) to (y > 0) }.size)
     }
 
     @Test

@@ -62,6 +62,11 @@ class PreferencesSettingsRepository(private val preferences: SharedPreferences) 
         _settings.value = _settings.value.copy(coolChoice = choice)
     }
 
+    override suspend fun setDarkensScreen(darkensScreen: Boolean) {
+        preferences.edit().putBoolean(DARK_SCREEN, darkensScreen).apply()
+        _settings.value = _settings.value.copy(darkensScreen = darkensScreen)
+    }
+
     override suspend fun setDeleteAfter(period: RetentionPeriod?) {
         preferences.edit().putString(DELETE_AFTER, period?.let { "${it.count}${it.unit.key}" } ?: NEVER).apply()
         _settings.value = _settings.value.copy(deleteAfter = period)
@@ -107,6 +112,7 @@ class PreferencesSettingsRepository(private val preferences: SharedPreferences) 
             clipLength = ClipLength.entries.find { it.key == storedClipLength } ?: defaults.clipLength,
             pictureRate = PictureRate.entries.find { it.key == storedRate } ?: defaults.pictureRate,
             coolChoice = CoolChoice.entries.find { it.key == storedCoolChoice } ?: defaults.coolChoice,
+            darkensScreen = preferences.getBoolean(DARK_SCREEN, defaults.darkensScreen),
             deleteAfter = preferences.getString(DELETE_AFTER, null)?.let(::parsePeriod),
             whenFull = when (preferences.getString(WHEN_FULL, null)) {
                 null -> defaults.whenFull
@@ -145,6 +151,7 @@ class PreferencesSettingsRepository(private val preferences: SharedPreferences) 
         const val CLIP_LENGTH = "clip_length"
         const val PICTURE_RATE = "picture_rate"
         const val COOL_MODE = "cool_mode"
+        const val DARK_SCREEN = "dark_screen"
         const val WHEN_FULL = "when_full"
         const val DELETE_OLDEST = "delete_oldest"
         const val STOP_RECORDING = "stop"

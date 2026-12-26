@@ -187,6 +187,7 @@ class FakeSettingsRepository(
     override suspend fun setClipLength(length: ClipLength) = error("not expected")
     override suspend fun setPictureRate(rate: PictureRate) = error("not expected")
     override suspend fun setCoolChoice(choice: CoolChoice) = error("not expected")
+    override suspend fun setDarkensScreen(darkensScreen: Boolean) = error("not expected")
 }
 
 class FakeBackgroundCapture(private val calls: MutableList<String> = mutableListOf()) : BackgroundCapture {

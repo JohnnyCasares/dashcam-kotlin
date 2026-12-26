@@ -91,6 +91,11 @@ class FakeVideoRecorder : VideoRecorder {
         channel.trySend(RecorderEvent.Started(draft.id, if (withAudio) RecordedSound.On else RecordedSound.NoTrack))
     }
 
+    fun progress(durationMs: Long) {
+        val sound = if (recordingWithAudio == true) RecordedSound.On else RecordedSound.NoTrack
+        channel.trySend(RecorderEvent.Progress(draftId, durationMs, sound))
+    }
+
     override fun setMuted(muted: Boolean) {
         if (recordingWithAudio != true) return
         val sound = if (muted) RecordedSound.Muted else RecordedSound.On
@@ -309,6 +314,10 @@ class FakeSettingsRepository : SettingsRepository {
 
     override suspend fun setCoolChoice(choice: CoolChoice) {
         settings.value = settings.value.copy(coolChoice = choice)
+    }
+
+    override suspend fun setDarkensScreen(darkensScreen: Boolean) {
+        settings.value = settings.value.copy(darkensScreen = darkensScreen)
     }
 
     override suspend fun setPictureRate(rate: PictureRate) {

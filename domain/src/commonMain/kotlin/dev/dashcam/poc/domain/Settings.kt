@@ -65,6 +65,8 @@ data class AppSettings(
     val clipLength: ClipLength = ClipLength.ThreeMinutes,
     val pictureRate: PictureRate = PictureRate.Normal,
     val coolChoice: CoolChoice = CoolChoice.Automatic,
+    /** While recording, the record page goes dark some time after the last touch. */
+    val darkensScreen: Boolean = false,
     /** Null: old videos are never deleted. */
     val deleteAfter: RetentionPeriod? = null,
     val whenFull: WhenFull = WhenFull.DeleteOldest,
@@ -92,6 +94,8 @@ interface SettingsRepository {
     suspend fun setPictureRate(rate: PictureRate)
 
     suspend fun setCoolChoice(choice: CoolChoice)
+
+    suspend fun setDarkensScreen(darkensScreen: Boolean)
 
     suspend fun setDeleteAfter(period: RetentionPeriod?)
 

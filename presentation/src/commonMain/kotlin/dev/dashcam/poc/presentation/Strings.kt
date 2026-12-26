@@ -136,6 +136,10 @@ object Strings {
     const val BEHIND = "Colmena in the background"
     const val PICTURES_PER_SECOND = "Pictures per second"
     const val COOL_MODE = "Cool mode"
+    const val DARK_SCREEN = "Dark screen"
+    const val DARKEN_SCREEN = "Go dark by itself"
+    const val TAP_TO_LIGHT_UP = "Tap to bring everything back"
+    const val LIGHT_UP = "Bring everything back"
     const val WAS_CHARGING = "The phone was charging, so this trip tells nothing about battery use."
     const val TOO_SHORT_FOR_BATTERY_USE =
         "Battery use per hour is shown from 30 minutes on. Android tells the level in whole percent only, which is " +
@@ -351,6 +355,17 @@ object Strings {
             "A recording that begins on a hot phone uses ${lowRate ?: "fewer"} pictures per second. One that began with 30 keeps " +
                 "them until it ends, however hot the phone gets."
     }
+
+    /** [isEarlierWhenWarm] is part of cool mode. */
+    fun darkenScreenText(isEarlierWhenWarm: Boolean): String {
+        val whenWarm = if (isEarlierWhenWarm) ", on a warm phone after 10 seconds" else ""
+        return "While you record with Colmena on the screen, the screen goes dark a minute after your last " +
+            "touch$whenWarm. The moon button does it at once. A tap brings everything back. Turning the screen off " +
+            "with the power button saves more, and recording goes on."
+    }
+
+    /** For a screen reader. */
+    fun darkScreen(time: String, warning: String?) = listOfNotNull("$DARK_SCREEN. Recording, $time", warning).joinToString(". ")
 
     fun clipLengthName(length: ClipLength) =
         length.duration?.let { "${it.inWholeMinutes} min" } ?: "Do not split"

@@ -18,7 +18,7 @@ Extends the earlier plans; what is not mentioned stays. **Cool mode** lets a rec
 | Back in Colmena | The same line on the record page |
 | After the recording | "The phone got hot. 12 minutes were recorded with 15 pictures a second." |
 | Very hot | The line gives advice: "Phone is very hot. If you can stop: out of the sun, unplug it, darker screen" |
-| Colmena in front, a minute without a touch | Dark screen, see section 6 |
+| Colmena in front while recording | A moon button turns the page dark. By itself only if the user chose that: a minute after the last touch, or 10 seconds on a warm phone. See section 6 |
 | Trip page | Two more lines: how long Colmena was in front and behind, and the pictures per second that were really recorded |
 
 **No step may stop a recording or leave a gap. A step that does so when measured is not built.** The only possible exception is step 12, described in section 10 and not decided.
@@ -125,7 +125,7 @@ One class, `CoolMode` in `:domain`, turns readings into a level. It is pure, so 
 | Level | Status | or headroom | or battery, only without headroom | Step |
 |---|---|---|---|---|
 | 0 | none | below 0.85 | below 40 C | - |
-| 1 warm | light | 0.85 | 40 C | Location every 5 s; in front, dark screen at once |
+| 1 warm | light | 0.85 | 40 C | Location every 5 s; in front, dark screen after 10 s instead of a minute, if it is turned on |
 | 2 hot | moderate | 0.95 | 43 C | 15 pictures a second. If built, preview stream off (way B) |
 | 3 very hot | severe or more | 1.0 | 45 C | No further step, but the advice of section 1 |
 
@@ -152,7 +152,7 @@ The log of 6.2 already works with another app in front and with the screen off. 
 | New column | Meaning |
 |---|---|
 | `app_in_front` | 1 or 0. Also two new events, `app_front` and `app_behind`. **6.2 does not show this** |
-| `preview` | `drawn`, `hidden` (delivered, but nobody looks) or `off` |
+| `preview` | `drawn`, `hidden` (delivered, but nobody looks; also while the page is dark) or `off` |
 | `pictures` | Pictures since the start, so that the real rate can be worked out for any 30 seconds. 6.2 has it only per clip. Empty if the recording is not split |
 | `wanted_pictures_per_second` | Empty: the camera decides |
 | `location_interval_ms` | Empty: we are not asking. `trip_log` only shows the setting |
@@ -169,11 +169,15 @@ The app cannot log a drive with navigation alone, because the log belongs to a r
 
 ## 6. Dark screen, only when Colmena is in front
 
-- One minute after the last touch, on the record page, while recording: black page, lowest brightness for this window, system bars hidden, preview not drawn. Can be turned off.
-- Small dim text shows that it records, and moves a little every minute so that it does not burn in.
-- The first tap only wakes the page and does nothing else, so nobody stops a recording by accident.
+- On the record page, while recording: black page, lowest brightness for this window, system bars hidden, preview and buttons not drawn. The camera, its preview stream and the recording go on as behind another app.
+- **Two ways there.** A moon button on the page, at any time during a recording. And by itself, off until the user turns it on in Settings: one minute after the last touch, or 10 seconds at level 1 or higher with cool mode on Automatic. Not at once: then nobody could press a button on a warm phone.
+- Small dim text shows the time of the recording. It moves every minute so that it does not burn in. At level 3 the advice stands below it, just as dim.
+- The first tap only wakes the page and does nothing else, so nobody stops a recording by accident. It wakes when the finger comes down. Until the finger is gone and half a second longer, an invisible layer takes all touches.
+- It lights up by itself when there is something to know: the end of the recording, a message, a change of the sound. Leaving Colmena lights it up too and gives the brightness back.
+- The lowest brightness is asked for as 1 %, not as 0, which may turn the light off completely on some phones. In a split screen the brightness stays, because it would change for the app beside Colmena as well.
+- A map in a small window on top of Colmena gets dark too. Android does not tell an app about such a window. This is one reason why it is off by default.
 - **Not drawing the preview saves the graphics processor and the display, not the camera**: the measurement shows the same work with the screen off.
-- Compared with turning the screen off: the phone stays unlocked and one tap brings everything back, but display and touch still use power. Screen off saves more, and recording goes on there too. The first dark screen says so once.
+- Compared with turning the screen off: the phone stays unlocked and one tap brings everything back, but display and touch still use power. Screen off saves more, and recording goes on there too. Settings says so, next to the switch.
 - Behind navigation there is no dark screen. It does not help there.
 
 ## 7. What is not known
@@ -204,7 +208,7 @@ Each is a commit of its own. Steps 7 to 12 are built only if a measurement shows
 | 8 | Way B with one camera, preview stream off while behind | Must save enough beyond way A |
 | 9 | Our own code: once a second while behind, and no record page state without a page | Probably small |
 | 10 | Automatic: location every 5 seconds | Probably the least useful |
-| 11 | Dark screen | For Colmena in front only. Must show less heat than the lit page |
+| 11 | Dark screen | Built. For Colmena in front only. The measurement against the lit page follows |
 | 12 | Very hot with both cameras: go on with the rear one | **Not decided**, and only if steps 4 to 7 are not enough |
 
 **Automatic by default**, because without it the phone does the cooling itself, less gently, and who needs the setting will not know it. Whether it acts too early or too often is to be read from the logs of real drives.
@@ -229,7 +233,7 @@ On the emulator, with heat status and battery temperature set by hand, and reset
 | 131 | Temperature moving around a limit for 10 minutes: at most one change up and one down |
 | 132 | Log and cool mode together: headroom is asked for at most every 10 seconds |
 | 133 | If way B is built: preview stopped while behind, then return: text instead of the picture, recording complete, preview back before the next recording. The change made to stop the pictures: provider set again after 2 seconds, recording goes on |
-| 134 | Dark screen: comes, first tap only wakes, Stop is not hit, text moves; portrait, landscape, 200 % text, screen reader |
+| 134 | Dark screen: comes with the button and by itself, first tap only wakes, Stop is not hit, also by a second tap at once; text moves, brightness comes back when Colmena is left; no pause in the video; portrait, landscape, 200 % text, screen reader |
 | 135 | Kill the app at level 2: the video is complete until then. The next recording goes by a new reading: still hot, it starts with 15 pictures; cooled down, with 30 |
 | 136 | No notification permission: steps still work, the record page shows them |
 
@@ -298,7 +302,7 @@ Measured on an emulator with Android 13, because the test phone cannot use both:
 | Level | Step |
 |---|---|
 | Any | Hidden preview not drawn |
-| 1 warm | Location every 5 s; in front, dark screen at once |
+| 1 warm | Location every 5 s; in front, dark screen after 10 s instead of a minute, if it is turned on |
 | 2 hot | 15 pictures from the next recording. The notification says "Phone is hot. The next recording uses 15 pictures a second" |
 | 3 very hot | The advice of section 1, and "Next time, try Rear only" |
 

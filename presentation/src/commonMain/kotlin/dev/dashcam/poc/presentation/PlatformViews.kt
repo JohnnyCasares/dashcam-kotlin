@@ -22,6 +22,10 @@ interface PlatformViews {
     @Composable
     fun FilePlayer(path: String, onError: () -> Unit, modifier: Modifier)
 
+    /** While this is shown: lowest brightness for this app only, and no system bars. */
+    @Composable
+    fun DarkWindow()
+
     /** Intercepts the system back gesture while [enabled]. */
     @Composable
     fun BackHandler(enabled: Boolean, onBack: () -> Unit)

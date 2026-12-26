@@ -68,6 +68,7 @@ class RecordViewModel(
     private val settings: SettingsRepository,
     private val tripLogger: TripLogger,
     cool: StateFlow<CoolState?>,
+    coolStep: StateFlow<CoolLevel>,
 ) : ViewModel() {
 
     private val permissionState = MutableStateFlow(permissions.current())
@@ -75,9 +76,13 @@ class RecordViewModel(
     private val hint = MutableStateFlow<RecordHint?>(null)
     private var hintTimer: Job? = null
     private var isAppVisible = false
+    private var isInView = false
     private var isInUse = false
     private var leaving: Job? = null
     private var hasPinched = false
+
+    private val darkScreen = DarkScreen(session.state, settings.settings, coolStep, viewModelScope)
+    val isDark: StateFlow<Boolean> = darkScreen.isOn
 
     val uiState: StateFlow<RecordUiState> =
         combine(
@@ -112,11 +117,14 @@ class RecordViewModel(
 
     fun onAppVisibleChanged(isVisible: Boolean) {
         isAppVisible = isVisible
+        updateDarkScreen()
         updateCameraWanted()
     }
 
     /** The camera stays on for a moment, so that sliding to and fro does not switch it again and again. */
     fun onInViewChanged(isInView: Boolean) {
+        this.isInView = isInView
+        updateDarkScreen()
         leaving?.cancel()
         if (isInView) {
             setInUse(true)
@@ -127,6 +135,15 @@ class RecordViewModel(
             }
         }
     }
+
+    private fun updateDarkScreen() = darkScreen.setInFront(isAppVisible && isInView)
+
+    /** Only while recording. */
+    fun goDark() = darkScreen.turnOn()
+
+    fun lightUp() = darkScreen.turnOff()
+
+    fun onTouch(isDown: Boolean) = darkScreen.onTouch(isDown)
 
     private fun setInUse(isInUse: Boolean) {
         this.isInUse = isInUse

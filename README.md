@@ -23,6 +23,10 @@ the shared code already compiles for iOS, but there is no iOS app yet.
   A recording that began with 30 keeps them until it ends, however hot the phone gets. The record page and the recording
   notification say when the phone is warm, hot or very hot and what was changed, also while you use another app. "Off" in
   Settings leaves only the messages.
+- **Dark screen** while Colmena itself is on the screen: the moon button on the record page turns the page black, with the
+  lowest brightness and only the time in dim figures. A tap brings everything back, and so does anything you should know.
+  In Settings you can let it go dark by itself, a minute after your last touch, or on a warm phone after 10 seconds.
+  Turning the screen off with the power button saves more, and recording goes on there too.
 - **Slide** right for the gallery and left for the settings, or use the buttons. A running recording goes on.
 - **Record without sound** if you prefer: the microphone button on the record screen, or the switch in Settings, turns
   sound off and on, also in the middle of a recording.
@@ -150,6 +154,8 @@ you keep in `recordings-kept` next to it. Both are reachable over USB or `adb pu
   again. If a recording gets no pictures at all in its first seconds, it starts again by itself with 30, once, as part of
   the same trip; 5 to 10 seconds are missing then. If none with 15 has worked before, it stays with 30 until the app or
   Android is updated. Choosing 15 once more in Settings tries it again at once. One slow start of the camera is forgiven.
+- The dark screen dims the whole display. With a map in a small window on top of Colmena, leave "Go dark by itself" off. In
+  a split screen only Colmena's half turns black. How much heat it saves is not measured yet.
 - If cool mode chooses 15, the camera must have delivered a picture with it before you can record. If none comes within
   4 seconds, it is opened with 30.
 - Recording with both cameras was tested only on an emulator, so its frame rate, heat and battery use on a real
