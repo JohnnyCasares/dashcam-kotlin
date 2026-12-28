@@ -335,6 +335,15 @@ Part C:
 | 178 | A log at each limit; deleting the last video of the trip deletes it; totals stay |
 | 179 | Text of C3 complete at 200 % and with a screen reader, portrait and landscape. The question comes each time it is turned on |
 | 180 | **Not measured yet. From real drives, not at a desk:** the battery and heat log on, some drives with the impact test and some without, none with a charger. The column `impact_test` tells them apart. Battery use, temperature, pictures lost |
+
+**176 to 179 were run on an emulator with Android 13**, with impacts made by hand through its console:
+
+- 176: no listener while off or not recording, one while recording, none after it is turned off or the recording ends.
+- 177: an entry each with Colmena in front, behind another app and with the screen off, with 801 values; one a second before the end has those that were there. All of 5,665 values came in 57 seconds, none more than 10 ms apart. No clip was kept.
+- 178: with 20 MB of logs only the line is written, and Settings says so. The log goes with the last video, and the question before that names it. The totals stay. The limits of 50 and 300 and full storage are covered by unit tests only.
+- 179: complete at 200 %, portrait and landscape; the question comes each time. **Not tried with a screen reader.** Sharing makes the file; that emulator has no app to send it to.
+
+Not tried on any phone yet: how its sensor delivers values with the screen off, and battery use.
 | 181 | On a phone: into and out of the holder, doors, speed bumps, normal drives. For each reaction: what was it? |
 
 **No phone we have can use both cameras.** So the gap, the heat and the saving of part A are only known from an emulator until somebody tries it on such a phone. The notes of the release say so.

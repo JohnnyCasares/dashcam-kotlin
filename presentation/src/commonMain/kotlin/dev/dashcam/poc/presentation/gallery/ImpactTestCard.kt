@@ -23,7 +23,8 @@ internal fun ImpactTestCard(state: LogUiState<ImpactTestView>, isRunning: Boolea
     LogCard(texts, state, isRunning, viewModel) { view ->
         Figures {
             Figure(Strings.WOULD_HAVE_REACTED, Strings.times(view.reactions.size))
-            Figure(Strings.LISTENED, formatDuration(view.counts.listenedMs))
+            // Before the end it can be ten minutes behind.
+            if (!isRunning) Figure(Strings.LISTENED, formatDuration(view.counts.listenedMs))
         }
         if (view.reactions.isNotEmpty()) {
             Column {
