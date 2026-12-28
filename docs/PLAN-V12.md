@@ -5,7 +5,7 @@ Extends the earlier plans; what is not mentioned stays. Three parts that do not 
 | Part | In one sentence | Smallest step that already helps |
 |---|---|---|
 | A. Both cameras, very hot | The front camera ends, the rear one goes on in the same trip, after a gap of a few seconds | Step 1: a restart no longer breaks the trip log or misplaces a saved moment |
-| B. Cooler record page | While recording, the preview is redrawn 5 times a second instead of about 31, until the page is touched | **Step 6. Little code, and it helps everybody who leaves Colmena in front** |
+| B. Cooler record page | While recording, the preview is redrawn 5 times a second instead of about 31, until the page is touched | **Measured and not built**, because it gains too little, see B5 |
 | C. Impact test | Off by default: notes when the detector would have reacted. Does nothing else | Step 9 |
 
 ## A. Both cameras: go on with the rear one
@@ -106,6 +106,8 @@ No sound, no vibration, no window over the map.
 
 ## B. The record page
 
+**Measured, and nothing of it is built. The result is in B5.** The rest of this part stays as the reason why it was tried.
+
 ### B1. What is known
 
 Measured on a test phone with Android 15: one camera, 480p, 30 pictures, 20 minutes each.
@@ -185,6 +187,18 @@ So the dark page stays the better advice, and the texts go on saying so.
 
 **The log shows it.** `preview = drawn` would look the same with 31 and with 5 pictures a second. So the battery and heat log gets one more column at its end, `preview_shown_per_second`: how often the view was told since the last row. Empty in older logs.
 
+### B5. Result
+
+Temperature of the case after 20 minutes of recording with the lit record page:
+
+| | |
+|---|---|
+| As today | 44.2 C |
+| 5 pictures a second on the page | 43.2 C |
+| Preview frozen | 42.6 C |
+
+**So 1.6 C is the most that can be gained, and way 1 gains 1.0.** B3 asked for at least 2 C. Redrawing the preview is not the main reason for the heat, nothing is built, and the log gets no column for it. The dark page stays the advice.
+
 ## C. Impact test
 
 Step 5 of plan v11, made simpler: a switch of its own, off by default. **It locks no clip, shows no alarm, sends nothing and calls nobody.** It is there to learn how often the rule of `ImpactDetector` is wrong on normal drives.
@@ -250,7 +264,6 @@ With the step that makes them true:
 |---|---|---|---|
 | `CoolSteps.kt`, comment of the class | "No step may end or disturb a recording" | "No step may end or disturb a recording, except the change from both cameras to the rear one: that leaves a gap of a few seconds, see docs/PLAN-V12.md" | 3 |
 | README, "Cool mode" | "A recording that began with 30 keeps them until it ends, however hot the phone gets." | Add: "With both cameras, a phone that stays very hot for two minutes goes on with only the rear one, in the same trip. A few seconds are missing then." And to the limits: "Tested only on an emulator" | 3 |
-| README, "Dark screen" | - | Add what B4 says: without it, the lit page is drawn 5 times a second while recording | 6 |
 | README, logs | - | A section "Impact test" with C1 and the bold sentences of C3 | 9 |
 | Plan v10, sections 1, 7 and 10 | Step 12 "not decided" | "Decided, see plan v12, part A" | 3 |
 | Plan v11, beginning | "That last limit is **not decided yet**. Until it is, only steps 1 to 4 are built." | "That limit is decided. Steps 1 to 4 are built. Step 5 is replaced by the impact test of plan v12." | 9 |
@@ -268,15 +281,15 @@ Each is a commit of its own and leaves a working app. Paths are below `src/.../d
 | 2 | `RecordingSession.goOnWithRearOnly()`: ends, opens the rear camera, tries again, goes back to both, all within the limit of A3, once per recording. `earlierMs`. `startAgain` gets the reason. For tests, a debug switch that lets the first openings of the rear camera fail, and one for both. Nothing calls it yet | domain: `RecordingSession.kt`, `SessionState.kt`; data: `SplittingMuxer.kt` (`RecorderOverrides`), `CameraXVideoRecorder.kt`; androidApp: `MainActivity.kt`; tests: `RecordingSessionTest` |
 | 3 | The rule of A2, texts, notification, timer that counts on, dark page that stays dark | domain: `CoolSteps.kt`; presentation: `Strings.kt`, `RecordingBar.kt`, `record/RecordScreen.kt`, `record/RecordViewModel.kt`, `record/DarkScreen.kt`; androidApp: `recording/RecordingService.kt`, `recording/RecordingNotifications.kt`; `README.md`, `docs/PLAN-V10.md`; tests: `CoolStepsTest`, `RecordViewModelTest` |
 | 4 | Gap and event in the battery and heat log | data: `ClipMeter.kt`, `SplittingMuxer.kt`, `CameraXVideoRecorder.kt`; domain: `PhoneLog.kt`, `PhoneLogger.kt`; tests: `ClipMeterTest`, `PhoneLoggerTest`, `PhoneLogTest` |
-| 5 | Measure B3, runs 1 to 4. No code in the app; the figures go into this plan | this file |
-| 6 | **Way 1, if run 3 says so**, with its column in the log | data: `PreviewStream.kt`, new `PicturePace.kt`, `CameraXVideoRecorder.kt`; domain: `PhoneLog.kt`, `PhoneLogCsv.kt`; presentation: `PlatformViews.kt`, `record/RecordScreen.kt`, `record/RecordViewModel.kt`, `Strings.kt`; androidApp: `AndroidPlatformViews.kt`, `CameraPreviewView.kt`; `README.md`; tests: new `PicturePaceTest`, `RecordViewModelTest`, `PhoneLogTest` |
-| 7 | Way 2a. Only if run 5 says so | As step 6 |
+| 5 | Measure B3. No code in the app. **Done, result in B5** | this file |
+| 6 | **Not done, see B5.** Way 1, if run 3 says so, with its column in the log | data: `PreviewStream.kt`, new `PicturePace.kt`, `CameraXVideoRecorder.kt`; domain: `PhoneLog.kt`, `PhoneLogCsv.kt`; presentation: `PlatformViews.kt`, `record/RecordScreen.kt`, `record/RecordViewModel.kt`, `Strings.kt`; androidApp: `AndroidPlatformViews.kt`, `CameraPreviewView.kt`; `README.md`; tests: new `PicturePaceTest`, `RecordViewModelTest`, `PhoneLogTest` |
+| 7 | **Not done, see B5.** Way 2a. Only if run 5 says so | As step 6 |
 | 8 | `ImpactDetector` also tells its figures: highest, change of speed, strong time. The rule itself does not change | domain: `ImpactDetector.kt`; tests: `ImpactDetectorTest` |
 | 9 | Listening and writing: sensor, log, limits, totals, the switch with its text and question | domain: new `ImpactTest.kt`, `ImpactLog.kt`, `AccelerationSource.kt`, `Settings.kt`; data: new `AndroidAccelerationSource.kt`, `FileImpactLogStore.kt` (on `LogFiles`), `PreferencesSettingsRepository.kt`; presentation: `Strings.kt`, `settings/SettingsScreen.kt`, `settings/SettingsViewModel.kt`; androidApp: `AppContainer.kt`; `README.md`, `docs/PLAN-V11.md`; tests for each |
 | 10 | The card on the trip page, sharing and deleting | presentation: `gallery/TripScreen.kt`, new `gallery/ImpactTestCard.kt`, `ImpactTestViewModel.kt`; data: sharing as for the battery log; tests |
 | 11 | Optional: whether the car stood, from the trip log. And a question for each reaction, "What was it?", with the video from 10 seconds before | domain: `TripLogger.kt`, `ImpactTest.kt`; presentation: `gallery/ImpactTestCard.kt` |
 
-Suggested order: 5 and 6 first, because they are small and help the most people. Then 1 to 4, then 8 to 10.
+Built in this order: 1 to 4, then 8 to 10.
 
 ## Tests
 
@@ -304,7 +317,7 @@ Suggested order: 5 and 6 first, because they are small and help the most people.
 | 171c | Storage filled up to below 400 MB, then very hot: no change until there is room. Filled right after the change: old clips are deleted as usual |
 | 172 | Next recording: both cameras again. Portrait, landscape, 200 % text, screen reader |
 
-Part B, on the emulator and on a phone:
+Part B, on the emulator and on a phone. **Not needed any more, because nothing of it is built:**
 
 | No. | Test |
 |---|---|
