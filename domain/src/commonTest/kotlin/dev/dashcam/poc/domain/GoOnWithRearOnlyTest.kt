@@ -529,6 +529,22 @@ class GoOnWithRearOnlyTest {
     }
 
     @Test
+    fun oneFailureOfTheStorageIsForgiven() = changeTest {
+        record()
+        repository.draftError = IllegalStateException("gone")
+        change()
+        pass(ENDS_IN + OPENS_IN)
+        repository.draftError = null
+        awaitOutcome()
+        assertIs<Phase.Recording>(state.phase)
+        assertTrue(state.isFrontCameraOff)
+        assertEquals(1, recorder.opened.count { it == rearConfig })
+        stop()
+        pass(ENDS_IN)
+        assertSaved("draft1", "draft2")
+    }
+
+    @Test
     fun storageThatNeverAnswersDoesNotHoldItUpForever() = changeTest {
         record()
         repository.draftGate = CompletableDeferred()
@@ -617,6 +633,20 @@ class GoOnWithRearOnlyTest {
         session.stop()
         session.pass(ENDS_IN)
         assertEquals(Zoom.WideLens, session.recorder.opened.last().zoom, "Still the wish")
+    }
+
+    @Test
+    fun afterwardsTheWantedLensIsOpenedAlsoIfOnlyTheRearCameraIsWantedNow() = changeTest {
+        settings.value = settings.value.copy(zoom = Zoom.WideLens)
+        val session = Harness(test)
+        test.runCurrent()
+        session.record()
+        session.change()
+        session.awaitOutcome()
+        settings.value = settings.value.copy(cameraMode = CameraMode.RearOnly)
+        session.stop()
+        session.pass(ENDS_IN)
+        assertEquals(rearConfig.copy(zoom = Zoom.WideLens), session.recorder.opened.last())
     }
 
     @Test

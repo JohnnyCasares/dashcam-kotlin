@@ -397,7 +397,7 @@ object Strings {
                 "again, choose ${lowRate.perSecond} once above."
         else ->
             "A recording that begins on a hot phone uses ${lowRate?.perSecond ?: "fewer"} pictures per second. One that began with 30 keeps " +
-                "them until it ends, however hot the phone gets."
+                "them until it ends, however hot the phone gets, unless the front camera is left out."
     }
 
     /** [isEarlierWhenWarm] is part of cool mode. */
@@ -549,10 +549,10 @@ object Strings {
             "The camera delivered no pictures at first, so the recording began again with the usual number of " +
                 "pictures per second. A few seconds are missing."
         is Notice.FrontCameraOff ->
-            "The phone was very hot, so the front camera is off until this recording ends. " +
+            "Phone very hot: front camera off until this recording ends. " +
                 missing(notice.missingSeconds)
         is Notice.BothCamerasAgain ->
-            "The rear camera did not start alone, so both cameras record again. " + missing(notice.missingSeconds)
+            "Rear camera did not start alone: both record again. " + missing(notice.missingSeconds)
         is Notice.StartCancelled -> ""
     }
 

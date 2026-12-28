@@ -66,7 +66,7 @@ class CoolSteps(
     private suspend fun leaveFrontCameraOut(cool: StateFlow<CoolState?>) {
         var veryHotSinceMs: Long? = null
         combine(level, cool, session.state) { level, cool, state ->
-            (state.phase as? Phase.Recording)?.elapsedMs.takeIf { level == CoolLevel.VeryHot && cool?.isCooler == false }
+            (state.phase as? Phase.Recording)?.elapsedMs.takeIf { level == CoolLevel.VeryHot && cool?.isReached == true }
         }.collect { elapsedMs ->
             // Another recording counts from its own beginning.
             val sinceMs = veryHotSinceMs?.takeIf { elapsedMs != null && it <= elapsedMs } ?: elapsedMs

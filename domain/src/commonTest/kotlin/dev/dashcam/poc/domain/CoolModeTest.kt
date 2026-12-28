@@ -3,6 +3,7 @@ package dev.dashcam.poc.domain
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class CoolModeTest {
     private var mode = CoolMode()
@@ -54,13 +55,27 @@ class CoolModeTest {
         read(HeatStatus.Severe)
         assertEquals(CoolState(CoolLevel.VeryHot, CoolReason.Status), mode.state)
         read(HeatStatus.Moderate)
-        assertEquals(CoolState(CoolLevel.VeryHot, CoolReason.Status, isCooler = true), mode.state)
+        assertEquals(CoolState(CoolLevel.VeryHot, CoolReason.Status, isReached = false), mode.state)
         read(HeatStatus.Severe)
         assertEquals(CoolState(CoolLevel.VeryHot, CoolReason.Status), mode.state)
         repeat(2) { read(HeatStatus.None, afterSeconds = 300) }
-        assertEquals(CoolState(CoolLevel.Hot, CoolReason.Status, isCooler = true), mode.state)
+        assertEquals(CoolState(CoolLevel.Hot, CoolReason.Status, isReached = false), mode.state)
         repeat(2) { read(HeatStatus.None, afterSeconds = 300) }
         assertEquals(CoolState(), mode.state)
+    }
+
+    /** Too warm for the level to begin to fall, but no longer as hot as it says. */
+    @Test
+    fun aLittleBelowTheLimitIsNoLongerReached() {
+        repeat(2) { read(headroom = 1f) }
+        assertEquals(CoolState(CoolLevel.VeryHot, CoolReason.Headroom), mode.state)
+        repeat(100) { read(headroom = 0.96f) }
+        assertEquals(CoolState(CoolLevel.VeryHot, CoolReason.Headroom, isReached = false), mode.state)
+        read(headroom = 1f)
+        assertTrue(mode.state.isReached)
+        nowMs += 300_000
+        read()
+        assertEquals(CoolState(CoolLevel.VeryHot, CoolReason.Headroom, isReached = false), mode.state, "Nothing is known")
     }
 
     /** The next recording is to begin by it. */

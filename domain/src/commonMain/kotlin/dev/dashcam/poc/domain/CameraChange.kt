@@ -91,7 +91,7 @@ internal class CameraChange(private val steps: Steps, private val timeSource: Ti
         steps.open(cameras)
         if (!isReady(timeLeft)) return null
         val draftId = try {
-            withTimeoutOrNull(timeLeft()) { steps.record() } ?: return null
+            withTimeoutOrNull(timeLeft()) { recordPatiently() } ?: return null
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -110,6 +110,16 @@ internal class CameraChange(private val steps: Steps, private val timeSource: Ti
                 Signal.Ready, Signal.Reopens -> Unit
             }
         }
+    }
+
+    /** One failure of the storage is not the end of the trip. */
+    private suspend fun recordPatiently(): String = try {
+        steps.record()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        delay(PAUSE)
+        steps.record()
     }
 
     private suspend fun isReady(timeLeft: () -> Duration): Boolean {

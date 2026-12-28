@@ -72,6 +72,9 @@ private val RecordButtonSpace = 112.dp
 private val StripButtonHeight = 56.dp
 private val SmallestButtonText = 12.dp
 
+/** The sound button and the space below it. */
+private val TopButtonSpace = 68.dp
+
 @Composable
 fun RecordScreen(
     viewModel: RecordViewModel,
@@ -227,6 +230,7 @@ private fun LitContent(
                     !phase.isBusy -> question()
                 }
             },
+            hasMomentButton = state.canStop,
             momentButton = { modifier ->
                 if (state.canStop) StripButton(Strings.SAVE_MOMENT, viewModel::saveMoment, modifier)
             },
@@ -263,7 +267,8 @@ private fun LitContent(
  * record button always in the middle of that strip. The zoom control lies on the content, beside the
  * strip and centred on the record button; a message never covers it, nor the sound button above it. The dark button is
  * where there is more room, below the sound button (portrait) or beside it (landscape). The moment button is in the lower
- * start corner of the content, away from the record button, which would stop the recording.
+ * start corner of the content, away from the record button, which would stop the recording. With large letters a message
+ * can need more room than there is, and then it can be scrolled.
  */
 @Composable
 private fun ControlsLayout(
@@ -275,16 +280,14 @@ private fun ControlsLayout(
     soundButton: @Composable () -> Unit = {},
     darkButton: @Composable () -> Unit = {},
     message: @Composable () -> Unit = {},
+    hasMomentButton: Boolean = false,
     momentButton: @Composable (Modifier) -> Unit = {},
     zoomControl: @Composable (isVertical: Boolean) -> Unit = {},
 ) {
     val topRow = @Composable { isLandscape: Boolean ->
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-            // What does not fit above the moment button can be scrolled.
-            val scroll = rememberScrollState()
-            val canScroll = isLandscape && scroll.maxValue > 0
-            val statusModifier = if (isLandscape) Modifier.verticalScroll(scroll, enabled = canScroll) else Modifier
-            Box(Modifier.weight(1f).then(statusModifier)) { status() }
+            // What does not fit above the message or the moment button can be scrolled.
+            Box(Modifier.weight(1f).scrollableIfNeeded()) { status() }
             if (isLandscape) {
                 darkButton()
                 soundButton()
@@ -319,10 +322,13 @@ private fun ControlsLayout(
                             Row(
                                 verticalAlignment = Alignment.Bottom,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().padding(top = TopButtonSpace),
                             ) {
                                 momentButton(Modifier)
-                                Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f)) { message() }
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.weight(1f).scrollableIfNeeded(),
+                                ) { message() }
                             }
                         }
                         zoomControl(true)
@@ -335,16 +341,20 @@ private fun ControlsLayout(
                 }
             }
         } else {
+            // The button to save a moment and the status above need room too.
+            val messageHeight = if (hasMomentButton) maxHeight / 4 else maxHeight / 3
             Column(safeArea) {
                 Box(Modifier.weight(1f).fillMaxWidth().padding(16.dp)) {
                     content()
-                    topRow(false)
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
                     ) {
-                        Box(contentAlignment = Alignment.Center) { message() }
+                        Box(Modifier.weight(1f)) { topRow(false) }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.heightIn(max = messageHeight).scrollableIfNeeded(),
+                        ) { message() }
                         momentButton(Modifier.align(Alignment.Start))
                         zoomControl(false)
                     }
@@ -363,6 +373,13 @@ private fun ControlsLayout(
             }
         }
     }
+}
+
+/** Leaves the touches to others as long as everything fits. */
+@Composable
+private fun Modifier.scrollableIfNeeded(): Modifier {
+    val scroll = rememberScrollState()
+    return verticalScroll(scroll, enabled = scroll.maxValue > 0)
 }
 
 @Composable

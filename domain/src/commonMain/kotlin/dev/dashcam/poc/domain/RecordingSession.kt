@@ -128,6 +128,9 @@ class RecordingSession(
     /** The recorder is opening the camera again by itself. */
     private val isReopening = MutableStateFlow(false)
     private var openedConfig: CameraConfig? = null
+
+    /** In the middle of a trip, by [ChangeSteps]. */
+    private var isOpenedByChange = false
     private var areBothInUse = false
 
     /** What a hot phone should record with. */
@@ -312,6 +315,7 @@ class RecordingSession(
                 CameraChange.Cameras.Both -> both.copy(zoom = wantedZoom)
             }
             openedConfig = config
+            isOpenedByChange = true
             isReopening.value = true
             showCoolRate(used = null)
             recorder.openCamera(config)
@@ -402,6 +406,7 @@ class RecordingSession(
 
     private fun openCamera() {
         isStartLost = false
+        isOpenedByChange = false
         isReopening.value = false
         awaitOpening()
         opening?.cancel()
@@ -749,7 +754,8 @@ class RecordingSession(
         when {
             !cameraWanted -> closeCamera(Phase.CameraOff)
             cameraProblem != null -> closeCamera(Phase.Failed(cameraProblem))
-            openedConfig?.copy(zoom = wantedZoom) != wantedConfig() -> {
+            // After a change of cameras it can be open with another lens than the one that is wanted.
+            isOpenedByChange || openedConfig?.copy(zoom = wantedZoom) != wantedConfig() -> {
                 recorder.closeCamera()
                 openCamera()
             }

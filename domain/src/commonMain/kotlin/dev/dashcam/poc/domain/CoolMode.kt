@@ -19,8 +19,8 @@ data class CoolState(
     val level: CoolLevel = CoolLevel.Normal,
     /** Null for [CoolLevel.Normal]. */
     val reason: CoolReason? = null,
-    /** The phone is already cooler than [level], which only falls once that has lasted. */
-    val isCooler: Boolean = false,
+    /** The newest reading says so too. Otherwise the phone is cooler, or nobody knows, and [level] only waits to fall. */
+    val isReached: Boolean = true,
 )
 
 /** An answer that is only repeated keeps the time it was taken at. */
@@ -76,6 +76,9 @@ class CoolMode(headroomLimits: Map<HeatStatus, Float> = emptyMap()) {
             return CoolLevel.entries[limits.indexOfLast { confirmed >= it } + 1]
         }
 
+        fun reachesNow(level: CoolLevel): Boolean =
+            level == CoolLevel.Normal || last?.let { it.value >= limits[level.ordinal - 1] } == true
+
         /** Whether it is still too warm to leave [level]. */
         fun holds(level: CoolLevel): Boolean = last?.let { it.value > limits[level.ordinal - 1] - margin } == true
     }
@@ -116,7 +119,11 @@ class CoolMode(headroomLimits: Map<HeatStatus, Float> = emptyMap()) {
         val counting = sources.filter { it.isKnown && (it !== battery || !headroom.isKnown) }
         val wasFirst = isFirst
         isFirst = false
-        val hottest = counting.maxByOrNull { it.reached(wasFirst) } ?: return state
+        val hottest = counting.maxByOrNull { it.reached(wasFirst) }
+        if (hottest == null) {
+            state = state.copy(isReached = state.level == CoolLevel.Normal)
+            return state
+        }
         val reached = hottest.reached(wasFirst)
         val level = state.level
         when {
@@ -128,7 +135,7 @@ class CoolMode(headroomLimits: Map<HeatStatus, Float> = emptyMap()) {
             // Without a new number nothing is known about now.
             true in news -> coolDown(reading.atMs)
         }
-        state = state.copy(isCooler = state.level != CoolLevel.Normal && coolerSinceMs != null)
+        state = state.copy(isReached = counting.any { it.reachesNow(state.level) })
         return state
     }
 

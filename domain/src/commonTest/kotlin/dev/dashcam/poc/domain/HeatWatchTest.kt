@@ -129,7 +129,7 @@ class HeatWatchTest {
         heat(HeatStatus.Moderate)
         phone.error = IllegalStateException("no answer")
         record(15_000)
-        assertEquals(CoolLevel.Hot, level)
+        assertEquals(CoolState(CoolLevel.Hot, CoolReason.Status, isReached = false), watch.state.value)
         phone.error = null
         heat(HeatStatus.Severe)
         assertEquals(CoolLevel.VeryHot, level)

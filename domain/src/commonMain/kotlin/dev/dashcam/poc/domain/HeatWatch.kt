@@ -77,6 +77,7 @@ class HeatWatch(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
+                _state.value = _state.value?.let { it.copy(isReached = it.level == CoolLevel.Normal) }
                 onProblem(e)
             }
         }

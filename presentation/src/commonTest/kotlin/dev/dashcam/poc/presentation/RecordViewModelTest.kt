@@ -459,7 +459,7 @@ class RecordViewModelTest {
     @Test
     fun theTextsCountTheMissingSeconds() {
         assertTrue(Strings.notice(Notice.FrontCameraOff(3)).endsWith("until this recording ends. 3 seconds are missing."))
-        assertTrue(Strings.notice(Notice.BothCamerasAgain(1)).endsWith("both cameras record again. 1 second is missing."))
+        assertTrue(Strings.notice(Notice.BothCamerasAgain(1)).endsWith("both record again. 1 second is missing."))
         val notes = Strings.recordingNotes(SessionState(notice = Notice.BothCamerasAgain(15)), CoolLevel.Normal)
         assertEquals(Strings.notice(Notice.BothCamerasAgain(15)), notes)
         assertNull(Strings.recordingNotes(SessionState(notice = Notice.FrontCameraOff(3)), CoolLevel.Normal))

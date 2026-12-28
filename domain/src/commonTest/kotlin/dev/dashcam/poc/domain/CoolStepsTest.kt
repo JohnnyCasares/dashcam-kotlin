@@ -265,7 +265,7 @@ class CoolStepsTest {
         recordWithBoth()
         level(CoolLevel.VeryHot)
         recordUntil(100_000)
-        cool.value = CoolState(CoolLevel.VeryHot, CoolReason.Battery, isCooler = true)
+        cool.value = CoolState(CoolLevel.VeryHot, CoolReason.Battery, isReached = false)
         settle()
         recordUntil(300_000)
         assertTrue(!isChanging)

@@ -46,7 +46,7 @@ All of these:
 
 1. Both cameras are recording, and the recording is split into clips. Not with "Do not split": the user wanted one file.
 2. "Cool mode" is on Automatic. **Off means: Colmena tells about the heat and changes nothing.** `CoolSteps.level` is already "normal" then.
-3. The level has been "very hot" for two minutes without a break, counted by the progress of the recording, because timers are late with the screen off. A phone that is hot for a moment should not cost a gap. **The level alone does not tell that**: once very hot, it falls only after five minutes in which the phone was cooler. So only the time counts in which the newest reading is not cooler than "very hot" either.
+3. The level has been "very hot" for two minutes without a break, counted by the progress of the recording, because timers are late with the screen off. A phone that is hot for a moment should not cost a gap. **The level alone does not tell that**: once very hot, it falls only after five minutes in which the phone was cooler. So only the time counts in which the newest reading reaches the limit of "very hot" too. If there is no reading, it does not count.
 4. Not yet tried in this recording, whatever came of it.
 5. **The service holds the permit to record in the background, or Colmena is in front.** Without the permit and with another app in front, a new camera could not be opened.
 6. **At least 400 MB are free (`cleanBelow`), and no old clips are being deleted at the moment.** A storage that runs low has its own way of ending a recording, and the two must not meet.
@@ -98,8 +98,8 @@ So the change can cost up to 20 seconds, but it ends a recording only if no came
 |---|---|
 | In the gap, page and notification | "Going on with the rear camera" |
 | Afterwards, notification and page, until the recording ends | "Front camera off, because the phone was very hot" |
-| Once, as a message on the page | "The phone was very hot, so the front camera is off until this recording ends. 3 seconds are missing." |
-| If only both cameras could be opened again: once, as a message on the page, and in the notification | "The rear camera did not start alone, so both cameras record again. 15 seconds are missing." |
+| Once, as a message on the page | "Phone very hot: front camera off until this recording ends. 3 seconds are missing." Short, because it has little room with large letters; what does not fit can be scrolled |
+| If only both cameras could be opened again: once, as a message on the page, and in the notification | "Rear camera did not start alone: both record again. 15 seconds are missing." |
 | Settings, under "Automatic", only on phones that can use both | "If the phone stays very hot, a recording with both cameras goes on with only the rear one. A few seconds are missing then." |
 
 No sound, no vibration, no window over the map.

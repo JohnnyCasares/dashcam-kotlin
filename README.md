@@ -26,8 +26,9 @@ the shared code already compiles for iOS, but there is no iOS app yet.
   30. Fast things, such as the number plates of other cars, are recorded less well. You choose it in Settings, and it
   counts from the next recording.
 - **Cool mode**: when a recording begins on a hot phone, Colmena uses 15 pictures per second by itself, if the camera can.
-  A recording that began with 30 keeps them until it ends, however hot the phone gets. With both cameras, a phone that
-  stays very hot for two minutes goes on with only the rear one, in the same trip. A few seconds are missing then. The
+  A recording that began with 30 keeps them until it ends, however hot the phone gets, except when the front camera is
+  left out: with both cameras, a phone that stays very hot for two minutes goes on with only the rear one, in the same
+  trip and with 15 if that camera can. A few seconds are missing then. The
   record page and the recording
   notification say when the phone is warm, hot or very hot and what was changed, also while you use another app. "Off" in
   Settings leaves only the messages.
