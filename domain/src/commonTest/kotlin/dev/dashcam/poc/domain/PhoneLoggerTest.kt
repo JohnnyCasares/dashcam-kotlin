@@ -66,6 +66,35 @@ class PhoneLoggerTest {
     }
 
     @Test
+    fun thatTheFrontCameraIsLeftOutIsLoggedOnce() = loggerTest {
+        record(0)
+        record(29_000)
+        session.value = SessionState(Phase.Starting, currentTripId = TRIP, restart = Restart.VeryHot)
+        runCurrent()
+        val rearOnly = SessionState(
+            Phase.Recording(200, Sound.On, continuesInBackground = true),
+            currentTripId = TRIP,
+            isFrontCameraOff = true,
+        )
+        session.value = rearOnly
+        runCurrent()
+        session.value = rearOnly.copy(phase = Phase.Recording(31_000, Sound.On, continuesInBackground = true))
+        runCurrent()
+        stop(32_000)
+        saved()
+        val expected = listOf(
+            PhoneLogEvent.Start,
+            PhoneLogEvent.Stop,
+            PhoneLogEvent.Start,
+            PhoneLogEvent.RearOnly,
+            PhoneLogEvent.Regular,
+            PhoneLogEvent.Stop,
+        )
+        assertEquals(expected, events())
+        assertEquals(listOf(0L, 29_000, 200, 200, 31_000, 32_000), rows().map { it.recordedMs })
+    }
+
+    @Test
     fun writesARowAtTheStartEveryThirtySecondsAndAtTheEnd() = loggerTest {
         session.value = SessionState(Phase.Starting, currentTripId = TRIP)
         runCurrent()

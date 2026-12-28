@@ -73,13 +73,16 @@ data class ClipFigures(
     val tripId: Long,
     /** Counts from 1 in each trip. */
     val number: Int,
-    /** Of the first picture, from the start of the trip. */
+    /** Of the first picture, from the first one of the trip. */
     val startMs: Long,
     /** From the first picture to the last. */
     val lengthMs: Long,
     /** How long the same took by the phone's clock. */
     val clockMs: Long,
-    /** From the last picture of the clip before to the first of this one; null for the first clip. */
+    /**
+     * From the last picture of the clip before to the first of this one; null for the first clip. If another recording
+     * began in between, it is measured by the phone's clock.
+     */
     val gapBeforeMs: Long?,
     val pictures: Int,
     /**
@@ -102,6 +105,8 @@ enum class PhoneLogEvent(val key: String) {
     Heat("heat"),
     /** The app takes the phone to be hotter or cooler than before. */
     Cool("cool"),
+    /** The phone was very hot, so from here on only the rear camera records. */
+    RearOnly("rear_only"),
     AppFront("app_front"),
     AppBehind("app_behind"),
     Stop("stop"),

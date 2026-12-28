@@ -62,7 +62,9 @@ object PhoneLogCsv {
                 "and repeated in between.",
             "app_cpu_ms counts from the start of the app and leaves out the camera and the video encoder.",
             "A clip runs from its first to its last picture; clip_clock_ms is the same by the phone's clock. " +
-                "clip_gap_before_ms is the time between two pictures across two clips.",
+                "clip_gap_before_ms is the time between two pictures across two clips. If the recording had to begin " +
+                "again in between, there is a stop and a start, and the gap is measured by the phone's clock.",
+            "rear_only: the phone was very hot, so a recording with both cameras goes on with only the rear one.",
             "From one picture to the next it normally takes about 33 ms at 30 pictures per second, and 67 ms at 15. " +
                 "There, one missing picture already counts as a pause over 100 ms, so compare the number of pauses " +
                 "only between recordings with the same rate.",

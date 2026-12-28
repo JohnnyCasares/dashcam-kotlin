@@ -225,6 +225,10 @@ class CameraXVideoRecorder(
     @Volatile
     private var splittingMuxer: SplittingMuxer? = null
 
+    /** Of the recording before. Read on the thread of CameraX's recorder. */
+    @Volatile
+    private var lastMeter: ClipMeter? = null
+
     private val lenses = CameraLenses(context)
 
     /** Until the next launch, the wide lens is then no longer offered. */
@@ -378,6 +382,7 @@ class CameraXVideoRecorder(
             return
         }
         this.clipLength = overrides.clipLength ?: clipLength
+        splittingMuxer?.meter?.let { lastMeter = it }
         splittingMuxer = null
         try {
             activeRecording = ActiveRecording(draft.id, open, startRecording(open, draft, withAudio, isMuted))
@@ -635,7 +640,7 @@ class CameraXVideoRecorder(
     }
 
     private fun createSplittingMuxer(clipLength: Duration) =
-        SplittingMuxer(clipLength, files, overrides.failingSwitch, ::emit, _finishedClips::tryEmit)
+        SplittingMuxer(clipLength, files, overrides.failingSwitch, ::emit, lastMeter, _finishedClips::tryEmit)
             .also { splittingMuxer = it }
 
     private fun onCameraEvent(event: RecorderEvent, request: Request) {

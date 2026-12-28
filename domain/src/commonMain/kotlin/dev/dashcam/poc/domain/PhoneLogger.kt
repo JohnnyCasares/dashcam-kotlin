@@ -110,6 +110,8 @@ class PhoneLogger(
         }
         launch {
             var nextMs: Long? = null
+            var isRearOnlyLogged = false
+            var recording: Phase? = null
             combine(session, settings) { _, _ -> taskFor(tripId) to session.value.phase }.first { (task, phase) ->
                 val due = nextMs
                 when {
@@ -117,13 +119,19 @@ class PhoneLogger(
                     phase is Phase.Recording && (due == null || phase.elapsedMs >= due) -> {
                         nextMs = phase.elapsedMs + INTERVAL_MS
                         causes.trySend(Cause(if (due == null) PhoneLogEvent.Start else PhoneLogEvent.Regular, phase))
+                        if (session.value.isFrontCameraOff && !isRearOnlyLogged) {
+                            isRearOnlyLogged = true
+                            causes.trySend(Cause(PhoneLogEvent.RearOnly, phase))
+                        }
                     }
                     phase !is Phase.Recording && due != null -> {
                         // The same trip can go on with another recording.
                         nextMs = null
-                        causes.trySend(Cause(PhoneLogEvent.Stop, phase))
+                        // Only a recording that ends for good says how long it was.
+                        causes.trySend(Cause(PhoneLogEvent.Stop, phase.takeIf { it is Phase.Stopping } ?: recording ?: phase))
                     }
                 }
+                if (phase is Phase.Recording) recording = phase
                 task != Task.Log
             }
             // What was reported until now is still written.

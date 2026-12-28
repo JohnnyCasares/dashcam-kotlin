@@ -2,24 +2,43 @@ package dev.dashcam.poc.data
 
 import dev.dashcam.poc.domain.ClipFigures
 
-/** Measures the clips of one trip from the times of their pictures. Not thread-safe. */
+/**
+ * Measures the clips of one recording from the times of their pictures. The recording can go on where another one of
+ * the same trip has ended: [before] measured that one, and between the two only the phone's clock tells how long it
+ * took. Not thread-safe.
+ */
 internal class ClipMeter(
     private val tripId: Long,
     private val nowMs: () -> Long,
+    before: ClipMeter? = null,
     private val onFinished: (ClipFigures) -> Unit,
 ) {
+    /** Another trip has nothing to do with this one. */
+    private var before: ClipMeter? = before?.takeIf { it.tripId == tripId && it.tripStartedMs != null }
+
+    /** By the phone's clock. Null before the first picture. */
+    private var tripStartedMs: Long? = this.before?.tripStartedMs
+
+    /** By the same clock. */
+    private var recordingStartedMs: Long? = null
     private var clip: Any? = null
-    private var number = 0
+    private var number: Int = this.before?.number ?: 0
     private var startUs = 0L
     private var lastUs = 0L
     private var gapBeforeUs: Long? = null
     private var firstArrivedMs = 0L
-    private var lastArrivedMs = 0L
+
+    /**
+     * When the first picture of the clip was due. It can arrive late, because CameraX holds it back until there is
+     * sound, so all of them are looked at.
+     */
+    private var clipStartedMs = 0L
+    private var lastArrivedMs: Long = this.before?.lastArrivedMs ?: 0L
     private var pictures = 0
     private var longPauses = 0
     private var longestPauseUs = 0L
 
-    /** [timeUs] counts from the start of the trip. Another [clip] than before finishes that one. */
+    /** [timeUs] counts from the start of the recording. Another [clip] than before finishes that one. */
     fun picture(clip: Any, timeUs: Long) {
         if (clip !== this.clip) {
             val gapUs = if (this.clip == null) null else timeUs - lastUs
@@ -32,6 +51,7 @@ internal class ClipMeter(
         }
         lastUs = timeUs
         lastArrivedMs = nowMs()
+        clipStartedMs = minOf(clipStartedMs, lastArrivedMs - (timeUs - startUs) / US_PER_MS)
         pictures++
     }
 
@@ -39,14 +59,20 @@ internal class ClipMeter(
     fun finish() {
         if (clip == null) return
         clip = null
+        val recordingBeganMs = recordingStartedMs ?: (clipStartedMs - startUs / US_PER_MS)
+        recordingStartedMs = recordingBeganMs
+        val tripBeganMs = tripStartedMs ?: recordingBeganMs
+        tripStartedMs = tripBeganMs
+        val gapMs = before?.let { clipStartedMs - it.lastArrivedMs } ?: gapBeforeUs?.div(US_PER_MS)
+        before = null
         onFinished(
             ClipFigures(
                 tripId = tripId,
                 number = number,
-                startMs = startUs / US_PER_MS,
+                startMs = recordingBeganMs - tripBeganMs + startUs / US_PER_MS,
                 lengthMs = (lastUs - startUs) / US_PER_MS,
                 clockMs = lastArrivedMs - firstArrivedMs,
-                gapBeforeMs = gapBeforeUs?.div(US_PER_MS),
+                gapBeforeMs = gapMs,
                 pictures = pictures,
                 longPauses = longPauses,
                 longestPauseMs = longestPauseUs / US_PER_MS,
@@ -60,6 +86,7 @@ internal class ClipMeter(
         startUs = timeUs
         gapBeforeUs = gapUs
         firstArrivedMs = nowMs()
+        clipStartedMs = firstArrivedMs
         pictures = 0
         longPauses = 0
         longestPauseUs = 0
