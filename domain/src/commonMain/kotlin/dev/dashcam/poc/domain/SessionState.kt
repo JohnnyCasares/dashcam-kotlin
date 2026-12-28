@@ -14,17 +14,34 @@ data class SessionState(
     val recordingStartMs: Long? = null,
     /** The user has chosen that this recording is not split. */
     val isOneFile: Boolean = false,
-    /** In [Phase.Starting]: the trip was already being recorded, and goes on with another recording. */
-    val isStartingAgain: Boolean = false,
+    /** In [Phase.Starting]: why the trip, which was already being recorded, goes on with another recording. */
+    val restart: Restart? = null,
+    /** What this trip had recorded before the present recording. */
+    val earlierMs: Long = 0,
+    /** The trip began with both cameras, and goes on with the rear one because the phone was very hot. */
+    val isFrontCameraOff: Boolean = false,
     /** Null unless a hot phone changes how many pictures are recorded. */
     val coolRate: CoolRate? = null,
 ) {
+    val isStartingAgain: Boolean get() = restart != null
+
+    /** How much of this trip is recorded. */
+    val tripMs: Long get() = earlierMs + phase.recordedMs
+
     /** "Record" was pressed before the camera was ready. */
     val isWaitingForCamera: Boolean
         get() = phase == Phase.Starting && zoom == null && !isStartingAgain
 
     val canStop: Boolean
         get() = phase is Phase.Recording || isStartingAgain || isWaitingForCamera
+}
+
+enum class Restart {
+    /** The camera delivered none at the lower picture rate. */
+    NoPictures,
+
+    /** The phone is very hot, so only the rear camera goes on. */
+    VeryHot,
 }
 
 /** Fewer pictures without the user having chosen them. */
@@ -99,6 +116,12 @@ sealed interface Notice {
 
     /** The camera delivered nothing at the lower picture rate, so the trip goes on with the usual one. */
     data object StartedAgain : Notice
+
+    /** The phone was very hot, so the trip goes on with only the rear camera. */
+    data class FrontCameraOff(val missingSeconds: Int) : Notice
+
+    /** The same was tried, but the rear camera did not work alone. */
+    data class BothCamerasAgain(val missingSeconds: Int) : Notice
 
     /** Only worth telling because videos were already deleted for it. */
     data class StartCancelled(val space: SpaceReport) : Notice

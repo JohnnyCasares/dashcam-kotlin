@@ -54,6 +54,8 @@ class RecordingAlerts(
         is Notice.StorageLowCannotStart,
         is Notice.StorageUnavailable,
         Notice.StartedAgain,
+        is Notice.FrontCameraOff,
+        is Notice.BothCamerasAgain,
         is Notice.StartCancelled,
         -> false
     }

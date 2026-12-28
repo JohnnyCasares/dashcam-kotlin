@@ -59,6 +59,8 @@ class RecordingAlertsTest {
             Notice.StorageLowCannotStart(),
             Notice.StorageUnavailable(),
             Notice.StartedAgain,
+            Notice.FrontCameraOff(missingSeconds = 3),
+            Notice.BothCamerasAgain(missingSeconds = 15),
             Notice.StartCancelled(SpaceReport(deletedClips = 1)),
         )
         (alerting + silent).forEach { end(it) }

@@ -121,7 +121,10 @@ class FakeRecordingRepository(private val calls: MutableList<String> = mutableLi
         return RecordingDraft("draft${++draftCount}", tripId ?: TRIP, startMs = (tripId ?: TRIP) + nextStartMs)
     }
 
+    var onCommit: (String) -> Unit = {}
+
     override suspend fun commit(draft: RecordingDraft): Recording? {
+        onCommit(draft.id)
         committed += draft.id
         commitGate?.await()
         commitError?.let { throw it }

@@ -26,6 +26,10 @@ class RecorderOverrides(
     val hidesLowRatePictures: Boolean = false,
     /** The same already before a recording. */
     val hidesLowRatePreview: Boolean = false,
+    /** How many times the rear camera alone cannot be opened. */
+    val failingRearOpenings: Int = 0,
+    /** After such a failure, both cameras cannot be opened either. */
+    val failsWithBothAgain: Boolean = false,
 )
 
 /**

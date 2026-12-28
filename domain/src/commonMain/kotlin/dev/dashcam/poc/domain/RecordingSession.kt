@@ -18,8 +18,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 data class RecordingLimits(
     val minFreeToStart: Long = 500_000_000,
@@ -51,6 +54,7 @@ class RecordingSession(
     private val limits: RecordingLimits = RecordingLimits(),
     /** How long opening the camera waits until it is known how hot the phone is, so that it need not be opened twice. */
     private val heatPatience: Duration = Duration.ZERO,
+    private val timeSource: TimeSource = TimeSource.Monotonic,
 ) {
     /** One press of the record button, until its files are saved or discarded. */
     private class Attempt(val canRecordSound: Boolean) {
@@ -74,6 +78,9 @@ class RecordingSession(
         var background = Background.NotRequested
         var nextStorageCheckMs = STORAGE_CHECK_INTERVAL_MS
         var isCheckingStorage = false
+
+        /** By the last check. */
+        var hasEnoughSpace = false
         var space = SpaceReport()
         var roomJob: Job? = null
 
@@ -87,6 +94,16 @@ class RecordingSession(
         /** See [startAgain]. False as soon as somebody wants the recording to end. */
         var canStartAgain = true
         var hasStartedAgain = false
+
+        /** See [goOnWithRearOnly]. */
+        var hasTriedRearOnly = false
+
+        /** While the cameras are being changed. Then it hears what the recorder says. */
+        var change: CameraChange? = null
+        var changeJob: Job? = null
+
+        /** When the recorder last said that it has pictures. */
+        var lastPictures: TimeMark? = null
 
         /** One failure can be reported several times; the first specific cause is the useful one. */
         fun reportCameraProblem(problem: CameraProblem) {
@@ -111,6 +128,7 @@ class RecordingSession(
     /** The recorder is opening the camera again by itself. */
     private val isReopening = MutableStateFlow(false)
     private var openedConfig: CameraConfig? = null
+    private var areBothInUse = false
 
     /** What a hot phone should record with. */
     private var automaticRate: Int? = null
@@ -233,6 +251,118 @@ class RecordingSession(
         }
         // Last, because the camera may be waiting for it.
         rateAnswer.value = if (isHeatKnown) RateAnswer.Known else RateAnswer.None
+    }
+
+    /**
+     * Whether [goOnWithRearOnly] would do anything now. If only space or the permit is missing, that can change during
+     * the recording.
+     */
+    val canGoOnWithRearOnly: Boolean
+        get() {
+            val current = activeAttempt() ?: return false
+            return phase is Phase.Recording && areBothInUse && !isReopening.value && !current.hasTriedRearOnly &&
+                // The user wanted one file.
+                !_state.value.isOneFile &&
+                // Without the permit, Android would refuse the camera.
+                (isAppVisible || current.background == Background.Held) &&
+                // Running out of space has a way of its own to end a recording, and the two must not meet.
+                current.hasEnoughSpace && !current.isCheckingStorage
+        }
+
+    /**
+     * Goes on without the front camera, in the same trip but with a gap, because the picture of both cannot be made
+     * from one. Only once for each recording. [automaticRate]: fewer pictures per second for the rear camera, or null.
+     */
+    fun goOnWithRearOnly(automaticRate: Int?) {
+        val current = activeAttempt() ?: return
+        val both = openedConfig ?: return
+        if (!canGoOnWithRearOnly) return
+        current.hasTriedRearOnly = true
+        val hasOwnRate = !both.isRateAutomatic && both.pictureRate == PictureRate.Low
+        val isRateAutomatic = automaticRate != null && !hasOwnRate
+        val rear = both.copy(
+            dualLayout = null,
+            pictureRate = if (hasOwnRate || isRateAutomatic) PictureRate.Low else PictureRate.Normal,
+            isRateAutomatic = isRateAutomatic,
+        )
+        beginAgain(current, Restart.VeryHot)
+        val change = CameraChange(ChangeSteps(current, rear, both), timeSource)
+        current.change = change
+        // For storage that never answers. Everything else ends in time by itself.
+        startTimeout(CameraChange.LIMIT + 1.seconds) {
+            endChange(current)
+            requestStop(StopReason.Error)
+        }
+        current.changeJob = scope.launch { onChanged(current, change.run()) }
+    }
+
+    private inner class ChangeSteps(
+        private val current: Attempt,
+        private val rear: CameraConfig,
+        private val both: CameraConfig,
+    ) : CameraChange.Steps {
+        override fun endRecording() = recorder.stop()
+
+        override fun onRecordingEnded() = saveEndedClips(current)
+
+        override fun open(cameras: CameraChange.Cameras) {
+            val config = when (cameras) {
+                // The main lens, because another view in the middle of a trip would be confusing.
+                CameraChange.Cameras.Rear -> rear.copy(zoom = wantedZoom as? Zoom.Ratio ?: Zoom.Ratio(1f))
+                CameraChange.Cameras.Both -> both.copy(zoom = wantedZoom)
+            }
+            openedConfig = config
+            isReopening.value = true
+            showCoolRate(used = null)
+            recorder.openCamera(config)
+        }
+
+        override suspend fun record(): String {
+            val draft = repository.createDraft(current.draft?.tripId)
+            current.draft = draft
+            current.openClips += draft
+            startRecorder(current, draft)
+            return draft.id
+        }
+
+        override fun close() {
+            recorder.closeCamera()
+            current.isRecorderStarted = false
+        }
+    }
+
+    private fun onChanged(current: Attempt, result: CameraChange.Result) {
+        // This runs in that job, which is over.
+        current.changeJob = null
+        endChange(current)
+        when (result) {
+            is CameraChange.Result.GoesOn -> goOn(current, result.cameras, result.pictures)
+            CameraChange.Result.NotEnded -> enterStopping(current, StopReason.Error, patience = Duration.ZERO)
+            is CameraChange.Result.Over -> {
+                result.problem?.let(current::reportCameraProblem)
+                requestStop(result.reason)
+            }
+        }
+    }
+
+    private fun goOn(current: Attempt, cameras: CameraChange.Cameras, pictures: CameraChange.Signal.Pictures) {
+        val missingSeconds = pictures.missing.inWholeMilliseconds.let { (it + 500) / 1_000 }.toInt().coerceAtLeast(1)
+        _state.value = _state.value.copy(
+            phase = recordingOf(current, pictures.durationMs, pictures.sound),
+            restart = null,
+            isFrontCameraOff = cameras == CameraChange.Cameras.Rear,
+            notice = when (cameras) {
+                CameraChange.Cameras.Rear -> Notice.FrontCameraOff(missingSeconds)
+                CameraChange.Cameras.Both -> Notice.BothCamerasAgain(missingSeconds)
+            },
+        )
+        restartStallTimeout()
+    }
+
+    private fun endChange(current: Attempt) {
+        current.changeJob?.cancel()
+        current.changeJob = null
+        current.change = null
     }
 
     private fun showCoolRate(used: Int? = _state.value.coolRate?.takeIf { it.isUsed }?.perSecond) {
@@ -404,23 +534,32 @@ class RecordingSession(
      */
     private fun startAgain(current: Attempt) {
         current.canStartAgain = false
+        beginAgain(current, Restart.NoPictures)
+        saveEndedClips(current)
+        expectStart(current)
+        preparation = scope.launch { prepareAgain(current) }
+    }
+
+    private fun beginAgain(current: Attempt, reason: Restart) {
         current.hasStartedAgain = true
-        current.isRecorderStarted = false
         current.nextStorageCheckMs = STORAGE_CHECK_INTERVAL_MS
         _state.value = _state.value.let {
-            // Until there is a new recording, a saved moment belongs to the end of the old one.
             it.copy(
                 phase = Phase.Starting,
-                isStartingAgain = true,
+                restart = reason,
+                // Until there is a new recording, a saved moment belongs to the end of the old one.
                 recordingStartMs = it.recordingStartMs?.plus(it.phase.recordedMs),
+                earlierMs = it.tripMs,
             )
         }
-        expectStart(current)
+    }
+
+    /** The recorder writes to none of them any more. Those without any footage are dropped. */
+    private fun saveEndedClips(current: Attempt) {
+        current.isRecorderStarted = false
         val endedClips = current.openClips.toList()
         current.openClips.clear()
-        // Usually without any footage, and then dropped.
         current.clipJobs += scope.launch { endedClips.forEach { commit(current, it) } }
-        preparation = scope.launch { prepareAgain(current) }
     }
 
     private suspend fun prepareAgain(current: Attempt) {
@@ -498,12 +637,13 @@ class RecordingSession(
         recorder.stop()
     }
 
-    private fun enterStopping(current: Attempt, reason: StopReason) {
-        phase = Phase.Stopping(reason, phase.recordedMs)
+    private fun enterStopping(current: Attempt, reason: StopReason, patience: Duration = STOP_TIMEOUT) {
+        endChange(current)
+        _state.value = _state.value.copy(phase = Phase.Stopping(reason, phase.recordedMs), restart = null)
         // The recorder may take a while to finish, and no more room is needed.
         current.roomJob?.cancel()
         if (reason == StopReason.CameraLost && !isReopening.value) current.reportCameraProblem(CameraProblem.Unknown)
-        startTimeout(STOP_TIMEOUT) {
+        startTimeout(patience) {
             current.reportCameraProblem(CameraProblem.Timeout)
             recorder.closeCamera()
             delay(STOP_TIMEOUT)
@@ -572,6 +712,7 @@ class RecordingSession(
     private fun finish(current: Attempt, settleFiles: suspend () -> Notice?) {
         if (current.isFinishing) return
         current.isFinishing = true
+        endChange(current)
         timeout?.cancel()
         scope.launch {
             val notice = settleFiles()
@@ -581,7 +722,9 @@ class RecordingSession(
                 currentTripId = null,
                 recordingStartMs = null,
                 isOneFile = false,
-                isStartingAgain = false,
+                restart = null,
+                earlierMs = 0,
+                isFrontCameraOff = false,
             )
             resolveSavedLater()
             settle(current.cameraProblem)
@@ -619,7 +762,7 @@ class RecordingSession(
 
     private fun onRecorderEvent(event: RecorderEvent) {
         when (event) {
-            is RecorderEvent.CameraReady -> onCameraReady(event.zoom, event.picturesPerSecond)
+            is RecorderEvent.CameraReady -> onCameraReady(event)
             is RecorderEvent.CameraFailed -> onCameraFailed(event.problem)
             RecorderEvent.CameraReopens -> onCameraReopens()
             is RecorderEvent.Started -> if (isCurrent(event.draftId)) onStarted(event.sound)
@@ -637,27 +780,35 @@ class RecordingSession(
         isReopening.value = true
         showCoolRate(used = null)
         attempt?.forgetCameraProblem()
+        attempt?.change?.tell(CameraChange.Signal.Reopens)
         if (phase == Phase.Opening || phase == Phase.Ready) awaitOpening()
     }
 
-    private fun onCameraReady(capabilities: ZoomCapabilities, picturesPerSecond: Int?) {
+    private fun onCameraReady(event: RecorderEvent.CameraReady) {
         val isOpening = phase == Phase.Opening
         if (!isOpening && !isReopening.value) return
+        val change = attempt?.change
+        val asksForBoth = openedConfig?.dualLayout != null
+        // Can only be about both cameras before they were closed.
+        if (change != null && event.usesBothCameras && !asksForBoth) return
+        val capabilities = event.zoom
+        val picturesPerSecond = event.picturesPerSecond
+        areBothInUse = event.usesBothCameras
         isReopening.value = false
         openedConfig?.takeIf { it.isRateAutomatic }?.let { config ->
             if (picturesPerSecond == null) {
-                isAutomaticRateRefused = true
+                // In the middle of a trip it says nothing about the cameras that the next one uses.
+                if (change == null || asksForBoth) isAutomaticRateRefused = true
                 openedConfig = config.copy(pictureRate = PictureRate.Normal, isRateAutomatic = false)
             }
             showCoolRate(used = picturesPerSecond)
         }
-        val usesBothCameras = openedConfig?.dualLayout != null
         val current = when (val zoom = wantedZoom) {
             is Zoom.Ratio -> Zoom.Ratio(capabilities.clamp(zoom.value))
-            Zoom.WideLens -> if (capabilities.hasWideLens) zoom else Zoom.Ratio(1f)
+            Zoom.WideLens -> if (capabilities.hasWideLens && change == null) zoom else Zoom.Ratio(1f)
         }
         // With both cameras the wide lens is only unavailable for now, so the choice is kept.
-        if (wantedZoom is Zoom.WideLens && !usesBothCameras) wantedZoom = current
+        if (wantedZoom is Zoom.WideLens && !asksForBoth && change == null) wantedZoom = current
         _state.value = _state.value.copy(zoom = ZoomState(current, capabilities))
         if (isOpening) {
             timeout?.cancel()
@@ -666,9 +817,14 @@ class RecordingSession(
             // A start waits for the camera, and the zoom could be changed while there was none to take it.
             recorder.setZoomRatio(current.value)
         }
+        change?.tell(CameraChange.Signal.Ready)
     }
 
     private fun onCameraFailed(problem: CameraProblem) {
+        attempt?.change?.let {
+            it.tell(CameraChange.Signal.Failed(problem))
+            return
+        }
         isReopening.value = false
         when (phase) {
             Phase.Opening, Phase.Ready -> closeCamera(Phase.Failed(problem))
@@ -687,20 +843,29 @@ class RecordingSession(
 
     private fun onStarted(sound: RecordedSound) {
         val current = activeAttempt() ?: return
-        if (phase != Phase.Starting) return
-        if (current.hasStartedAgain) {
-            _state.value = _state.value.copy(notice = Notice.StartedAgain, isStartingAgain = false)
-        }
-        phase = Phase.Recording(
-            elapsedMs = 0,
-            sound = soundOf(current, sound),
-            continuesInBackground = current.background == Background.Held,
-        )
+        // A change of the cameras has only worked when there are pictures.
+        if (phase != Phase.Starting || current.change != null) return
+        if (current.hasStartedAgain) _state.value = _state.value.copy(notice = Notice.StartedAgain, restart = null)
+        phase = recordingOf(current, elapsedMs = 0, sound)
         restartStallTimeout()
     }
 
+    private fun recordingOf(current: Attempt, elapsedMs: Long, sound: RecordedSound) = Phase.Recording(
+        elapsedMs,
+        soundOf(current, sound),
+        continuesInBackground = current.background == Background.Held,
+    )
+
     private fun onProgress(durationMs: Long, sound: RecordedSound) {
         val current = activeAttempt() ?: return
+        val missing = current.lastPictures?.elapsedNow()?.minus(durationMs.milliseconds)
+        current.lastPictures = timeSource.markNow()
+        val draftId = current.draft?.id
+        val change = current.change
+        if (change != null && draftId != null && missing != null) {
+            change.tell(CameraChange.Signal.Pictures(draftId, durationMs, sound, missing))
+            return
+        }
         val recording = phase as? Phase.Recording ?: return
         phase = recording.copy(elapsedMs = durationMs, sound = soundOf(current, sound))
         restartStallTimeout()
@@ -717,6 +882,11 @@ class RecordingSession(
 
     private fun onFinished(cause: FinishCause) {
         val current = activeAttempt() ?: return
+        current.change?.let {
+            current.isRecorderStarted = false
+            it.tell(CameraChange.Signal.Ended(current.draft?.id.orEmpty(), cause))
+            return
+        }
         val stopping = phase as? Phase.Stopping
         val isFailure = stopping == null || stopping.reason == StopReason.CameraLost || stopping.reason == StopReason.Error
         if (cause == FinishCause.NothingAtLowRate && isFailure && current.canStartAgain) {
@@ -743,7 +913,9 @@ class RecordingSession(
         current.isCheckingStorage = true
         scope.launch {
             try {
+                current.hasEnoughSpace = false
                 val freeBytes = repository.freeBytes()
+                current.hasEnoughSpace = freeBytes >= limits.cleanBelow
                 when {
                     !isRecording(current) -> Unit
                     freeBytes < limits.minFreeToContinue -> requestStop(StopReason.LowStorage)

@@ -212,6 +212,9 @@ class CameraXVideoRecorder(
 
     private var activeRecording: ActiveRecording? = null
 
+    /** Only for [RecorderOverrides]. */
+    private var failedRearOpenings = 0
+
     private val unseenPreview = UnseenPreview(scope, ::hidePreview)
 
     /** Of the recording in progress; null does not split it. Read on the thread of CameraX's recorder. */
@@ -505,6 +508,10 @@ class CameraXVideoRecorder(
     }
 
     private fun bindOne(provider: ProcessCameraProvider, config: CameraConfig) {
+        if (failedRearOpenings < overrides.failingRearOpenings) {
+            failedRearOpenings++
+            error("Requested by a test")
+        }
         val mainLens = provider.getCameraInfo(CameraSelector.DEFAULT_BACK_CAMERA)
         val wideLens = wideLens(provider, mainLens)
         val lens = wideLens?.takeIf { config.zoom is Zoom.WideLens } ?: mainLens
@@ -535,6 +542,7 @@ class CameraXVideoRecorder(
         layout: DualLayout,
         pair: CameraLenses.Pair,
     ) {
+        check(!overrides.failsWithBothAgain || failedRearOpenings == 0) { "Requested by a test" }
         val rotation = displayRotation.value
         val zoom = zoomCapabilities(pair.rear, hasWideLens = false)
         // CameraX would only ask what the rear camera can do.
@@ -636,7 +644,12 @@ class CameraXVideoRecorder(
             event is RecorderEvent.CameraReady && request.isWaitingForPicture -> request.heldReady = event
             event is RecorderEvent.CameraReady -> {
                 if (request.pictureRate == null) request.lowRate.onNormalOpened() else request.lowRate.onLowOpened()
-                emit(event.copy(picturesPerSecond = request.pictureRate?.upper))
+                emit(
+                    event.copy(
+                        picturesPerSecond = request.pictureRate?.upper,
+                        usesBothCameras = camera?.composition != null,
+                    ),
+                )
             }
             !isOpeningFault(event) -> emit(event)
             request.pictureRate != null && camera?.isProven != true -> when (currentRecording()) {

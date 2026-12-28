@@ -501,7 +501,7 @@ object Strings {
         is Notice.SavedLater -> outcome(notice) + madeRoom(notice.space)
         is Notice.StorageLowCannotStart -> outcome(notice) + madeRoom(notice.space)
         is Notice.StorageUnavailable -> outcome(notice) + madeRoom(notice.space)
-        Notice.StartedAgain -> outcome(notice)
+        Notice.StartedAgain, is Notice.FrontCameraOff, is Notice.BothCamerasAgain -> outcome(notice)
         is Notice.StartCancelled -> madeRoom(notice.space).trim()
     }
 
@@ -537,6 +537,13 @@ object Strings {
         Notice.StartedAgain ->
             "The camera delivered no pictures at first, so the recording began again with the usual number of " +
                 "pictures per second. A few seconds are missing."
+        is Notice.FrontCameraOff ->
+            "The phone was very hot, so the front camera is off until this recording ends. " +
+                missing(notice.missingSeconds)
+        is Notice.BothCamerasAgain ->
+            "The rear camera did not start alone, so both cameras record again. " + missing(notice.missingSeconds)
         is Notice.StartCancelled -> ""
     }
+
+    private fun missing(seconds: Int) = if (seconds == 1) "1 second is missing." else "$seconds seconds are missing."
 }

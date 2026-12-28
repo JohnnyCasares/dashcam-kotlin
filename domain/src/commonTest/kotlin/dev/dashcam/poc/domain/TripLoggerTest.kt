@@ -120,7 +120,7 @@ class TripLoggerTest {
     fun aRecordingThatStartsAgainLeavesNoBreakInTheLine() = loggerTest {
         start()
         position(1)
-        session.value = SessionState(Phase.Starting, currentTripId = TRIP, isStartingAgain = true)
+        session.value = SessionState(Phase.Starting, currentTripId = TRIP, restart = Restart.VeryHot)
         runCurrent()
         position(2)
         assertEquals(TripLogState.Logging, logger.state.value)

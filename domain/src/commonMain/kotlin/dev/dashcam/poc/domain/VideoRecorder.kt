@@ -58,6 +58,8 @@ sealed interface RecorderEvent {
         val zoom: ZoomCapabilities,
         /** What the camera was asked for. Null if it decides itself, as with [PictureRate.Normal]. */
         val picturesPerSecond: Int? = null,
+        /** False if only one was asked for, or if the phone cannot use both. */
+        val usesBothCameras: Boolean = false,
     ) : RecorderEvent
     data class CameraFailed(val problem: CameraProblem) : RecorderEvent
 

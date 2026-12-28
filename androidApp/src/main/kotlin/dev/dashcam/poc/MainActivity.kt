@@ -88,6 +88,8 @@ class MainActivity : ComponentActivity() {
             failingSwitch = intent.getIntExtra(EXTRA_FAIL_SWITCH, 0).takeIf { it > 0 },
             hidesLowRatePictures = intent.getBooleanExtra(EXTRA_NO_LOW_RATE_PICTURES, false),
             hidesLowRatePreview = intent.getBooleanExtra(EXTRA_NO_LOW_RATE_PREVIEW, false),
+            failingRearOpenings = intent.getIntExtra(EXTRA_FAIL_REAR, 0),
+            failsWithBothAgain = intent.getBooleanExtra(EXTRA_FAIL_BOTH_AGAIN, false),
         )
     }
 
@@ -112,6 +114,8 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_FAIL_SWITCH = "fail_switch"
         const val EXTRA_NO_LOW_RATE_PICTURES = "no_low_rate_pictures"
         const val EXTRA_NO_LOW_RATE_PREVIEW = "no_low_rate_preview"
+        const val EXTRA_FAIL_REAR = "fail_rear"
+        const val EXTRA_FAIL_BOTH_AGAIN = "fail_both_again"
 
         /** Lets adb rotate the screen; fullSensor follows only the physical sensor. */
         const val EXTRA_SYSTEM_ROTATION = "system_rotation"
