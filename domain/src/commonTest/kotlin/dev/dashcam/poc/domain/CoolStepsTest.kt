@@ -261,6 +261,22 @@ class CoolStepsTest {
     }
 
     @Test
+    fun aPhoneThatIsAlreadyCoolerKeepsBothAlthoughTheLevelStays() = stepsTest {
+        recordWithBoth()
+        level(CoolLevel.VeryHot)
+        recordUntil(100_000)
+        cool.value = CoolState(CoolLevel.VeryHot, CoolReason.Battery, isCooler = true)
+        settle()
+        recordUntil(300_000)
+        assertTrue(!isChanging)
+        level(CoolLevel.VeryHot)
+        recordUntil(419_000)
+        assertTrue(!isChanging, "The count begins anew")
+        recordUntil(420_000)
+        assertTrue(isChanging)
+    }
+
+    @Test
     fun itFollowsAsSoonAsThereIsSpace() = stepsTest {
         recordWithBoth()
         level(CoolLevel.VeryHot)

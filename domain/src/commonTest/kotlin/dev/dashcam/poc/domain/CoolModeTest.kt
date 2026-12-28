@@ -49,6 +49,20 @@ class CoolModeTest {
         assertEquals(CoolReason.Status, mode.state.reason)
     }
 
+    @Test
+    fun itTellsAtOnceThatThePhoneIsCoolerThanTheLevel() {
+        read(HeatStatus.Severe)
+        assertEquals(CoolState(CoolLevel.VeryHot, CoolReason.Status), mode.state)
+        read(HeatStatus.Moderate)
+        assertEquals(CoolState(CoolLevel.VeryHot, CoolReason.Status, isCooler = true), mode.state)
+        read(HeatStatus.Severe)
+        assertEquals(CoolState(CoolLevel.VeryHot, CoolReason.Status), mode.state)
+        repeat(2) { read(HeatStatus.None, afterSeconds = 300) }
+        assertEquals(CoolState(CoolLevel.Hot, CoolReason.Status, isCooler = true), mode.state)
+        repeat(2) { read(HeatStatus.None, afterSeconds = 300) }
+        assertEquals(CoolState(), mode.state)
+    }
+
     /** The next recording is to begin by it. */
     @Test
     fun theFirstReadingCountsAlone() {

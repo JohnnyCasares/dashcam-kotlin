@@ -55,17 +55,18 @@ class CoolSteps(
                     session.setAutomaticRate(if (it.isHot) rateFor(it.mode, it.zoom) else null, it.isHeatKnown)
                 }
         }
-        scope.launch { leaveFrontCameraOut() }
+        scope.launch { leaveFrontCameraOut(cool) }
     }
 
     /**
-     * A phone that is hot for a moment should not cost a gap. The time is that of the recording, because timers are late
+     * A phone that is hot for a moment should not cost a gap, so it has to be very hot all the time, and not only until
+     * the level falls. The time is that of the recording, because timers are late
      * while the screen is off.
      */
-    private suspend fun leaveFrontCameraOut() {
+    private suspend fun leaveFrontCameraOut(cool: StateFlow<CoolState?>) {
         var veryHotSinceMs: Long? = null
-        combine(level, session.state) { level, state ->
-            (state.phase as? Phase.Recording)?.elapsedMs.takeIf { level == CoolLevel.VeryHot }
+        combine(level, cool, session.state) { level, cool, state ->
+            (state.phase as? Phase.Recording)?.elapsedMs.takeIf { level == CoolLevel.VeryHot && cool?.isCooler == false }
         }.collect { elapsedMs ->
             // Another recording counts from its own beginning.
             val sinceMs = veryHotSinceMs?.takeIf { elapsedMs != null && it <= elapsedMs } ?: elapsedMs

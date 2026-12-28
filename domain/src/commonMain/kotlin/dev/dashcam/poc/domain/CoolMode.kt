@@ -19,6 +19,8 @@ data class CoolState(
     val level: CoolLevel = CoolLevel.Normal,
     /** Null for [CoolLevel.Normal]. */
     val reason: CoolReason? = null,
+    /** The phone is already cooler than [level], which only falls once that has lasted. */
+    val isCooler: Boolean = false,
 )
 
 /** An answer that is only repeated keeps the time it was taken at. */
@@ -126,6 +128,7 @@ class CoolMode(headroomLimits: Map<HeatStatus, Float> = emptyMap()) {
             // Without a new number nothing is known about now.
             true in news -> coolDown(reading.atMs)
         }
+        state = state.copy(isCooler = state.level != CoolLevel.Normal && coolerSinceMs != null)
         return state
     }
 

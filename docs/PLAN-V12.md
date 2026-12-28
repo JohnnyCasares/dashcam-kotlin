@@ -24,7 +24,19 @@ Extends the earlier plans; what is not mentioned stays. Three parts that do not 
 
 **Chosen: a.**
 
-**Length of the gap: 2 to 4 seconds expected, not measured.** Opening a camera again took 1.4 to 1.7 seconds on an emulator (plan v10, section 3); ending the recording and waiting for the first picture come on top. A phone that is very hot can be slower. If the rear camera does not work with 15 pictures, it is opened once more, which can add about 5 seconds and counts as a try. Test 165 measures it, and the text to the user gives the number that was measured in that recording.
+**Length of the gap: 0.9 to 1.3 seconds on an emulator** (Android 13, two cameras, 12 changes, from the last picture before to the first one after, by the phone's clock):
+
+| | Changes | Gap in seconds |
+|---|---|---|
+| Colmena in front, 30 pictures | 3 | 1.13, 1.20, 1.31 |
+| Colmena in front, 15 pictures | 2 | 1.19, 1.24 |
+| Another app in front, 30 pictures | 2 | 1.13, 1.16 |
+| Another app in front, 15 pictures | 1 | 0.93 |
+| Screen off, 30 pictures | 2 | 1.08, 1.09 |
+| Screen off, 15 pictures | 1 | 1.17 |
+| Another app in front, activity destroyed | 1 | 1.18 |
+
+The middle is 1.2. The estimate was 2 to 4, and a real phone that is very hot can be slower; nobody has measured one. If the rear camera fails at first, each failure adds up to 5 seconds and a pause of 1 second; with the rear camera made to fail always, both cameras recorded again after 9 seconds. The message gives the number that was measured in that recording. The limits below stay as they are: a real phone needs the room.
 
 ### A2. When
 
@@ -32,12 +44,12 @@ All of these:
 
 1. Both cameras are recording, and the recording is split into clips. Not with "Do not split": the user wanted one file.
 2. "Cool mode" is on Automatic. **Off means: Colmena tells about the heat and changes nothing.** `CoolSteps.level` is already "normal" then.
-3. The level has been "very hot" for two minutes without a break, counted by the progress of the recording, because timers are late with the screen off. A phone that is hot for a moment should not cost a gap.
+3. The level has been "very hot" for two minutes without a break, counted by the progress of the recording, because timers are late with the screen off. A phone that is hot for a moment should not cost a gap. **The level alone does not tell that**: once very hot, it falls only after five minutes in which the phone was cooler. So only the time counts in which the newest reading is not cooler than "very hot" either.
 4. Not yet tried in this recording, whatever came of it.
 5. **The service holds the permit to record in the background, or Colmena is in front.** Without the permit and with another app in front, a new camera could not be opened.
 6. **At least 400 MB are free (`cleanBelow`), and no old clips are being deleted at the moment.** A storage that runs low has its own way of ending a recording, and the two must not meet.
 
-If only 5 or 6 is missing, the change waits and is looked at again with the next progress.
+If only 5 or 6 is missing, the change waits and is looked at again with the next progress. (5 only guards against a race: without the permit, leaving Colmena ends the recording at once, so there is nothing left to change.)
 
 **The front camera does not come back during this recording**, also when the phone has cooled down. Coming back would be a second gap, and the phone would soon be as hot as before. The setting "Front and rear" is not touched: the next recording uses both again. If that one gets very hot too, the same happens again.
 
@@ -67,10 +79,10 @@ If only 5 or 6 is missing, the change waits and is looked at again with the next
 | Time | |
 |---|---|
 | 0 to 12 s | The rear camera. Each opening may take 5 seconds, but none longer than until second 12; after a failure a pause of 1 second, then again. After second 8 no new one is begun |
-| Then, until second 20 | **Both cameras once more, set up as they were before**, because that is known to have worked. The trip goes on with them, and the change is not tried again in this recording |
+| Then, from about second 13, after the same pause, until second 20 | **Both cameras once more, set up as they were before**, because that is known to have worked. The trip goes on with them, and the change is not tried again in this recording |
 | Second 20, or both fail too | The recording ends, everything so far is saved, the usual alert appears |
 
-So the change can cost up to 20 seconds, but it ends a recording only if no camera opens any more. That can still happen to one that might have gone on otherwise; the two minutes are there to keep it rare. The limits are chosen, not measured: about three times what an opening took on the emulator. Test 165 may change them.
+So the change can cost up to 20 seconds, but it ends a recording only if no camera opens any more. That can still happen to one that might have gone on otherwise; the two minutes are there to keep it rare. The limits are chosen, not measured: about three times what an opening took on the emulator. Test 165 gave no reason to change them.
 
 **A camera error while the old recording is ending** changes nothing: the rear camera is opened next anyway.
 
@@ -268,7 +280,7 @@ Suggested order: 5 and 6 first, because they are small and help the most people.
 
 **Unit tests**
 
-- Part A: not with one camera, "Do not split", cool mode off, or below two minutes; the level falls and rises again, the count begins anew; cool mode turned off after a minute; once only; Stop, storage full and leaving in every phase of the change; the old recording does not end; a camera error while it ends; the rear camera fails once, then works; fails until 12 seconds, then both open; both fail too, the recording ends and is saved; an opening that never answers; the whole gap never takes more than 20 seconds before it goes on or ends; after going back to both, no second try; no permit with another app in front, then in front; too little space or clean-up running, and the change follows when that is over; the permit is missing and Colmena is left in the gap; 15 pictures do not work after the change; the restart for 15 pictures happened before; muted before, unmuted after; wide lens as the wish; a moment tapped just before, in, just after and 10 minutes after the gap has the right time; **the storage is looked at within 5 seconds after the change**, and running low then still deletes or ends; `elapsedMs` begins at 0 and the timer counts on; the state is never "stopping" in the gap unless Stop was pressed; the dark page stays dark; the trip log writes one line without a break; the next recording uses both cameras again.
+- Part A: not with one camera, "Do not split", cool mode off, or below two minutes; the level falls and rises again, the count begins anew; cool mode turned off after a minute; once only; Stop, storage full and leaving in every phase of the change; the old recording does not end; a camera error while it ends; the rear camera fails once, then works; fails until 12 seconds, then both open; both fail too, the recording ends and is saved; an opening that never answers; the whole gap never takes more than 20 seconds before it goes on or ends; after going back to both, no second try; too little space or clean-up running, and the change follows when that is over; the permit is missing and Colmena is left in the gap; 15 pictures do not work after the change; the restart for 15 pictures happened before; muted before, unmuted after; wide lens as the wish; a moment tapped just before, in, just after and 10 minutes after the gap has the right time; **the storage is looked at within 5 seconds after the change**, and running low then still deletes or ends; `elapsedMs` begins at 0 and the timer counts on; the state is never "stopping" in the gap unless Stop was pressed; the dark page stays dark; the trip log writes one line without a break; the next recording uses both cameras again.
 - Part B: pace with even and uneven pictures, at 15 and 30; touch, end of touch, start and end of a recording; the first picture always gets through. With a source that, like Android, stays silent while a picture is waiting: at 30 a second the view is told about 5 times a second; after a pause of the camera it is still told; one timer at most; after a touch, also while the timer runs, all pictures again at once; view gone or replaced, and texture released, while the timer runs.
 - The log: 31 and 5 a second are told apart, older logs are still read.
 - Part C: more than 300 near ones; values in packets, late, missing or faster than asked; two reactions within 8 seconds; the recording ends in the 3 seconds after; each limit; storage full; the log fails and goes on; turned on and off during a recording; totals after the log was deleted; the file contains no position.
