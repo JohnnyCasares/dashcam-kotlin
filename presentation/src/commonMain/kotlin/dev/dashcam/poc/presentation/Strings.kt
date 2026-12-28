@@ -9,6 +9,7 @@ import dev.dashcam.poc.domain.CoolLevel
 import dev.dashcam.poc.domain.CoolRate
 import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.HeatStatus
+import dev.dashcam.poc.domain.ImpactFigures
 import dev.dashcam.poc.domain.ImpactTotals
 import dev.dashcam.poc.domain.LowPictureRate
 import dev.dashcam.poc.domain.MomentCause
@@ -194,6 +195,16 @@ object Strings {
     const val COUNT_AGAIN_TITLE = "Start counting again?"
     const val COUNT_AGAIN_DETAILS = "The hours and the number begin at zero. The logs of your trips stay."
     const val IMPACTS_WERE_TESTED = "The impact test was on. It uses battery too."
+    const val WOULD_HAVE_REACTED = "Would have reacted"
+    const val LISTENED = "Listened"
+    const val SENSOR_FAILED = "The sensor could not be used, at least for a part of this trip."
+    const val IMPACT_LOG_ONLY = "Only a test. It called no help, and this test protected no video."
+    const val SHARE_IMPACT_LOG = "Share impact test"
+    const val SHARE_IMPACT_LOG_TITLE = "Share this impact test?"
+    const val SHARE_IMPACT_LOG_DETAILS =
+        "The file shows your phone model, when you recorded and how the phone was shaken. No location, picture or sound."
+    const val DELETE_IMPACT_LOG = "Delete impact test"
+    const val DELETE_IMPACT_LOG_TITLE = "Delete this impact test?"
     const val CLIP_LENGTH = "Clip length"
     const val CLIP_LENGTH_TEXT = "Long recordings are saved as several files, without gaps."
     const val DELETE_OLD = "Delete old videos"
@@ -273,12 +284,26 @@ object Strings {
     }
 
     /** Null if no log goes. */
-    fun logsGoToo(tripLog: Boolean, phoneLog: Boolean) = when {
-        tripLog && phoneLog -> "The trip log and the battery log are deleted too."
-        tripLog -> "The trip log is deleted too."
-        phoneLog -> "The battery log is deleted too."
-        else -> null
+    fun logsGoToo(tripLog: Boolean, phoneLog: Boolean, impactLog: Boolean): String? {
+        val logs = listOfNotNull(
+            "the trip log".takeIf { tripLog },
+            "the battery log".takeIf { phoneLog },
+            "the impact test".takeIf { impactLog },
+        )
+        if (logs.isEmpty()) return null
+        val names = (listOf(logs.dropLast(1).joinToString(", ")).filter { it.isNotEmpty() } + logs.last()).joinToString(" and ")
+        return "${names.replaceFirstChar { it.uppercase() }} ${if (logs.size == 1) "is" else "are"} deleted too."
     }
+
+    fun times(count: Int) = if (count == 1) "Once" else "$count times"
+
+    /** For example "10:32:07: 11.3 g, speed changed by 20 km/h". */
+    fun reaction(time: String, figures: ImpactFigures): String {
+        val tenths = (figures.highest * 10).roundToInt()
+        return "$time: ${tenths / 10}.${tenths % 10} g, speed changed by ${figures.changeOfSpeed.roundToInt()} km/h"
+    }
+
+    fun moreReactions(count: Int) = "And $count more, which are in the file."
 
     fun fromTo(from: String, to: String) = "$from to $to"
 

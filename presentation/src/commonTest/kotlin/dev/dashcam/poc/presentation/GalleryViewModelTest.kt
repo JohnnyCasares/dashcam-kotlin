@@ -39,6 +39,7 @@ class GalleryViewModelTest {
     private val settings = FakeSettingsRepository()
     private val loggedTrips = MutableStateFlow<Set<Long>?>(null)
     private val phoneLoggedTrips = MutableStateFlow<Set<Long>?>(null)
+    private val impactTestedTrips = MutableStateFlow<Set<Long>?>(null)
     private val moments = MutableStateFlow(emptyMap<Long, List<Moment>>())
     private val reported = mutableListOf<Recording>()
     private val session = MutableStateFlow(SessionState())
@@ -51,7 +52,7 @@ class GalleryViewModelTest {
     fun tearDown() = Dispatchers.resetMain()
 
     private fun galleryTest(block: suspend TestScope.(GalleryViewModel) -> Unit) = runTest {
-        block(GalleryViewModel(repository, videoCleanup(repository, settings, backgroundScope), session, loggedTrips, phoneLoggedTrips, moments, reported::add))
+        block(GalleryViewModel(repository, videoCleanup(repository, settings, backgroundScope), session, loggedTrips, phoneLoggedTrips, impactTestedTrips, moments, reported::add))
     }
 
     private fun GalleryViewModel.clips() = uiState.value.trips?.flatMap { it.clips }
@@ -270,6 +271,11 @@ class GalleryViewModelTest {
         phoneLoggedTrips.value = setOf(trip.id)
         assertTrue(viewModel.uiState.value.hasLog(trip.id))
         assertTrue(deletesLogs(), "The other kind of log")
+        phoneLoggedTrips.value = emptySet()
+        assertFalse(deletesLogs())
+        impactTestedTrips.value = setOf(trip.id)
+        assertTrue(viewModel.uiState.value.hasLog(trip.id))
+        assertTrue(deletesLogs(), "The third kind")
     }
 
     @Test

@@ -47,6 +47,8 @@ data class GalleryUiState(
     val loggedTrips: Set<Long> = emptySet(),
     /** The trips that have a log of battery and heat. */
     val phoneLoggedTrips: Set<Long> = emptySet(),
+    /** The trips that have a log of the impact test. */
+    val impactTestedTrips: Set<Long> = emptySet(),
     /** The saved moments of each trip, oldest first. */
     val moments: Map<Long, List<Moment>> = emptyMap(),
     /** Some videos could not be saved yet, so they are not in the list. */
@@ -61,7 +63,7 @@ data class GalleryUiState(
 ) {
     fun clip(id: String): Recording? = trips?.firstNotNullOfOrNull { trip -> trip.clips.find { it.id == id } }
 
-    fun hasLog(tripId: Long) = tripId in loggedTrips || tripId in phoneLoggedTrips
+    fun hasLog(tripId: Long) = tripId in loggedTrips || tripId in phoneLoggedTrips || tripId in impactTestedTrips
 
     /** Whether there is more to see of the trip than its videos. */
     fun hasDetails(tripId: Long) = hasLog(tripId) || tripId in moments
@@ -90,6 +92,7 @@ class GalleryViewModel(
     session: StateFlow<SessionState>,
     loggedTrips: StateFlow<Set<Long>?>,
     phoneLoggedTrips: StateFlow<Set<Long>?>,
+    impactTestedTrips: StateFlow<Set<Long>?>,
     moments: Flow<Map<Long, List<Moment>>>,
     /** The user has deleted this video, and it is gone. */
     private val onDeleted: (Recording) -> Unit,
@@ -101,15 +104,16 @@ class GalleryViewModel(
         combine(
             repository.recordings.map { recordings -> recordings?.let(::tripsOf) },
             session.map { it.currentTripId }.distinctUntilChanged(),
-            combine(loggedTrips, phoneLoggedTrips, ::Pair),
+            combine(loggedTrips, phoneLoggedTrips, impactTestedTrips, ::Triple),
             combine(moments, repository.lateCommits, ::Pair),
             screenState,
-        ) { trips, runningTripId, (logged, phoneLogged), (moments, lateCommits), state ->
+        ) { trips, runningTripId, (logged, phoneLogged, impactTested), (moments, lateCommits), state ->
             state.copy(
                 trips = trips,
                 runningTripId = runningTripId,
                 loggedTrips = logged.orEmpty(),
                 phoneLoggedTrips = phoneLogged.orEmpty(),
+                impactTestedTrips = impactTested.orEmpty(),
                 moments = moments,
                 hasUnsavedVideos = LateCommit.Waiting in lateCommits.values,
             )
@@ -122,6 +126,7 @@ class GalleryViewModel(
                     session.value.currentTripId,
                     loggedTrips.value.orEmpty(),
                     phoneLoggedTrips.value.orEmpty(),
+                    impactTestedTrips.value.orEmpty(),
                 ),
             )
 

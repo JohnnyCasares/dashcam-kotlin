@@ -36,6 +36,7 @@ fun TripScreen(
     viewModel: GalleryViewModel,
     tripLogViewModel: TripLogViewModel,
     phoneLogViewModel: PhoneLogViewModel,
+    impactTestViewModel: ImpactTestViewModel,
     platformViews: PlatformViews,
     extension: AppExtension?,
     onOpenExtension: () -> Unit,
@@ -59,6 +60,9 @@ fun TripScreen(
     val hasPhoneLog = tripId in state.phoneLoggedTrips
     val phoneLog by phoneLogViewModel.uiState.collectAsStateWithLifecycle()
     KeepLoaded(phoneLogViewModel, tripId, hasPhoneLog, isRunning)
+    val hasImpactTest = tripId in state.impactTestedTrips
+    val impactTest by impactTestViewModel.uiState.collectAsStateWithLifecycle()
+    KeepLoaded(impactTestViewModel, tripId, hasImpactTest, isRunning)
 
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
         Column {
@@ -96,6 +100,11 @@ fun TripScreen(
                             PhoneLogCard(phoneLog.of(tripId), isRunning, phoneLogViewModel)
                         }
                     }
+                    if (trip != null && hasImpactTest) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            ImpactTestCard(impactTest.of(tripId), isRunning, impactTestViewModel)
+                        }
+                    }
                     items(trip?.clips.orEmpty(), key = { it.id }) { clip ->
                         ClipCard(
                             clip,
@@ -116,6 +125,7 @@ fun TripScreen(
     }
     if (hasTripLog) TripLogQuestion(tripLog.of(tripId), tripLogViewModel)
     if (hasPhoneLog) PhoneLogQuestion(phoneLog.of(tripId), phoneLogViewModel)
+    if (hasImpactTest) ImpactTestQuestion(impactTest.of(tripId), impactTestViewModel)
 }
 
 @Composable

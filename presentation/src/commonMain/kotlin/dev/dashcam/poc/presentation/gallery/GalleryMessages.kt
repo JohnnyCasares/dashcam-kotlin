@@ -63,7 +63,11 @@ internal fun BoxScope.GalleryMessages(state: GalleryUiState, viewModel: GalleryV
         }
         val notes = listOfNotNull(
             clips.first().tripId.takeIf { state.deletesLogs(request) }?.let {
-                Strings.logsGoToo(tripLog = it in state.loggedTrips, phoneLog = it in state.phoneLoggedTrips)
+                Strings.logsGoToo(
+                    tripLog = it in state.loggedTrips,
+                    phoneLog = it in state.phoneLoggedTrips,
+                    impactLog = it in state.impactTestedTrips,
+                )
             },
             extension?.deletionNote(clips),
         )

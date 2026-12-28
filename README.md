@@ -124,6 +124,8 @@ also hard ones, and it notes harmless jolts. In an emergency, call the emergency
 - **What is stored:** when the rule would have reacted, how strong that was, and the acceleration from 5 seconds before to 3
   seconds after. For jolts with at least half of that change of speed, one line, at most every 30 seconds. And how long it
   has listened. No location, speed of the car, picture or sound. Not part of backups, only in the app's private storage.
+- **On the page of a trip** you see when the rule would have reacted, and how strong the jolt was. From there you can share
+  the log as a CSV file, which also names your phone model, or delete it.
 - **In Settings** you see for how many hours it has listened and how often it would have reacted, over all recordings.
 - **Limits:** the course of the acceleration is stored for 50 reactions in a recording, and until all these logs together
   have 20 MB. The log goes with the last video of its trip.
