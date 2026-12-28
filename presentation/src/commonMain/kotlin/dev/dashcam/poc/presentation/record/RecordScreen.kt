@@ -50,7 +50,9 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dashcam.poc.domain.CoolLevel
 import dev.dashcam.poc.domain.MomentState
+import dev.dashcam.poc.domain.Notice
 import dev.dashcam.poc.domain.Phase
+import dev.dashcam.poc.domain.Restart
 import dev.dashcam.poc.domain.Sound
 import dev.dashcam.poc.domain.TripLogState
 import dev.dashcam.poc.domain.isBusy
@@ -145,12 +147,11 @@ private fun CameraContent(
     Box(if (phase.isBusy) screen.keepScreenOn() else screen) {
         // Nothing is drawn below the dark page. The camera goes on, as it does behind another app.
         if (!isDark) LitContent(state, viewModel, platformViews, question, onOpenGallery, onOpenSettings)
-        val elapsedMs = phase.elapsedMs ?: 0
         DarkCover(
             isDark = isDark,
             takesBack = takesBack,
-            time = formatTimer(elapsedMs),
-            minutes = elapsedMs / 60_000,
+            time = formatTimer(state.tripMs),
+            minutes = state.tripMs / 60_000,
             warning = Strings.heat(state.heat, state.coolRate).takeIf { state.heat == CoolLevel.VeryHot },
             platformViews = platformViews,
             onWake = viewModel::lightUp,
@@ -164,13 +165,6 @@ private fun Modifier.onTouch(onTouch: (isDown: Boolean) -> Unit) = pointerInput(
         while (true) onTouch(awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed })
     }
 }
-
-private val Phase.elapsedMs: Long?
-    get() = when (this) {
-        is Phase.Recording -> elapsedMs
-        is Phase.Stopping -> elapsedMs
-        else -> null
-    }
 
 @Composable
 private fun LitContent(
@@ -374,14 +368,14 @@ private fun ControlsLayout(
 @Composable
 private fun StatusLabels(state: RecordUiState.Camera, onAllowSound: () -> Unit) {
     val phase = state.phase
-    val elapsedMs = phase.elapsedMs
+    val hasTimer = phase is Phase.Recording || phase is Phase.Stopping || state.restart == Restart.VeryHot
     // Turned off before a recording, the crossed-out microphone says enough.
     val sound = state.sound.takeIf { phase.isBusy || it == Sound.Unavailable }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (elapsedMs != null) Timer(elapsedMs)
+        if (hasTimer) Timer(state.tripMs)
         when {
             phase is Phase.Stopping -> Label(Strings.SAVING)
-            state.isStartingAgain -> Label(Strings.STARTING_AGAIN)
+            state.restart != null -> Label(Strings.startingAgain(state.restart))
             // Otherwise it takes no time worth telling.
             state.isWaitingForCamera -> Label(Strings.STARTING_WITH_CAMERA)
         }
@@ -395,6 +389,8 @@ private fun StatusLabels(state: RecordUiState.Camera, onAllowSound: () -> Unit) 
             val isGoingWell = state.tripLog == TripLogState.Logging || state.tripLog == TripLogState.Searching
             Sign(tripLog, if (isGoingWell) DashCamColors.Text else DashCamColors.Warning)
         }
+        // The message says the same, and needs the room.
+        if (state.isFrontCameraOff && state.notice !is Notice.FrontCameraOff) Sign(Strings.FRONT_CAMERA_OFF, DashCamColors.Warning)
         Strings.heat(state.heat, state.coolRate)?.let { Sign(it, DashCamColors.Warning) }
     }
 }
@@ -414,7 +410,7 @@ private fun Sign(text: String, color: Color) {
 }
 
 @Composable
-private fun Timer(elapsedMs: Long) {
+private fun Timer(tripMs: Long) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -425,7 +421,7 @@ private fun Timer(elapsedMs: Long) {
     ) {
         Box(Modifier.size(16.dp).background(DashCamColors.Record, CircleShape))
         Text(
-            formatTimer(elapsedMs),
+            formatTimer(tripMs),
             color = DashCamColors.Text,
             style = TextStyle(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
             maxLines = 1,

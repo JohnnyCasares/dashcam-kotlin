@@ -110,7 +110,7 @@ fun SettingsScreen(
                 QualityCard(option, onSelect = { viewModel.selectQuality(option.quality) })
             }
             state.pictureRate?.let { pictureRateSection(it, state.appliesToNextRecording, viewModel::selectPictureRate) }
-            coolSection(state.cool, viewModel::selectCoolChoice)
+            coolSection(state.cool, state.cameras.supportsBoth == true, viewModel::selectCoolChoice)
             item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle(Strings.DARK_SCREEN) }
             item(span = { GridItemSpan(maxLineSpan) }) {
                 SwitchCard(Strings.DARKEN_SCREEN, isOn = state.darkensScreen, onChange = viewModel::setDarkensScreen) {
@@ -158,7 +158,7 @@ private fun LazyGridScope.pictureRateSection(
     }
 }
 
-private fun LazyGridScope.coolSection(state: CoolUiState, onSelect: (CoolChoice) -> Unit) {
+private fun LazyGridScope.coolSection(state: CoolUiState, supportsBothCameras: Boolean, onSelect: (CoolChoice) -> Unit) {
     item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle(Strings.COOL_MODE) }
     items(CoolChoice.entries, key = { it }) { choice ->
         OptionCard(
@@ -167,6 +167,7 @@ private fun LazyGridScope.coolSection(state: CoolUiState, onSelect: (CoolChoice)
             onSelect = { onSelect(choice) },
         ) {
             Detail(Strings.coolChoiceDescription(choice, state.lowRate, state.isLowRateKnown))
+            if (choice == CoolChoice.Automatic && supportsBothCameras) Detail(Strings.COOL_BOTH_CAMERAS)
             if (choice == CoolChoice.Automatic && state.logsTrips) Detail(Strings.COOL_LOCATION)
         }
     }

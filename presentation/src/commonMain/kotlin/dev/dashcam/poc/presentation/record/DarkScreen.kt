@@ -4,6 +4,7 @@ import dev.dashcam.poc.domain.AppSettings
 import dev.dashcam.poc.domain.CoolLevel
 import dev.dashcam.poc.domain.Notice
 import dev.dashcam.poc.domain.Phase
+import dev.dashcam.poc.domain.Restart
 import dev.dashcam.poc.domain.SessionState
 import dev.dashcam.poc.domain.Sound
 import kotlinx.coroutines.CoroutineScope
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
@@ -26,7 +28,8 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * Decides when the record page goes dark: only while it records, when the user says so or some time after the last
- * touch, if that is turned on in Settings. What the user should know lights it up again.
+ * touch, if that is turned on in Settings. What the user should know lights it up again, but not that the front camera is
+ * left out: that is because of the heat, and light makes more of it.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class DarkScreen(
@@ -63,7 +66,12 @@ internal class DarkScreen(
     private val touch = MutableStateFlow(Touch(isDown = false, count = 0))
 
     init {
-        scope.launch { session.map(::newsOf).distinctUntilChanged().collect { turnOff() } }
+        scope.launch {
+            session.filter { it.restart != Restart.VeryHot }
+                .map(::newsOf)
+                .distinctUntilChanged()
+                .collect { turnOff() }
+        }
         val patience = combine(settings, coolLevel, ::patienceFor)
         val isRecording = session.map { it.phase is Phase.Recording }
         scope.launch {
@@ -99,7 +107,8 @@ internal class DarkScreen(
 
     private fun newsOf(state: SessionState): News {
         val recording = state.phase as? Phase.Recording
-        return News(recording != null, state.notice, recording?.sound, recording?.continuesInBackground)
+        val notice = state.notice.takeUnless { it is Notice.FrontCameraOff || it is Notice.BothCamerasAgain }
+        return News(recording != null, notice, recording?.sound, recording?.continuesInBackground)
     }
 
     /** Null: never. */

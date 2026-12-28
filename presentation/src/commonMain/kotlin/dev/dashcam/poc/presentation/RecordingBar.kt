@@ -32,9 +32,9 @@ fun RecordingBar(session: StateFlow<SessionState>, onClick: () -> Unit) {
     val state by session.collectAsStateWithLifecycle()
     val phase = state.phase
     val text = when (phase) {
-        is Phase.Recording -> Strings.recordingTime(formatTimer(phase.elapsedMs))
+        is Phase.Recording -> Strings.recordingTime(formatTimer(state.tripMs))
         is Phase.Stopping -> Strings.SAVING
-        else -> if (state.isStartingAgain) Strings.STARTING_AGAIN else return
+        else -> Strings.startingAgain(state.restart ?: return)
     }
     val sound = (phase as? Phase.Recording)?.sound
     val soundProblem = sound?.let(Strings::soundProblem)

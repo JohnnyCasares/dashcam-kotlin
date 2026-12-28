@@ -189,6 +189,91 @@ class CoolStepsTest {
         assertEquals(PictureRate.Normal, rates.last())
     }
 
+    private fun Harness.recordWithBoth() {
+        change { copy(cameraMode = CameraMode.FrontAndRear) }
+        session.setCameraWanted(true)
+        settle()
+        emit(CameraReady(ZoomCapabilities(1f, 10f, false), usesBothCameras = true))
+        session.start(canRecordSound = true)
+        settle()
+        emit(Started("draft1", RecordedSound.On))
+        recordUntil(6_000)
+    }
+
+    private fun Harness.recordUntil(ms: Long) = emit(RecorderEvent.Progress("draft1", ms, RecordedSound.On))
+
+    private val Harness.isChanging get() = session.state.value.restart == Restart.VeryHot
+
+    @Test
+    fun aPhoneThatStaysVeryHotLeavesTheFrontCameraOut() = stepsTest {
+        recordWithBoth()
+        recordUntil(100_000)
+        level(CoolLevel.VeryHot)
+        recordUntil(219_999)
+        assertTrue(!isChanging)
+        recordUntil(220_000)
+        assertTrue(isChanging)
+        emit(Finished("draft1", FinishCause.Requested))
+        val opened = recorder.openedConfigs.last()
+        assertEquals(null to PictureRate.Low, opened.dualLayout to opened.pictureRate)
+        assertTrue(CameraMode.RearOnly to Zoom.Ratio(1f) in camera.asked)
+    }
+
+    @Test
+    fun aRearCameraWithoutALowRateRecordsAsUsual() {
+        val gates = listOf<FakeCameraCapabilities.() -> Unit>({ lowRates.remove(CameraMode.RearOnly) }, { gate = CompletableDeferred() }, { error = Error("broken") })
+        for (setUp in gates) {
+            repository.draftCount = 0
+            stepsTest {
+                recordWithBoth()
+                level(CoolLevel.VeryHot)
+                camera.setUp()
+                recordUntil(130_000)
+                pass(1_000)
+                assertTrue(isChanging)
+                emit(Finished("draft1", FinishCause.Requested))
+                assertEquals(null to PictureRate.Normal, recorder.openedConfigs.last().let { it.dualLayout to it.pictureRate })
+                camera.lowRates[CameraMode.RearOnly] = LowPictureRate(15)
+                camera.gate = null
+                camera.error = null
+            }
+        }
+    }
+
+    @Test
+    fun whoeverIsNotVeryHotLongEnoughKeepsBoth() = stepsTest {
+        recordWithBoth()
+        level(CoolLevel.VeryHot)
+        recordUntil(100_000)
+        level(CoolLevel.Hot)
+        recordUntil(110_000)
+        level(CoolLevel.VeryHot)
+        recordUntil(229_000)
+        assertTrue(!isChanging, "The count begins anew")
+        change { copy(coolChoice = CoolChoice.Off) }
+        recordUntil(400_000)
+        assertTrue(!isChanging)
+        change { copy(coolChoice = CoolChoice.Automatic) }
+        recordUntil(519_000)
+        assertTrue(!isChanging)
+        recordUntil(520_000)
+        assertTrue(isChanging)
+    }
+
+    @Test
+    fun itFollowsAsSoonAsThereIsSpace() = stepsTest {
+        recordWithBoth()
+        level(CoolLevel.VeryHot)
+        repository.free = 399_999_999
+        recordUntil(12_000)
+        recordUntil(200_000)
+        assertTrue(!isChanging)
+        repository.free = Long.MAX_VALUE
+        recordUntil(206_000)
+        recordUntil(206_200)
+        assertTrue(isChanging)
+    }
+
     @Test
     fun turnedOffItOnlyWatches() = stepsTest {
         change { copy(coolChoice = CoolChoice.Off) }

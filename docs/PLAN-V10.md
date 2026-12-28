@@ -21,7 +21,7 @@ Extends the earlier plans; what is not mentioned stays. **Cool mode** lets a rec
 | Colmena in front while recording | A moon button turns the page dark. By itself only if the user chose that: a minute after the last touch, or 10 seconds on a warm phone. See section 6 |
 | Trip page | Two more lines: how long Colmena was in front and behind, and the pictures per second that were really recorded |
 
-**No step may stop a recording or leave a gap. A step that does so when measured is not built.** The only possible exception is step 12, described in section 10 and not decided.
+**No step may stop a recording or leave a gap. A step that does so when measured is not built.** The only possible exception is step 12, described in section 10 and decided in plan v12, part A.
 
 **What Colmena cannot change:** the heat of the screen, of the navigation app, of mobile data, of the charger and of the sun. The help text says so, and what the user can do: lower brightness, dark map, phone out of the sun and in front of an air vent, charger only when needed.
 
@@ -214,7 +214,7 @@ Each is a commit of its own. Steps 7 to 12 are built only if a measurement shows
 | 9 | Our own code: once a second while behind, and no record page state without a page | **Not built**: probably too little to measure |
 | 10 | Automatic: location every 5 seconds | Built. Probably the least useful, and not measured |
 | 11 | Dark screen | Built. For Colmena in front only. **Case about 7 C cooler after 20 minutes** than with the lit page, see section 6 |
-| 12 | Very hot with both cameras: go on with the rear one | **Not decided**, and only if steps 4 to 7 are not enough |
+| 12 | Very hot with both cameras: go on with the rear one | Decided, see plan v12, part A |
 
 **Automatic by default**, because without it the phone does the cooling itself, less gently, and who needs the setting will not know it. Whether it acts too early or too often is to be read from the logs of real drives.
 
@@ -326,7 +326,7 @@ Measured on an emulator with Android 13, because the test phone cannot use both:
 
 **Recommended: c now, and at the start of a recording at level 2 or higher the offer "Rear only this time" on the record page. Later perhaps b, if steps 4 to 7 are not enough.** a is not built: the offer does the same, but asks.
 
-b is not decided. Without it the phone may slow down, stop the camera or switch itself off, and nothing more is recorded. With it there is a gap, and the front picture is missing from there on.
+b is decided, see plan v12, part A. Without it the phone may slow down, stop the camera or switch itself off, and nothing more is recorded. With it there is a gap, and the front picture is missing from there on.
 
 If it is built: only with "Cool mode" on Automatic, only after two minutes at level 3, once per recording, never back. The two-camera recording ends normally and a new one of the same trip begins, so the change makes its own clip border. If the rear camera does not open, two more tries, then the alert. Not with "Do not split". Colmena's service keeps running all the time; that it may open a camera again while another app is in front is to be shown by test 162.
 

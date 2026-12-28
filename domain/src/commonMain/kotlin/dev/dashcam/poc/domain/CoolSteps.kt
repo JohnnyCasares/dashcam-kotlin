@@ -10,10 +10,12 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.seconds
 
 /**
- * Does something about a hot phone, if the user lets it. No step may end or disturb a recording, and an error here
- * changes nothing.
+ * Does something about a hot phone, if the user lets it. No step may end or disturb a recording, except the change from
+ * both cameras to the rear one: that leaves a gap of a few seconds, see docs/PLAN-V12.md. An error here changes nothing.
  */
 class CoolSteps(
     private val session: RecordingSession,
@@ -50,9 +52,32 @@ class CoolSteps(
                 .distinctUntilChanged()
                 .collectLatest {
                     if (it.isHot) session.expectAutomaticRate()
-                    session.setAutomaticRate(if (it.isHot) rateFor(it) else null, it.isHeatKnown)
+                    session.setAutomaticRate(if (it.isHot) rateFor(it.mode, it.zoom) else null, it.isHeatKnown)
                 }
         }
+        scope.launch { leaveFrontCameraOut() }
+    }
+
+    /**
+     * A phone that is hot for a moment should not cost a gap. The time is that of the recording, because timers are late
+     * while the screen is off.
+     */
+    private suspend fun leaveFrontCameraOut() {
+        var veryHotSinceMs: Long? = null
+        combine(level, session.state) { level, state ->
+            (state.phase as? Phase.Recording)?.elapsedMs.takeIf { level == CoolLevel.VeryHot }
+        }.collect { elapsedMs ->
+            // Another recording counts from its own beginning.
+            val sinceMs = veryHotSinceMs?.takeIf { elapsedMs != null && it <= elapsedMs } ?: elapsedMs
+            veryHotSinceMs = sinceMs
+            if (elapsedMs == null || sinceMs == null || elapsedMs - sinceMs < VERY_HOT_PATIENCE_MS) return@collect
+            if (session.canGoOnWithRearOnly) session.goOnWithRearOnly(rateOfRearOnly())
+        }
+    }
+
+    /** That of the main lens, whatever is chosen for recordings with one camera. */
+    private suspend fun rateOfRearOnly(): Int? = withTimeoutOrNull(RATE_PATIENCE) {
+        rateFor(CameraMode.RearOnly, Zoom.Ratio(1f))
     }
 
     /** Pressing "Record" while the camera opens is no reason to ask again, which would only take longer. */
@@ -62,8 +87,8 @@ class CoolSteps(
         cool?.level?.takeIf { settings.coolChoice == CoolChoice.Automatic } ?: CoolLevel.Normal
 
     /** Null if the camera has no such rate, or if it did not work with it. */
-    private suspend fun rateFor(question: RateQuestion): Int? = try {
-        camera.lowPictureRate(question.mode, question.zoom)
+    private suspend fun rateFor(mode: CameraMode, zoom: Zoom): Int? = try {
+        camera.lowPictureRate(mode, zoom)
             ?.takeIf { it.obstacle != RateObstacle.DoesNotWork }
             ?.perSecond
     } catch (e: CancellationException) {
@@ -71,5 +96,10 @@ class CoolSteps(
     } catch (e: Throwable) {
         onProblem(e)
         null
+    }
+
+    private companion object {
+        const val VERY_HOT_PATIENCE_MS = 120_000L
+        val RATE_PATIENCE = 1.seconds
     }
 }

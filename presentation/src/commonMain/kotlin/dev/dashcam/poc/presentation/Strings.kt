@@ -9,14 +9,16 @@ import dev.dashcam.poc.domain.CoolLevel
 import dev.dashcam.poc.domain.CoolRate
 import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.HeatStatus
+import dev.dashcam.poc.domain.LowPictureRate
 import dev.dashcam.poc.domain.MomentCause
 import dev.dashcam.poc.domain.MomentState
 import dev.dashcam.poc.domain.Notice
-import dev.dashcam.poc.domain.LowPictureRate
 import dev.dashcam.poc.domain.PictureRate
 import dev.dashcam.poc.domain.RateObstacle
+import dev.dashcam.poc.domain.Restart
 import dev.dashcam.poc.domain.RetentionPeriod
 import dev.dashcam.poc.domain.RetentionUnit
+import dev.dashcam.poc.domain.SessionState
 import dev.dashcam.poc.domain.Sound
 import dev.dashcam.poc.domain.SpaceObstacle
 import dev.dashcam.poc.domain.SpaceReport
@@ -46,7 +48,7 @@ object Strings {
     const val RECORD_SOUND = "Record sound"
     const val ON_WITHOUT_ACCESS = "On, but the microphone is not allowed"
     const val TRY_AGAIN = "Try again"
-    const val STARTING_AGAIN = "Starting again"
+    const val FRONT_CAMERA_OFF = "Front camera off, because the phone was very hot"
     const val STARTING_WITH_CAMERA = "Starts when the camera is ready"
     const val KEEP_APP_OPEN = "Keep this app open to record"
 
@@ -140,6 +142,9 @@ object Strings {
     const val BEHIND = "Colmena in the background"
     const val PICTURES_PER_SECOND = "Pictures per second"
     const val COOL_MODE = "Cool mode"
+    const val COOL_BOTH_CAMERAS =
+        "If the phone stays very hot, a recording with both cameras goes on with only the rear one. A few seconds are " +
+            "missing then."
     const val COOL_LOCATION = "On a warm phone, the trip log takes your position every 5 seconds instead of every second."
     const val DARK_SCREEN = "Dark screen"
     const val DARKEN_SCREEN = "Go dark by itself"
@@ -314,10 +319,11 @@ object Strings {
     }
 
     /** What the notification says besides that it records. Null if there is nothing to tell. */
-    fun recordingNotes(notice: Notice?, heat: CoolLevel, rate: CoolRate?): String? =
+    fun recordingNotes(session: SessionState, heat: CoolLevel): String? =
         listOfNotNull(
-            heat(heat, rate),
-            notice?.takeIf { it == Notice.StartedAgain }?.let(::notice),
+            FRONT_CAMERA_OFF.takeIf { session.isFrontCameraOff },
+            heat(heat, session.coolRate),
+            session.notice?.takeIf { it == Notice.StartedAgain || it is Notice.BothCamerasAgain }?.let(::notice),
         )
             .joinToString("\n")
             .ifEmpty { null }
@@ -330,6 +336,11 @@ object Strings {
         MomentState.Saving -> "Saving moment"
         is MomentState.Saved -> "Moment saved, ${formatHourAndMinute(state.timeMs)}"
         MomentState.Incomplete -> "Moment is protected, but not everything could be saved yet"
+    }
+
+    fun startingAgain(restart: Restart) = when (restart) {
+        Restart.NoPictures -> "Starting again"
+        Restart.VeryHot -> "Going on with the rear camera"
     }
 
     fun recordingTime(time: String) = "Recording $time"

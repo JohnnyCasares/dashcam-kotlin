@@ -83,7 +83,19 @@ class FakeVideoRecorder : VideoRecorder {
         openCount++
         lastConfig = config
         val ready = openResult as? RecorderEvent.CameraReady
-        val result = ready?.copy(picturesPerSecond = 15.takeIf { config.pictureRate == PictureRate.Low }) ?: openResult
+        val result = ready?.copy(
+            picturesPerSecond = 15.takeIf { config.pictureRate == PictureRate.Low },
+            usesBothCameras = config.dualLayout != null,
+        ) ?: openResult
+        this.result = result
+        if (!isSlow) answer()
+    }
+
+    /** Opening the camera gives no result before [answer]. */
+    var isSlow = false
+    private var result: RecorderEvent? = null
+
+    fun answer() {
         result?.let(channel::trySend)
     }
 

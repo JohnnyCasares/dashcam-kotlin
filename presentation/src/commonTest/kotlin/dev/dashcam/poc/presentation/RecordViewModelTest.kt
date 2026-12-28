@@ -22,16 +22,27 @@ import dev.dashcam.poc.domain.PermissionStatus.PermanentlyDenied
 import dev.dashcam.poc.domain.Phase
 import dev.dashcam.poc.domain.RecorderEvent
 import dev.dashcam.poc.domain.RecordingSession
+import dev.dashcam.poc.domain.Restart
+import dev.dashcam.poc.domain.SessionState
 import dev.dashcam.poc.domain.Sound
 import dev.dashcam.poc.domain.StopReason
-import dev.dashcam.poc.domain.Zoom
 import dev.dashcam.poc.domain.TripLogState
+import dev.dashcam.poc.domain.Zoom
 import dev.dashcam.poc.presentation.record.MomentUiState
 import dev.dashcam.poc.presentation.record.RecordHint
 import dev.dashcam.poc.presentation.record.RecordUiState
 import dev.dashcam.poc.presentation.record.RecordUiState.NeedsPermission
 import dev.dashcam.poc.presentation.record.RecordViewModel
 import dev.dashcam.poc.presentation.record.dimPosition
+import kotlin.math.abs
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,15 +53,6 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlin.math.abs
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertIs
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class RecordViewModelTest {
@@ -75,6 +77,7 @@ class RecordViewModelTest {
             cleanup,
             settings.settings,
             test.backgroundScope,
+            timeSource = test.testScheduler.timeSource,
         )
         val location = FakeLocationSource()
         private val tripLogger = tripLogger(session, settings, permissions, test.backgroundScope, location)
@@ -383,11 +386,83 @@ class RecordViewModelTest {
         recorder.finish(FinishCause.NothingAtLowRate, isReopening = true)
         pass(0)
         assertEquals(Phase.Starting, camera.phase)
-        assertTrue(camera.isStartingAgain)
+        assertEquals(Restart.NoPictures, camera.restart)
         pass(1_000)
         act { onRecordButton() }
-        assertFalse(camera.isStartingAgain)
+        assertNull(camera.restart)
         assertEquals(Notice.Saved(StopReason.User), camera.notice)
+    }
+
+    /** Records with both cameras until the storage has been looked at, so that the front one can be left out. */
+    private fun Harness.recordWithBoth() {
+        act { settings.settings.value = settings.settings.value.copy(cameraMode = CameraMode.FrontAndRear) }
+        open()
+        act { onRecordButton() }
+        record(6_000)
+        assertTrue(session.canGoOnWithRearOnly)
+    }
+
+    @Test
+    fun withoutTheFrontCameraTheTimeGoesOnAndThePageSaysSo() = viewModelTest {
+        recordWithBoth()
+        recorder.isSlow = true
+        act { session.goOnWithRearOnly(automaticRate = null) }
+        assertEquals(Restart.VeryHot to 6_000L, camera.restart to camera.tripMs)
+        assertTrue(camera.canStop)
+        assertEquals("Going on with the rear camera", Strings.startingAgain(Restart.VeryHot))
+        recorder.answer()
+        pass(0)
+        recorder.progress(1_000)
+        pass(0)
+        assertEquals(null to 7_000L, camera.restart to camera.tripMs)
+        assertTrue(camera.isFrontCameraOff)
+        assertIs<Notice.FrontCameraOff>(camera.notice)
+        assertEquals("Front camera off, because the phone was very hot", Strings.recordingNotes(session.state.value, CoolLevel.Normal))
+
+        act { dismissNotice() }
+        assertTrue(camera.isFrontCameraOff, "Until the recording ends")
+        act { onRecordButton() }
+        assertFalse(camera.isFrontCameraOff)
+    }
+
+    @Test
+    fun aDarkPageStaysDarkWithoutTheFrontCamera() = viewModelTest {
+        recordWithBoth()
+        act { goDark() }
+        recorder.isSlow = true
+        act { session.goOnWithRearOnly(automaticRate = null) }
+        assertTrue(isDark)
+        recorder.answer()
+        pass(0)
+        recorder.progress(1_000)
+        pass(0)
+        assertIs<Notice.FrontCameraOff>(camera.notice)
+        assertTrue(isDark)
+        // Everything else still lights it up.
+        recorder.finish(FinishCause.SourceLost)
+        pass(0)
+        assertFalse(isDark)
+    }
+
+    @Test
+    fun aDarkPageLightsUpIfTheTripEndsInstead() = viewModelTest {
+        recordWithBoth()
+        act { goDark() }
+        recorder.isSlow = true
+        act { session.goOnWithRearOnly(automaticRate = null) }
+        assertTrue(isDark)
+        pass(25_000)
+        assertEquals(Notice.Saved(StopReason.CameraLost), session.state.value.notice)
+        assertFalse(isDark)
+    }
+
+    @Test
+    fun theTextsCountTheMissingSeconds() {
+        assertTrue(Strings.notice(Notice.FrontCameraOff(3)).endsWith("until this recording ends. 3 seconds are missing."))
+        assertTrue(Strings.notice(Notice.BothCamerasAgain(1)).endsWith("both cameras record again. 1 second is missing."))
+        val notes = Strings.recordingNotes(SessionState(notice = Notice.BothCamerasAgain(15)), CoolLevel.Normal)
+        assertEquals(Strings.notice(Notice.BothCamerasAgain(15)), notes)
+        assertNull(Strings.recordingNotes(SessionState(notice = Notice.FrontCameraOff(3)), CoolLevel.Normal))
     }
 
     @Test

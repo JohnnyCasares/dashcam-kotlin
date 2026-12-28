@@ -161,27 +161,27 @@ class RecordingService : Service() {
             container.momentKeeper.state,
         ) { session, heat, moment ->
             val level = heat?.level ?: CoolLevel.Normal
-            Triple(session, moment?.let(Strings::moment), Strings.recordingNotes(session.notice, level, session.coolRate))
+            Triple(session, moment?.let(Strings::moment), Strings.recordingNotes(session, level))
         }
             .distinctUntilChangedBy { (session, answer, notes) ->
                 val phase = session.phase
-                listOf(phase::class, (phase as? Phase.Recording)?.sound, session.isStartingAgain, answer, notes)
+                listOf(phase::class, (phase as? Phase.Recording)?.sound, session.restart, answer, notes)
             }
             .collect { (session, answer, notes) ->
                 val phase = session.phase
                 val updated = when (phase) {
                     is Phase.Recording -> container.notifications.recording(
                         sound = phase.sound,
-                        elapsedMs = phase.elapsedMs,
+                        elapsedMs = session.tripMs,
                         answer = answer,
                         notes = notes,
                     )
                     is Phase.Stopping -> container.notifications.saving()
-                    else -> when {
-                        session.isStartingAgain -> container.notifications.starting(Strings.STARTING_AGAIN, answer, notes)
-                        session.isWaitingForCamera ->
-                            container.notifications.starting(Strings.STARTING_WITH_CAMERA, answer, notes)
-                        else -> return@collect
+                    else -> {
+                        val title = session.restart?.let(Strings::startingAgain)
+                            ?: Strings.STARTING_WITH_CAMERA.takeIf { session.isWaitingForCamera }
+                            ?: return@collect
+                        container.notifications.starting(title, answer, notes)
                     }
                 }
                 notification = updated

@@ -409,7 +409,10 @@ class FakeCameraCapabilities : CameraCapabilities {
     /** When set, an answer about the rate suspends until the test completes it. */
     var gate: CompletableDeferred<Unit>? = null
 
+    val asked = mutableListOf<Pair<CameraMode, Zoom>>()
+
     override suspend fun lowPictureRate(mode: CameraMode, zoom: Zoom): LowPictureRate? {
+        asked += mode to zoom
         gate?.await()
         error?.let { throw it }
         return lowRates[mode]

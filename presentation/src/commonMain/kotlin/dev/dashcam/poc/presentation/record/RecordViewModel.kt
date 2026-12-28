@@ -18,6 +18,7 @@ import dev.dashcam.poc.domain.PermissionState
 import dev.dashcam.poc.domain.PermissionStatus
 import dev.dashcam.poc.domain.Phase
 import dev.dashcam.poc.domain.RecordingSession
+import dev.dashcam.poc.domain.Restart
 import dev.dashcam.poc.domain.SessionState
 import dev.dashcam.poc.domain.SettingsRepository
 import dev.dashcam.poc.domain.Sound
@@ -46,7 +47,11 @@ sealed interface RecordUiState {
     data class NeedsPermission(val permanent: Boolean) : RecordUiState
     data class Camera(
         val phase: Phase,
-        val isStartingAgain: Boolean,
+        /** Null unless the trip is about to go on with another recording. */
+        val restart: Restart?,
+        /** How much of the trip is recorded. */
+        val tripMs: Long,
+        val isFrontCameraOff: Boolean,
         /** "Record" was pressed before the camera was ready. */
         val isWaitingForCamera: Boolean,
         val canStop: Boolean,
@@ -333,7 +338,9 @@ class RecordViewModel(
         return if (permissions.camera == PermissionStatus.Granted) {
             RecordUiState.Camera(
                 phase = session.phase,
-                isStartingAgain = session.isStartingAgain,
+                restart = session.restart,
+                tripMs = session.tripMs,
+                isFrontCameraOff = session.isFrontCameraOff,
                 isWaitingForCamera = session.isWaitingForCamera,
                 canStop = session.canStop,
                 notice = session.notice,

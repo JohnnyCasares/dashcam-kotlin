@@ -26,7 +26,9 @@ the shared code already compiles for iOS, but there is no iOS app yet.
   30. Fast things, such as the number plates of other cars, are recorded less well. You choose it in Settings, and it
   counts from the next recording.
 - **Cool mode**: when a recording begins on a hot phone, Colmena uses 15 pictures per second by itself, if the camera can.
-  A recording that began with 30 keeps them until it ends, however hot the phone gets. The record page and the recording
+  A recording that began with 30 keeps them until it ends, however hot the phone gets. With both cameras, a phone that
+  stays very hot for two minutes goes on with only the rear one, in the same trip. A few seconds are missing then. The
+  record page and the recording
   notification say when the phone is warm, hot or very hot and what was changed, also while you use another app. "Off" in
   Settings leaves only the messages.
 - **Dark screen** while Colmena itself is on the screen: the moon button on the record page turns the page black, with
@@ -172,7 +174,8 @@ you keep in `recordings-kept` next to it. Both are reachable over USB or `adb pu
   within 4 seconds, it is opened with 30. You can press Record at any time; the recording begins when the camera is ready.
 - Recording with both cameras was tested only on an emulator, so its frame rate, heat and battery use on a real
   phone are unknown. If one camera fails, the recording ends and is saved. A rear camera that
-  freezes without reporting an error is not noticed.
+  freezes without reporting an error is not noticed. Going on with only the rear camera on a very hot phone was tested
+  only there too. If the rear camera does not start alone, both record again, after up to 20 seconds.
 - Clips are deleted while the app is open or recording, not at the exact moment they become old. If the phone's clock
   is wrong by less than a week, they can go that much too early.
 - If all clips that may be deleted are too small to be worth it, recording stops when storage runs low.
