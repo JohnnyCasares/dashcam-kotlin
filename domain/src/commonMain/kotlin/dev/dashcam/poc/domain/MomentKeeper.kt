@@ -103,7 +103,8 @@ class MomentKeeper(
             return
         }
         _canTakeBackOneFile.value = state.isOneFile && !moments.hasAny(tripId)
-        val moment = moments.add(tripId, startMs + state.phase.recordedMs(), cause)
+        // The clips are named after this time too, and not after that of the phone, which can be ahead of the video.
+        val moment = moments.add(tripId, startMs + state.phase.recordedMs, cause)
         hold()
         if (state.isOneFile) scope.launch { tellAboutOneFile() }
         securing?.cancel()
@@ -148,13 +149,6 @@ class MomentKeeper(
         save(cause)
     }
 
-    /** The clips are named after this time too, and not after that of the phone, which can be ahead of the video. */
-    private fun Phase.recordedMs(): Long = when (this) {
-        is Phase.Recording -> elapsedMs
-        is Phase.Stopping -> elapsedMs
-        else -> 0
-    }
-
     private suspend fun secure(moment: Moment) {
         show(moment, MomentState.Saving)
         val pauses = RETRY_AFTER.iterator()
@@ -163,7 +157,7 @@ class MomentKeeper(
             awaitClipOr(if (pauses.hasNext()) pauses.next() else Duration.INFINITE)
         }
         // Until there are pictures, the start can still fail, and then there is nothing.
-        session.first { it.currentTripId != moment.tripId || it.phase.recordedMs() > 0 }
+        session.first { it.currentTripId != moment.tripId || it.phase.recordedMs > 0 }
         show(moment, MomentState.Saved(moment.timeMs))
         delay(SHOWN_FOR)
         show(moment, null)

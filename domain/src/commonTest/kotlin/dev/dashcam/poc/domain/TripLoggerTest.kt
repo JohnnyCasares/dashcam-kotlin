@@ -117,6 +117,30 @@ class TripLoggerTest {
     }
 
     @Test
+    fun aRecordingThatStartsAgainLeavesNoBreakInTheLine() = loggerTest {
+        start()
+        position(1)
+        session.value = SessionState(Phase.Starting, currentTripId = TRIP, isStartingAgain = true)
+        runCurrent()
+        position(2)
+        assertEquals(TripLogState.Logging, logger.state.value)
+        session.value = recording.copy(recordingStartMs = TRIP + 3_000)
+        runCurrent()
+        position(3)
+        session.value = SessionState(Phase.Ready)
+        runCurrent()
+        assertEquals(listOf(listOf(1L, 2L, 3L)), logged())
+        assertEquals(1, source.requests.size)
+    }
+
+    @Test
+    fun aRecordingThatHasNotBegunYetIsNotLogged() = loggerTest {
+        session.value = SessionState(Phase.Starting, currentTripId = TRIP)
+        runCurrent()
+        assertFalse(source.isCollected)
+    }
+
+    @Test
     fun doesNothingUnlessWanted() = loggerTest {
         settings.value = AppSettings()
         start()

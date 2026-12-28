@@ -1797,9 +1797,47 @@ class RecordingSessionTest {
         emit(CameraReady(zoomRange))
         emit(Started(SECOND, RecordedSound.On))
         assertEquals(TRIP to TRIP + 5_600, session.state.value.currentTripId to start())
+        emit(Progress(SECOND, 90_000, RecordedSound.On))
+        assertEquals(TRIP + 5_600, start())
         stop()
         emit(Finished(SECOND, FinishCause.Requested))
         assertNull(start())
+    }
+
+    /** So a moment that is saved meanwhile is where the user tapped, and not at the beginning of the trip. */
+    @Test
+    fun whileItStartsAgainItTellsWhereTheLastRecordingEnded() = sessionTest {
+        toRecording()
+        progress(90_000)
+        nothingCame()
+        assertEquals(Phase.Starting, phase)
+        assertEquals(TRIP + 90_000, session.state.value.recordingStartMs)
+
+        repository.nextStartMs = 93_000
+        emit(CameraReady(zoomRange))
+        assertEquals(TRIP + 93_000, session.state.value.recordingStartMs)
+    }
+
+    @Test
+    fun theSameAfterTheRecordingWasStoppedForIt() = sessionTest {
+        toRecording()
+        progress(4_000)
+        pass(5_000)
+        assertEquals(Phase.Stopping(StopReason.CameraLost, 4_000), phase)
+        nothingCame()
+        assertEquals(TRIP + 4_000, session.state.value.recordingStartMs)
+    }
+
+    /** Its name says when it began, and opening the camera can take seconds. */
+    @Test
+    fun theClipAfterARestartIsNotNamedBeforeTheCameraIsReady() = sessionTest {
+        toRecording()
+        nothingCame()
+        pass(3_000)
+        assertEquals(1, repository.draftCount)
+        emit(CameraReady(zoomRange))
+        assertEquals(2, repository.draftCount)
+        assertEquals(SECOND, recorder.started.last().first)
     }
 
     @Test
@@ -1866,7 +1904,7 @@ class RecordingSessionTest {
         stop()
         assertEquals(Notice.Saved(StopReason.User), notice)
         assertFalse(session.state.value.isStartingAgain)
-        assertEquals(listOf(DRAFT, SECOND), repository.committed)
+        assertEquals(listOf(DRAFT), repository.committed)
         assertEquals(Phase.Opening, phase)
         assertEquals(1, background.releaseCount)
         emit(CameraReady(zoomRange))
@@ -1906,8 +1944,8 @@ class RecordingSessionTest {
         session.retry()
         emit(CameraReady(zoomRange))
         start()
-        emit(Started("draft3", RecordedSound.On))
-        nothingCame("draft3")
+        emit(Started(SECOND, RecordedSound.On))
+        nothingCame(SECOND)
         pass(15_000)
         assertEquals(Notice.Saved(StopReason.CameraLost), notice)
         assertEquals(Phase.Failed(CameraProblem.Timeout), phase)
@@ -1919,10 +1957,9 @@ class RecordingSessionTest {
         toRecording()
         repository.draftError = IllegalStateException("gone")
         nothingCame()
+        emit(CameraReady(zoomRange))
         assertEquals(Notice.Saved(StopReason.Error), notice)
         assertEquals(1, background.releaseCount)
-        repository.draftError = null
-        emit(CameraReady(zoomRange))
         assertEquals(Phase.Ready, phase)
     }
 

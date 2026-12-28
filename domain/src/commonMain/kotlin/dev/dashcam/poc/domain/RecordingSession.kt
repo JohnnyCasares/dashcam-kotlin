@@ -400,7 +400,14 @@ class RecordingSession(
         current.hasStartedAgain = true
         current.isRecorderStarted = false
         current.nextStorageCheckMs = STORAGE_CHECK_INTERVAL_MS
-        _state.value = _state.value.copy(phase = Phase.Starting, isStartingAgain = true)
+        _state.value = _state.value.let {
+            // Until there is a new recording, a saved moment belongs to the end of the old one.
+            it.copy(
+                phase = Phase.Starting,
+                isStartingAgain = true,
+                recordingStartMs = it.recordingStartMs?.plus(it.phase.recordedMs),
+            )
+        }
         expectStart(current)
         val endedClips = current.openClips.toList()
         current.openClips.clear()
@@ -410,6 +417,9 @@ class RecordingSession(
     }
 
     private suspend fun prepareAgain(current: Attempt) {
+        // First, because the clip is named after the time it is created.
+        awaitCamera(current)
+        if (current.isFinishing) return
         val draft = try {
             repository.createDraft(current.draft?.tripId)
         } catch (e: CancellationException) {
@@ -424,9 +434,8 @@ class RecordingSession(
         }
         current.draft = draft
         current.openClips += draft
-        awaitCamera(current)
         // Without it in the first place, Android would not let this one use the microphone behind another app.
-        if (!current.isFinishing) startRecorder(current, draft, current.wasSoundWanted && settings.value.recordSound)
+        startRecorder(current, draft, current.wasSoundWanted && settings.value.recordSound)
     }
 
     /** The user could start before it was known that the camera is not ready after all. */
@@ -484,8 +493,7 @@ class RecordingSession(
     }
 
     private fun enterStopping(current: Attempt, reason: StopReason) {
-        val elapsedMs = (phase as? Phase.Recording)?.elapsedMs ?: 0
-        phase = Phase.Stopping(reason, elapsedMs)
+        phase = Phase.Stopping(reason, phase.recordedMs)
         // The recorder may take a while to finish, and no more room is needed.
         current.roomJob?.cancel()
         if (reason == StopReason.CameraLost && !isReopening.value) current.reportCameraProblem(CameraProblem.Unknown)

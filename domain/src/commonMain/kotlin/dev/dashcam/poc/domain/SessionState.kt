@@ -7,7 +7,10 @@ data class SessionState(
     val zoom: ZoomState? = null,
     /** Null unless a trip is being recorded or saved. */
     val currentTripId: Long? = null,
-    /** Where the recording of [currentTripId] began. Later than the trip itself if it has started again. */
+    /**
+     * Where the recording of [currentTripId] began. Later than the trip itself if it has started again. While
+     * [isStartingAgain], where the recording before ended.
+     */
     val recordingStartMs: Long? = null,
     /** The user has chosen that this recording is not split. */
     val isOneFile: Boolean = false,
@@ -47,6 +50,14 @@ sealed interface Phase {
     data class Stopping(val reason: StopReason, val elapsedMs: Long) : Phase
     data class Failed(val problem: CameraProblem) : Phase
 }
+
+/** How much the present recording has. */
+val Phase.recordedMs: Long
+    get() = when (this) {
+        is Phase.Recording -> elapsedMs
+        is Phase.Stopping -> elapsedMs
+        else -> 0
+    }
 
 /** True from the start request until the file is saved. */
 val Phase.isBusy: Boolean

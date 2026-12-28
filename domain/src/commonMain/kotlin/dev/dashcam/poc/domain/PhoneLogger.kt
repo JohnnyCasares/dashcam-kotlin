@@ -154,11 +154,7 @@ class PhoneLogger(
         return PhoneLogRow(
             timeMs = phone.timeMs(tripId),
             event = cause.event,
-            recordedMs = when (val phase = cause.phase) {
-                is Phase.Recording -> phase.elapsedMs
-                is Phase.Stopping -> phase.elapsedMs
-                else -> 0
-            },
+            recordedMs = cause.phase.recordedMs,
             sound = (cause.phase as? Phase.Recording)?.sound,
             logsTrip = settings.value.logTrips,
             phone = phone.read(),

@@ -118,6 +118,22 @@ class MomentKeeperTest {
     }
 
     @Test
+    fun aTapWhileALongRecordingStartsAgainIsBetweenItsClips() = keeperTest {
+        val before = clip("before", 2_340_000)
+        val beginning = clip("beginning", 0)
+        val after = clip("after", 2_403_000)
+        // The state while it starts again: from the end of the old recording on.
+        show(Phase.Starting, startMs = 2_400_000)
+        tap()
+        show(Phase.Starting, startMs = 2_403_000)
+        record(elapsedMs = 200, startMs = 2_403_000)
+        assertEquals(TRIP + 2_400_000, saved().single().timeMs)
+        assertTrue(moments.claim(before) && moments.claim(after))
+        assertFalse(moments.claim(beginning))
+        assertEquals(MomentState.Saved(TRIP + 2_400_000), state)
+    }
+
+    @Test
     fun aTapBeforeThereIsAnythingToSaveCountsOnceItRecords() = keeperTest {
         show(Phase.Starting, tripId = null)
         tap()
