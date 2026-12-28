@@ -36,9 +36,10 @@ interface VideoRecorder {
 
     /**
      * Goes on in another file after each [clipLength]; null keeps everything in one. Failures are
-     * reported as [RecorderEvent.Finished], never thrown.
+     * reported as [RecorderEvent.Finished], never thrown. With [isMuted], it records silence from its first moment on,
+     * until [setMuted].
      */
-    fun start(draft: RecordingDraft, withAudio: Boolean, clipLength: Duration?)
+    fun start(draft: RecordingDraft, withAudio: Boolean, isMuted: Boolean, clipLength: Duration?)
 
     /**
      * Records silence instead of sound, without a gap. Allowed from [start] on, and ignored when no

@@ -1841,6 +1841,34 @@ class RecordingSessionTest {
     }
 
     @Test
+    fun turnedOffSoundStaysOffWhenItStartsAgainButCanBeTurnedOn() = sessionTest {
+        toRecording()
+        wantSound(false)
+        nothingCame()
+        emit(CameraReady(zoomRange))
+        assertEquals(listOf(DRAFT to true, SECOND to true), recorder.started)
+        assertEquals(listOf(false, true), recorder.startedMuted)
+        emit(Started(SECOND, RecordedSound.Muted))
+        emit(Progress(SECOND, 200, RecordedSound.Muted))
+        assertEquals(recording(200, Sound.Muted), phase)
+
+        wantSound(true)
+        assertEquals(false, recorder.muteCalls.last())
+        emit(Progress(SECOND, 400, RecordedSound.On))
+        assertEquals(recording(400), phase)
+    }
+
+    @Test
+    fun soundThatIsTurnedOnWhileItStartsAgainIsThereFromTheBeginning() = sessionTest {
+        toRecording()
+        wantSound(false)
+        nothingCame()
+        wantSound(true)
+        emit(CameraReady(zoomRange))
+        assertEquals(listOf(false, false), recorder.startedMuted)
+    }
+
+    @Test
     fun startingAgainUsesNoMicrophoneThatWasNotAllowedAtTheStart() = sessionTest {
         settings.value = settings.value.copy(recordSound = false)
         toRecording()

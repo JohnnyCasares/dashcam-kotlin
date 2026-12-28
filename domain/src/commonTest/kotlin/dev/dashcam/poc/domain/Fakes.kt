@@ -41,7 +41,11 @@ class FakeVideoRecorder(private val calls: MutableList<String> = mutableListOf()
         calls += "closeCamera"
     }
 
-    override fun start(draft: RecordingDraft, withAudio: Boolean, clipLength: Duration?) {
+    /** Whether each of [started] began muted. */
+    val startedMuted = mutableListOf<Boolean>()
+
+    override fun start(draft: RecordingDraft, withAudio: Boolean, isMuted: Boolean, clipLength: Duration?) {
+        startedMuted += isMuted
         clipLengths += clipLength
         started += draft.id to withAudio
         calls += "recorder.start"

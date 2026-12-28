@@ -368,7 +368,7 @@ class CameraXVideoRecorder(
         _previewStream.value = null
     }
 
-    override fun start(draft: RecordingDraft, withAudio: Boolean, clipLength: Duration?) {
+    override fun start(draft: RecordingDraft, withAudio: Boolean, isMuted: Boolean, clipLength: Duration?) {
         val open = camera
         if (open == null) {
             emit(RecorderEvent.Finished(draft.id, FinishCause.SourceLost))
@@ -377,7 +377,7 @@ class CameraXVideoRecorder(
         this.clipLength = overrides.clipLength ?: clipLength
         splittingMuxer = null
         try {
-            activeRecording = ActiveRecording(draft.id, open, startRecording(open, draft, withAudio))
+            activeRecording = ActiveRecording(draft.id, open, startRecording(open, draft, withAudio, isMuted))
             unseenPreview.onRecordingStarted()
         } catch (e: IOException) {
             reportStartFailure(draft, e)
@@ -777,12 +777,17 @@ class CameraXVideoRecorder(
         }
     }
 
-    private fun startRecording(open: OpenCamera, draft: RecordingDraft, withAudio: Boolean): Recording {
+    private fun startRecording(
+        open: OpenCamera,
+        draft: RecordingDraft,
+        withAudio: Boolean,
+        isMuted: Boolean,
+    ): Recording {
         val output = FileOutputOptions.Builder(files.pending(draft.id)).build()
         val pending = open.videoCapture.output.prepareRecording(context, output)
         val canRecordAudio = withAudio &&
             context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        if (canRecordAudio) pending.withAudioEnabled()
+        if (canRecordAudio) pending.withAudioEnabled(isMuted)
 
         var lastProgressMs = 0L
         val sound = SoundReports()

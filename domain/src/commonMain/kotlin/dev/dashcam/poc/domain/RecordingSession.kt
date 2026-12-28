@@ -65,6 +65,11 @@ class RecordingSession(
         val waitingClips = mutableSetOf<String>()
         var isAnySaved = false
         var isRecorderStarted = false
+
+        /**
+         * When it began. A recording that starts again has sound for the same reason: only then does Android let it use
+         * the microphone behind another app.
+         */
         var wasSoundWanted = false
         var background = Background.NotRequested
         var nextStorageCheckMs = STORAGE_CHECK_INTERVAL_MS
@@ -368,19 +373,21 @@ class RecordingSession(
             return
         }
         awaitCamera(current)
-        if (!current.isFinishing) startRecorder(current, draft, wantsSound && settings.value.recordSound)
+        if (current.isFinishing) return
+        current.wasSoundWanted = wantsSound && settings.value.recordSound
+        startRecorder(current, draft)
     }
 
-    private fun startRecorder(current: Attempt, draft: RecordingDraft, wantsSound: Boolean) {
+    private fun startRecorder(current: Attempt, draft: RecordingDraft) {
         current.isRecorderStarted = true
-        current.wasSoundWanted = wantsSound
         val clipLength = settings.value.clipLength.duration
         _state.value = _state.value.copy(
             currentTripId = draft.tripId,
             recordingStartMs = draft.startMs,
             isOneFile = clipLength == null,
         )
-        recorder.start(draft, current.canRecordSound && wantsSound, clipLength)
+        val withAudio = current.canRecordSound && current.wasSoundWanted
+        recorder.start(draft, withAudio, isMuted = !settings.value.recordSound, clipLength)
     }
 
     private fun expectStart(current: Attempt) = startTimeout(START_TIMEOUT) {
@@ -434,8 +441,7 @@ class RecordingSession(
         }
         current.draft = draft
         current.openClips += draft
-        // Without it in the first place, Android would not let this one use the microphone behind another app.
-        startRecorder(current, draft, current.wasSoundWanted && settings.value.recordSound)
+        startRecorder(current, draft)
     }
 
     /** The user could start before it was known that the camera is not ready after all. */

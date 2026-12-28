@@ -95,7 +95,7 @@ class FakeVideoRecorder : VideoRecorder {
         isOpen = false
     }
 
-    override fun start(draft: RecordingDraft, withAudio: Boolean, clipLength: Duration?) {
+    override fun start(draft: RecordingDraft, withAudio: Boolean, isMuted: Boolean, clipLength: Duration?) {
         draftId = draft.id
         recordingWithAudio = withAudio
         channel.trySend(RecorderEvent.Started(draft.id, if (withAudio) RecordedSound.On else RecordedSound.NoTrack))
