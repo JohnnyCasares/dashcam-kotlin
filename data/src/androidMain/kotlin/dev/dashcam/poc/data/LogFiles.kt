@@ -77,6 +77,8 @@ internal class LogFiles(
     /** Null if there is none. */
     suspend fun read(tripId: Long): String? = locked { file(tripId).takeIf { it.isFile }?.readText() }
 
+    suspend fun sizeBytes(): Long = locked { directory.listFiles().orEmpty().sumOf { it.length() } }
+
     private fun file(tripId: Long) = File(directory, "$tripId.$extension")
 
     private suspend fun <T> locked(action: () -> T): T = withContext(io) { mutex.withLock { action() } }

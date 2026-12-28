@@ -2,7 +2,7 @@
 
 Extends the earlier plans; what is not mentioned stays. A **saved moment** is a point in time that must not be lost: the clips around it are kept, so that no clean-up deletes them. The user saves one with a button. Colmena can also do it by itself after a hard impact, if the user turns that on. **Moments saved with the button are kept until the user decides otherwise. Of those saved by itself, only the newest 10 that nobody has looked at stay protected, fewer if storage runs low (section 3).**
 
-That last limit is **not decided yet**. Until it is, only steps 1 to 4 are built.
+That limit is decided. Steps 1 to 4 are built. Step 5 is replaced by the impact test of [plan v12](PLAN-V12.md).
 
 The recording already exists, so nothing has to be recorded "before and after". A moment is a mark, and a lock on the clips that contain it. Both must work with another app in front: the main case is navigation on the screen and Colmena behind it.
 
@@ -159,8 +159,6 @@ Under the switch, always visible, not behind a link:
 
 > **Save after a hard impact.** If the phone feels a hard impact while recording, Colmena keeps the clips around it. Look at them soon: only the newest 10 stay protected, fewer if storage runs low. It will miss some crashes, and it can react to other things, such as a dropped phone. **It never calls for help and tells nobody.** In an emergency, call the emergency number yourself.
 
-The sentence that begins with "Look at them soon" depends on the limit, which is not decided yet.
-
 Never used, in the app, on its pages or in a store: "crash detection", "detects crashes", "safety", "protects you".
 
 ## 6. What is not known
@@ -201,7 +199,7 @@ Steps 1 to 4 are built, step 3 without the writing through.
 | 3 | After an interruption: recover, lock, clean up. Writing the open clip through after a mark, if it causes no pause | The second part would protect the video itself when the power fails |
 | 4 | `ImpactDetector` with its tests. Nothing uses it yet | |
 | 5 | Only watching: with the battery and heat log on, the log gets the strongest jolt and the largest change of speed of every 30 seconds, and whether the rule would have acted. Changes the rule of plan v9 that the log uses no sensor, so its text in the settings changes too | Data from normal drives. Takes the longest |
-| 6 | The setting, the limits of section 3, "cut off", and the notice at the next opening | Only after step 5 has met the aim and the limit is decided |
+| 6 | The setting, the limits of section 3, "cut off", and the notice at the next opening | Only after the impact test of plan v12 has met the aim |
 | 7 | A tile in Android's quick settings: one swipe and one tap from any app | Optional |
 | 8 | Short file for sharing | Optional |
 

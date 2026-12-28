@@ -75,6 +75,8 @@ data class AppSettings(
     val logTrips: Boolean = false,
     /** Battery, heat and gaps between clips, for trying the app out. */
     val logPhone: Boolean = false,
+    /** Notes what the app would take for an impact, and does nothing else. */
+    val testsImpacts: Boolean = false,
 )
 
 interface SettingsRepository {
@@ -106,6 +108,8 @@ interface SettingsRepository {
     suspend fun setLogTrips(logTrips: Boolean)
 
     suspend fun setLogPhone(logPhone: Boolean)
+
+    suspend fun setTestsImpacts(testsImpacts: Boolean)
 }
 
 interface CameraCapabilities {

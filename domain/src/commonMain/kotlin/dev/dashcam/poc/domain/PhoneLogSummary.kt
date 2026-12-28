@@ -20,6 +20,8 @@ data class PhoneLogSummary(
     val picturesPerSecond: Double?,
     /** Null where the camera decides, and in older logs. */
     val wantedPicturesPerSecond: Int?,
+    /** The impact test was on for all of it or a part. */
+    val testedImpacts: Boolean,
     /** False if the app was ended during the recording, or the log turned off. */
     val hasEnd: Boolean,
 )
@@ -73,6 +75,7 @@ fun List<PhoneLogRow>.summary(): PhoneLogSummary? {
         behindMs = recording.durationWhere(isAppInFront = false),
         picturesPerSecond = picturesPerSecond(mapNotNull { it.clip }),
         wantedPicturesPerSecond = recording.firstNotNullOfOrNull { it.camera.wantedPicturesPerSecond },
+        testedImpacts = recording.any { it.testsImpacts == true },
         hasEnd = recording.last().event == PhoneLogEvent.Stop,
     )
 }

@@ -1,5 +1,7 @@
 package dev.dashcam.poc.domain
 
+import kotlin.time.Duration
+import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -9,8 +11,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlin.time.Duration
-import kotlin.time.Instant
 
 class FakeVideoRecorder(private val calls: MutableList<String> = mutableListOf()) : VideoRecorder {
     private val channel = Channel<RecorderEvent>(Channel.UNLIMITED)
@@ -210,6 +210,7 @@ class FakeSettingsRepository(
     override suspend fun setRecordSound(recordSound: Boolean) = error("not expected")
     override suspend fun setLogTrips(logTrips: Boolean) = error("not expected")
     override suspend fun setLogPhone(logPhone: Boolean) = error("not expected")
+    override suspend fun setTestsImpacts(testsImpacts: Boolean) = error("not expected")
     override suspend fun setVideoQuality(quality: VideoQuality) = error("not expected")
     override suspend fun setZoom(zoom: Zoom) = error("not expected")
     override suspend fun setCameraMode(mode: CameraMode) = error("not expected")
@@ -497,6 +498,78 @@ class FakePhoneLogStore : PhoneLogStore {
         logs -= tripId
         load()
         return true
+    }
+}
+
+/** Gives what the test sends, and knows whether anybody listens. */
+class FakeAccelerationSource(
+    override val sensor: AccelerationSensor? = AccelerationSensor("Test sensor", range = 16f),
+) : AccelerationSource {
+    private var channel = Channel<Acceleration>(Channel.UNLIMITED)
+    var error: Throwable? = null
+    var listeners = 0
+        private set
+
+    override fun values(): Flow<Acceleration> = flow {
+        error?.let { throw it }
+        channel = Channel(Channel.UNLIMITED)
+        listeners++
+        try {
+            emitAll(channel.receiveAsFlow())
+        } finally {
+            listeners--
+        }
+    }
+
+    fun send(values: List<Acceleration>) = values.forEach { channel.trySend(it) }
+
+    fun fail(error: Throwable) {
+        channel.close(error)
+    }
+
+    override fun timeMs(tripId: Long, timeNs: Long) = tripId + timeNs / 1_000_000
+}
+
+/** Keeps the logs in memory, with the same rules. */
+class FakeImpactLogStore : ImpactLogStore {
+    override val trips = MutableStateFlow<Set<Long>?>(null)
+    val logs = mutableMapOf<Long, String>()
+    var error: Throwable? = null
+
+    /** Of other trips. */
+    var otherBytes = 0L
+    var appendCount = 0
+
+    override suspend fun load() {
+        trips.value = logs.keys.toSet()
+    }
+
+    override suspend fun append(tripId: Long, head: String, lines: String) {
+        error?.let { throw it }
+        appendCount++
+        logs[tripId] = (logs[tripId] ?: head) + lines
+        load()
+    }
+
+    override suspend fun read(tripId: Long) = logs[tripId]
+    override suspend fun sizeBytes(): Long = otherBytes + logs.values.sumOf { it.length }
+
+    override suspend fun delete(tripId: Long): Boolean {
+        logs -= tripId
+        load()
+        return true
+    }
+}
+
+class FakeImpactTotals : ImpactTotalsStore {
+    override val totals = MutableStateFlow(ImpactTotals())
+
+    override fun add(listenedMs: Long, reactions: Int) {
+        totals.value = ImpactTotals(totals.value.listenedMs + listenedMs, totals.value.reactions + reactions)
+    }
+
+    override fun clear() {
+        totals.value = ImpactTotals()
     }
 }
 

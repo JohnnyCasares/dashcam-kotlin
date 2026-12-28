@@ -9,6 +9,7 @@ import dev.dashcam.poc.domain.CoolLevel
 import dev.dashcam.poc.domain.CoolRate
 import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.HeatStatus
+import dev.dashcam.poc.domain.ImpactTotals
 import dev.dashcam.poc.domain.LowPictureRate
 import dev.dashcam.poc.domain.MomentCause
 import dev.dashcam.poc.domain.MomentState
@@ -129,7 +130,7 @@ object Strings {
     const val LOG_PHONE_TEXT =
         "For trying the app out. While you record, saves about twice a minute how battery, charger, temperature and " +
             "free space are, how bright the screen is, whether screen and sound are on and Colmena is on the screen, " +
-            "and how the clips are recorded. Also your phone model and the recording settings. No location. Stays on " +
+            "how the clips are recorded, and whether the impact test is on. Also your phone model and the recording settings. No location. Stays on " +
             "this phone."
     const val BATTERY = "Battery"
     const val BATTERY_USE = "Battery use"
@@ -166,11 +167,33 @@ object Strings {
     const val SHARE_PHONE_LOG_TITLE = "Share this battery log?"
     const val SHARE_PHONE_LOG_DETAILS =
         "The file shows your phone model, the versions of Android and Colmena, when you recorded and with which " +
-            "settings, when the screen, the charger, the sound and the trip log were on, when Colmena was on the " +
-            "screen, and how battery, temperature, brightness, free space and the clips did. No location, picture or " +
+            "settings, when the screen, the charger, the sound, the trip log and the impact test were on, when Colmena was on " +
+            "the screen, and how battery, temperature, brightness, free space and the clips did. No location, picture or " +
             "sound."
     const val DELETE_PHONE_LOG = "Delete battery log"
     const val DELETE_PHONE_LOG_TITLE = "Delete this battery log?"
+    const val IMPACT_TEST = "Impact test"
+    const val TEST_IMPACTS = "Test for impacts"
+    const val TEST_IMPACTS_TITLE = "Turn on the impact test?"
+    const val IMPACT_TEST_TEXT =
+        "For trying the app out. While you record, Colmena notes when it would have taken a jolt for a hard impact, and " +
+            "how strong the jolt was."
+
+    /** In bold. */
+    const val IMPACT_TEST_ONLY =
+        "This is only a test. It does not call for help, tells nobody, shows no alarm and protects no video."
+    val IMPACT_TEST_LIMITS get() =
+        "It misses impacts, also hard ones, and it notes harmless jolts. In an emergency, call the emergency number " +
+            "yourself. To protect a video, use \"$SAVE_MOMENT\"."
+    const val IMPACT_TEST_COST =
+        "No location. Stays on this phone. Uses more battery; how much has not been measured yet."
+    const val IMPACT_LOGS_FULL =
+        "The logs of this test have reached 20 MB. New jolts are still noted, but without their course. To make room, " +
+            "delete some of these logs on the pages of your trips."
+    const val COUNT_AGAIN = "Start counting again"
+    const val COUNT_AGAIN_TITLE = "Start counting again?"
+    const val COUNT_AGAIN_DETAILS = "The hours and the number begin at zero. The logs of your trips stay."
+    const val IMPACTS_WERE_TESTED = "The impact test was on. It uses battery too."
     const val CLIP_LENGTH = "Clip length"
     const val CLIP_LENGTH_TEXT = "Long recordings are saved as several files, without gaps."
     const val DELETE_OLD = "Delete old videos"
@@ -478,6 +501,15 @@ object Strings {
     }
 
     fun sizePerHour(size: String) = "About $size per hour"
+
+    fun impactTotals(totals: ImpactTotals): String {
+        val listened = "Listened for ${formatApproximateDuration(totals.listenedMs)}."
+        return when (totals.reactions) {
+            0 -> "$listened It would not have reacted."
+            1 -> "$listened It would have reacted once."
+            else -> "$listened It would have reacted ${totals.reactions} times."
+        }
+    }
 
     fun roomFor(duration: String) = "Room for about $duration"
 

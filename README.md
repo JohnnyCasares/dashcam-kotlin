@@ -49,6 +49,8 @@ the shared code already compiles for iOS, but there is no iOS app yet.
   moves. The trip then shows its route as a line, distance, duration, average and top speed. More [below](#trip-log).
 - **Battery and heat log**, off until you turn it on in Settings: how battery, temperature and free space changed during a
   recording, and how large the gaps between the clips are. For trying the app out. More [below](#battery-and-heat-log).
+- **Impact test**, off until you turn it on in Settings: while you record, the app notes when it would have taken a jolt
+  for a hard impact. **Only a test: it does not call for help and protects no video.** More [below](#impact-test).
 - When nothing is being recorded, leaving the app releases the camera.
 
 The design and the reasons behind it are in [docs/PLAN.md](docs/PLAN.md) and, for background
@@ -56,7 +58,8 @@ recording and settings, [docs/PLAN-V2.md](docs/PLAN-V2.md), which wins where the
 recording with both cameras are in [docs/PLAN-V3.md](docs/PLAN-V3.md), clips, trips and clean-up in
 [docs/PLAN-V5.md](docs/PLAN-V5.md), the trip log in [docs/PLAN-V7.md](docs/PLAN-V7.md), and the battery and heat log in
 [docs/PLAN-V9.md](docs/PLAN-V9.md). What is done against heat is in [docs/PLAN-V10.md](docs/PLAN-V10.md), and
-saved moments are in [docs/PLAN-V11.md](docs/PLAN-V11.md).
+saved moments are in [docs/PLAN-V11.md](docs/PLAN-V11.md). The front camera on a very hot phone and the impact test are in
+[docs/PLAN-V12.md](docs/PLAN-V12.md).
 
 ## Download
 
@@ -102,11 +105,31 @@ side, but only one of them can use the camera at a time.
   shows none for less than 30 minutes, because the battery level comes in whole percent only.
 - **What is stored:** one line about every 30 seconds, and at the start, at every new clip, when the screen or the charger is
   turned on or off, when you leave Colmena or come back, when Android warns of heat, when Colmena takes the phone to be
-  hotter or cooler than before, and at the end. It has no location,
+  hotter or cooler than before, and at the end. It also says whether the impact test was on. It has no location,
   picture or sound, is not part of backups, and stays in the app's private storage.
 - **Sharing** makes a CSV file, for a spreadsheet for example. It names your phone model, the versions of Android and
   Colmena, and when and with which settings you recorded.
 - **Deleting** works as with the trip log.
+
+## Impact test
+
+**This is only a test. It does not call for help, tells nobody, shows no alarm and protects no video.** It misses impacts,
+also hard ones, and it notes harmless jolts. In an emergency, call the emergency number yourself. To protect a video, use
+"Save moment".
+
+- **Off by default.** Turn it on under Settings, Test for impacts, at the end of the page. It needs no permission. It is
+  there to learn how often a rule for hard impacts would be wrong on normal drives.
+- **How it works:** while you record, also with the screen off, Colmena reads the acceleration sensor 100 times a second.
+  The rule reacts to a strong force that changes the speed of the phone by 8 km/h or more within 150 ms.
+- **What is stored:** when the rule would have reacted, how strong that was, and the acceleration from 5 seconds before to 3
+  seconds after. For jolts with at least half of that change of speed, one line, at most every 30 seconds. And how long it
+  has listened. No location, speed of the car, picture or sound. Not part of backups, only in the app's private storage.
+- **In Settings** you see for how many hours it has listened and how often it would have reacted, over all recordings.
+- **Limits:** the course of the acceleration is stored for 50 reactions in a recording, and until all these logs together
+  have 20 MB. The log goes with the last video of its trip.
+- **It uses more battery. How much is not measured yet.** That needs real drives, with "Log battery and heat" turned on too:
+  that log says whether the test was on.
+- An impact that cuts the power or ends the app within 3 seconds is not in the log.
 
 ## Modules
 

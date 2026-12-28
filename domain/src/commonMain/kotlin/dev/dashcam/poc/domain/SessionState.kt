@@ -25,6 +25,9 @@ data class SessionState(
 ) {
     val isStartingAgain: Boolean get() = restart != null
 
+    /** While a recording starts again, the car goes on. */
+    val isTripGoingOn: Boolean get() = phase is Phase.Recording || isStartingAgain
+
     /** How much of this trip is recorded. */
     val tripMs: Long get() = earlierMs + phase.recordedMs
 

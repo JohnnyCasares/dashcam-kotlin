@@ -1,7 +1,5 @@
 package dev.dashcam.poc.domain
 
-import kotlin.math.abs
-import kotlin.math.roundToInt
 import kotlin.time.Instant
 
 /** The file format. What is unknown stays empty. */
@@ -18,9 +16,9 @@ object PhoneLogCsv {
         Column("current_ua") { it.phone.currentMicroamperes },
         Column("power") { it.phone.power?.key },
         Column("charging") { it.phone.isCharging?.asNumber() },
-        Column("battery_temperature_c") { it.phone.temperature?.let { value -> decimal(value, digits = 1) } },
+        Column("battery_temperature_c") { it.phone.temperature?.let { value -> decimal(value.toDouble(), digits = 1) } },
         Column("heat_status") { it.phone.heat?.key },
-        Column("heat_headroom") { it.phone.headroom?.let { value -> decimal(value, digits = 2) } },
+        Column("heat_headroom") { it.phone.headroom?.let { value -> decimal(value.toDouble(), digits = 2) } },
         Column("app_cpu_ms") { it.phone.appProcessorMs },
         Column("free_storage_bytes") { it.phone.freeStorageBytes },
         Column("free_memory_bytes") { it.phone.freeMemoryBytes },
@@ -44,6 +42,7 @@ object PhoneLogCsv {
         Column("brightness_automatic") { it.phone.isBrightnessAutomatic?.asNumber() },
         Column("cool_level") { it.cool?.level?.number },
         Column("cool_reason") { it.cool?.reason?.key },
+        Column("impact_test") { it.testsImpacts?.asNumber() },
     )
 
     fun head(phone: PhoneDescription, setup: RecordingSetup, sizes: StreamSizes): String {
@@ -73,6 +72,7 @@ object PhoneLogCsv {
                 "wanted_pictures_per_second is empty when the camera decides.",
             "cool_level is how hot Colmena takes the phone to be, from 0 to 3, and cool_reason what said so. With " +
                 "cool mode automatic, a recording that begins at 2 or 3 uses fewer pictures per second, if the camera can.",
+            "impact_test is 1 while the impact test was turned on. It listens to a sensor and uses battery too.",
         )
         return lines.joinToString("") { "# ${it.replace(LINE_BREAKS, " ")}\n" } + columns.joinToString(",") { it.name } + "\n"
     }
@@ -141,20 +141,13 @@ object PhoneLogCsv {
             cool = CoolLevel.entries.find { "${it.number}" == text("cool_level") }?.let { level ->
                 CoolState(level, CoolReason.entries.find { it.key == text("cool_reason") })
             },
+            testsImpacts = flag("impact_test"),
         )
     }
 
     private fun text(size: PictureSize?) = size?.let { "${it.width}x${it.height}" } ?: "unknown"
 
     private fun Boolean.asNumber() = if (this) 1 else 0
-
-    private fun decimal(value: Float, digits: Int): String {
-        val factor = if (digits == 1) 10 else 100
-        val rounded = (value * factor).roundToInt()
-        val sign = if (rounded < 0) "-" else ""
-        val whole = abs(rounded)
-        return "$sign${whole / factor}.${(whole % factor).toString().padStart(digits, '0')}"
-    }
 
     private val LINE_BREAKS = Regex("[\\r\\n]+")
 }

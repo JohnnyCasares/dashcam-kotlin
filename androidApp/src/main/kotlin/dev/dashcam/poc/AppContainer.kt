@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.Environment
 import android.util.Log
 import android.view.accessibility.AccessibilityManager
+import dev.dashcam.poc.data.AndroidAccelerationSource
+import dev.dashcam.poc.data.AndroidImpactLogSharing
 import dev.dashcam.poc.data.AndroidLocationSource
 import dev.dashcam.poc.data.AndroidPermissionGateway
 import dev.dashcam.poc.data.AndroidPhoneLogSharing
@@ -12,12 +14,14 @@ import dev.dashcam.poc.data.AndroidTripLogSharing
 import dev.dashcam.poc.data.AndroidVideoInspector
 import dev.dashcam.poc.data.CameraXVideoRecorder
 import dev.dashcam.poc.data.DurationCache
+import dev.dashcam.poc.data.FileImpactLogStore
 import dev.dashcam.poc.data.FileMomentStore
 import dev.dashcam.poc.data.FilePhoneLogStore
 import dev.dashcam.poc.data.FileRecordingRepository
 import dev.dashcam.poc.data.FileTripLogStore
 import dev.dashcam.poc.data.LowRateResults
 import dev.dashcam.poc.data.PreferencesCleanupStore
+import dev.dashcam.poc.data.PreferencesImpactTotals
 import dev.dashcam.poc.data.PreferencesMomentNewsStore
 import dev.dashcam.poc.data.PreferencesSettingsRepository
 import dev.dashcam.poc.data.RecordingFiles
@@ -26,6 +30,8 @@ import dev.dashcam.poc.data.TripClock
 import dev.dashcam.poc.data.installedVersion
 import dev.dashcam.poc.domain.CoolSteps
 import dev.dashcam.poc.domain.HeatWatch
+import dev.dashcam.poc.domain.ImpactLogs
+import dev.dashcam.poc.domain.ImpactTest
 import dev.dashcam.poc.domain.MomentKeeper
 import dev.dashcam.poc.domain.Moments
 import dev.dashcam.poc.domain.Phase
@@ -124,6 +130,19 @@ class AppContainer(context: Context, limits: RecordingLimits, recorderOverrides:
     private val phoneLogStore = FilePhoneLogStore(File(context.noBackupFilesDir, "phone-logs"))
     private val phoneLogs =
         PhoneLogs(phoneLogStore, AndroidPhoneLogSharing(context), repository, session.state, scope, ::logPhoneLogProblem)
+    private val accelerationSource = AndroidAccelerationSource(context, tripClock)
+    private val impactLogStore = FileImpactLogStore(File(context.noBackupFilesDir, "impact-tests"))
+    private val impactTotals = PreferencesImpactTotals(preferences)
+    private val impactLogs = ImpactLogs(
+        impactLogStore,
+        impactTotals,
+        AndroidImpactLogSharing(context),
+        accelerationSource,
+        repository,
+        session.state,
+        scope,
+        ::logImpactTestProblem,
+    )
     val dependencies = AppDependencies(
         session,
         repository,
@@ -135,6 +154,7 @@ class AppContainer(context: Context, limits: RecordingLimits, recorderOverrides:
         tripLogger,
         tripLogs,
         phoneLogs,
+        impactLogs,
         momentKeeper,
         moments.byTrip,
         heatWatch.state,
@@ -156,6 +176,19 @@ class AppContainer(context: Context, limits: RecordingLimits, recorderOverrides:
             phoneLogStore,
             scope,
             ::logPhoneLogProblem,
+        )
+        ImpactTest(
+            session.state,
+            settings.settings,
+            accelerationSource,
+            impactLogStore,
+            impactTotals,
+            phoneMonitor,
+            repository::freeBytes,
+            limits.minFreeToContinue,
+            scope,
+            Dispatchers.Default,
+            ::logImpactTestProblem,
         )
         extension?.start(repository, session.state, settings.settings, tripLogs.finished)
         scope.launch { logSession() }
@@ -192,6 +225,10 @@ class AppContainer(context: Context, limits: RecordingLimits, recorderOverrides:
 
     private fun logPhoneLogProblem(problem: Throwable) {
         Log.w(TAG, "The battery log has a problem: ${problem::class.simpleName}")
+    }
+
+    private fun logImpactTestProblem(problem: Throwable) {
+        Log.w(TAG, "The impact test has a problem: ${problem::class.simpleName}")
     }
 
     private fun logMomentProblem(problem: Throwable) {

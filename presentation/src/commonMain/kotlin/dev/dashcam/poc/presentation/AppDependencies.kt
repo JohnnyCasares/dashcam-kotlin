@@ -4,6 +4,7 @@ import dev.dashcam.poc.domain.CameraCapabilities
 import dev.dashcam.poc.domain.CoolLevel
 import dev.dashcam.poc.domain.CoolState
 import dev.dashcam.poc.domain.Moment
+import dev.dashcam.poc.domain.ImpactLogs
 import dev.dashcam.poc.domain.MomentKeeper
 import dev.dashcam.poc.domain.PermissionGateway
 import dev.dashcam.poc.domain.PhoneLogs
@@ -29,6 +30,7 @@ class AppDependencies(
     val tripLogger: TripLogger,
     val tripLogs: TripLogs,
     val phoneLogs: PhoneLogs,
+    val impactLogs: ImpactLogs,
     val momentKeeper: MomentKeeper,
     /** The saved moments of each trip, oldest first. */
     val moments: Flow<Map<Long, List<Moment>>>,

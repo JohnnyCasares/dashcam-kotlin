@@ -130,6 +130,8 @@ data class PhoneLogRow(
     val locationIntervalMs: Long? = null,
     /** Null if the phone was not watched. */
     val cool: CoolState? = null,
+    /** The impact test uses battery too. Null in logs that are older than this. */
+    val testsImpacts: Boolean? = null,
 )
 
 /** What stays the same during a recording. */

@@ -178,38 +178,40 @@ class ImpactDetector {
 
     private fun length(x: Float, y: Float, z: Float) = sqrt(x * x + y * y + z * z)
 
-    private companion object {
-        const val MS = 1_000_000L
-        const val SECOND = 1_000 * MS
+    companion object {
+        private const val MS = 1_000_000L
+        private const val SECOND = 1_000 * MS
+
+        /** Values further apart say nothing about the time between them. */
+        internal const val MAX_GAP_NS = 50 * MS
 
         /** Ten seconds at 200 values a second. From a faster sensor it holds less, which is still enough. */
-        const val CAPACITY = 2_000
+        private const val CAPACITY = 2_000
 
-        const val WINDOW_NS = 150 * MS
+        private const val WINDOW_NS = 150 * MS
 
         /** 1 km/h, as acceleration in g times nanoseconds. */
-        const val G_NS_PER_KMH = 1 / 3.6 / 9.80665 * SECOND
-        const val MIN_CHANGE_G_NS = 8 / 3.6 / 9.80665 * SECOND
-        const val MIN_STRONG_NS = 40 * MS
+        private const val G_NS_PER_KMH = 1 / 3.6 / 9.80665 * SECOND
+        private const val MIN_CHANGE_G_NS = 8 / 3.6 / 9.80665 * SECOND
+        private const val MIN_STRONG_NS = 40 * MS
 
         /** In g, without gravity. */
-        const val MIN_FORCE = 2f
+        private const val MIN_FORCE = 2f
 
         /** In g, with gravity. Turning the phone changes the force without gravity, but not this. */
-        const val MIN_TOTAL = 2.2f
+        private const val MIN_TOTAL = 2.2f
 
-        const val GRAVITY_NS = 10 * SECOND
-        const val GRAVITY_VALID_NS = SECOND / 2
-        const val MIN_KNOWN_NS = 2 * SECOND
-        const val MAX_GAP_NS = 50 * MS
+        private const val GRAVITY_NS = 10 * SECOND
+        private const val GRAVITY_VALID_NS = SECOND / 2
+        private const val MIN_KNOWN_NS = 2 * SECOND
 
-        const val MAX_WEIGHTLESS = 0.3f
-        const val MIN_FALL_NS = 150 * MS
-        const val FALL_COUNTS_NS = SECOND
+        private const val MAX_WEIGHTLESS = 0.3f
+        private const val MIN_FALL_NS = 150 * MS
+        private const val FALL_COUNTS_NS = SECOND
 
-        const val STOOD_NS = 300 * SECOND
-        const val MAX_POSITION_GAP_NS = 10 * SECOND
+        private const val STOOD_NS = 300 * SECOND
+        private const val MAX_POSITION_GAP_NS = 10 * SECOND
 
-        const val PAUSE_NS = SECOND
+        private const val PAUSE_NS = SECOND
     }
 }

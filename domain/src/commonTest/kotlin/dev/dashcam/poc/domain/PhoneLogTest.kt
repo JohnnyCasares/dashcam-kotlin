@@ -59,6 +59,7 @@ class PhoneLogTest {
             camera = CameraFigures(PreviewUse.Hidden, pictures = 1_830, wantedPicturesPerSecond = 15),
             locationIntervalMs = 1_000,
             cool = CoolState(CoolLevel.Hot, CoolReason.Battery),
+            testsImpacts = true,
         )
         val empty = PhoneLogRow(start, PhoneLogEvent.Start, 0, null, false, PhoneFigures())
         val cool = empty.copy(cool = CoolState())

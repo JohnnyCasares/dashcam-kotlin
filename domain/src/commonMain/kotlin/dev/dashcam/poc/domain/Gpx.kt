@@ -1,7 +1,5 @@
 package dev.dashcam.poc.domain
 
-import kotlin.math.abs
-import kotlin.math.roundToLong
 import kotlin.time.Instant
 
 /**
@@ -65,13 +63,4 @@ object Gpx {
     private val SPEED = Regex("<tpx:speed>([0-9.]+)</tpx:speed>")
     private val ACCURACY = Regex("<log:accuracy>([0-9.]+)</log:accuracy>")
     private val SATELLITE_TIME = Regex("<log:satellite-time>([^<]+)</log:satellite-time>")
-
-    /** Never with an exponent, which the format does not allow. */
-    private fun decimal(value: Double, digits: Int): String {
-        var factor = 1L
-        repeat(digits) { factor *= 10 }
-        val scaled = (value * factor).roundToLong()
-        val sign = if (scaled < 0) "-" else ""
-        return "$sign${abs(scaled) / factor}.${(abs(scaled) % factor).toString().padStart(digits, '0')}"
-    }
 }

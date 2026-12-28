@@ -109,6 +109,17 @@ class PhoneLoggerTest {
     }
 
     @Test
+    fun tellsWhetherTheImpactTestWasOn() = loggerTest {
+        record(0)
+        settings.value = settings.value.copy(testsImpacts = true)
+        record(30_000)
+        stop(31_000)
+        assertEquals(listOf(false, true, true), rows().map { it.testsImpacts })
+        assertEquals(true, rows().summary()?.testedImpacts)
+        assertEquals(false, rows().take(1).summary()?.testedImpacts)
+    }
+
+    @Test
     fun doesNothingUnlessWanted() = loggerTest {
         settings.value = AppSettings()
         record(0)

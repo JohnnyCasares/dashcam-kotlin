@@ -6,6 +6,7 @@ import dev.dashcam.poc.domain.CameraMode
 import dev.dashcam.poc.domain.ClipLength
 import dev.dashcam.poc.domain.CoolChoice
 import dev.dashcam.poc.domain.DualLayout
+import dev.dashcam.poc.domain.ImpactTotals
 import dev.dashcam.poc.domain.OneFileNews
 import dev.dashcam.poc.domain.PictureRate
 import dev.dashcam.poc.domain.RetentionPeriod
@@ -60,6 +61,22 @@ class PreferencesSettingsRepositoryTest {
         repository.setLogPhone(true)
         assertTrue(repository.settings.value.logPhone)
         assertTrue(PreferencesSettingsRepository(preferences).settings.value.logPhone)
+        assertFalse(repository.settings.value.testsImpacts)
+        repository.setTestsImpacts(true)
+        assertTrue(repository.settings.value.testsImpacts)
+        assertTrue(PreferencesSettingsRepository(preferences).settings.value.testsImpacts)
+    }
+
+    @Test
+    fun whatTheImpactTestHasCountedSurvivesARestart() {
+        val totals = PreferencesImpactTotals(preferences)
+        assertEquals(ImpactTotals(), totals.totals.value)
+        totals.add(listenedMs = 600_000, reactions = 0)
+        totals.add(listenedMs = 0, reactions = 1)
+        assertEquals(ImpactTotals(600_000, 1), totals.totals.value)
+        assertEquals(ImpactTotals(600_000, 1), PreferencesImpactTotals(preferences).totals.value)
+        totals.clear()
+        assertEquals(ImpactTotals(), PreferencesImpactTotals(preferences).totals.value)
     }
 
     @Test
@@ -236,7 +253,7 @@ class PreferencesSettingsRepositoryTest {
     }
 }
 
-/** Only strings are supported, which is all the repository uses. */
+/** Only what the stores use is supported. */
 internal class InMemoryPreferences : SharedPreferences {
     private val values = mutableMapOf<String, Any?>()
 
@@ -246,8 +263,8 @@ internal class InMemoryPreferences : SharedPreferences {
     override fun edit(): SharedPreferences.Editor = Editor()
 
     override fun getStringSet(key: String, defValues: Set<String>?) = unsupported()
-    override fun getInt(key: String, defValue: Int) = unsupported()
-    override fun getLong(key: String, defValue: Long) = unsupported()
+    override fun getInt(key: String, defValue: Int) = values[key] as Int? ?: defValue
+    override fun getLong(key: String, defValue: Long) = values[key] as Long? ?: defValue
     override fun getFloat(key: String, defValue: Float) = unsupported()
     override fun getBoolean(key: String, defValue: Boolean) = values[key] as Boolean? ?: defValue
     override fun registerOnSharedPreferenceChangeListener(
@@ -268,8 +285,8 @@ internal class InMemoryPreferences : SharedPreferences {
         }
 
         override fun putStringSet(key: String, values: Set<String>?) = unsupported()
-        override fun putInt(key: String, value: Int) = unsupported()
-        override fun putLong(key: String, value: Long) = unsupported()
+        override fun putInt(key: String, value: Int) = apply { changes[key] = value }
+        override fun putLong(key: String, value: Long) = apply { changes[key] = value }
         override fun putFloat(key: String, value: Float) = unsupported()
         override fun putBoolean(key: String, value: Boolean) = apply { changes[key] = value }
         override fun remove(key: String) = unsupported()

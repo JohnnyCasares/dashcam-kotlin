@@ -171,6 +171,7 @@ class PhoneLogger(
             camera = cause.cameraFigures,
             locationIntervalMs = cause.locationIntervalMs,
             cool = cause.coolState,
+            testsImpacts = settings.value.testsImpacts,
         )
     }
 

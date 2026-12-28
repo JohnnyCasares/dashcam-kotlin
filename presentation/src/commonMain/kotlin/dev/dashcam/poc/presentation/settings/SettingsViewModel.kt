@@ -12,6 +12,7 @@ import dev.dashcam.poc.domain.ExpiredVideos
 import dev.dashcam.poc.domain.PermissionState
 import dev.dashcam.poc.domain.PermissionStatus
 import dev.dashcam.poc.domain.Phase
+import dev.dashcam.poc.domain.ImpactTotals
 import dev.dashcam.poc.domain.LowPictureRate
 import dev.dashcam.poc.domain.PictureRate
 import dev.dashcam.poc.domain.RetentionPeriod
@@ -170,6 +171,30 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
             ),
         )
 
+    private data class ImpactTestEdit(val isFull: Boolean = false, val question: ImpactTestQuestion? = null)
+
+    private val impactTestEdit = MutableStateFlow(ImpactTestEdit())
+
+    /** Null if the phone has no sensor for it. */
+    val impactTest: StateFlow<ImpactTestUiState?> =
+        if (!dependencies.impactLogs.canTest) {
+            MutableStateFlow(null)
+        } else {
+            combine(
+                dependencies.settings.settings,
+                dependencies.impactLogs.totals,
+                impactTestEdit,
+                ::toImpactTest,
+            ).stateIn(
+                viewModelScope,
+                SharingStarted.Eagerly,
+                toImpactTest(dependencies.settings.settings.value, dependencies.impactLogs.totals.value, impactTestEdit.value),
+            )
+        }
+
+    private fun toImpactTest(settings: AppSettings, totals: ImpactTotals, edit: ImpactTestEdit) =
+        ImpactTestUiState(settings.testsImpacts, totals, edit.isFull, edit.question)
+
     /** Call whenever the page appears: space and permissions change outside the app. */
     fun refresh() {
         canAsk = true
@@ -195,6 +220,16 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
             phone.update { it.copy(supportedQualities = supported) }
         }
         viewModelScope.launch { askForLowPictureRates() }
+        viewModelScope.launch {
+            val isFull = try {
+                dependencies.impactLogs.isFull()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+            impactTestEdit.update { it.copy(isFull = isFull) }
+        }
     }
 
     private suspend fun askForLowPictureRates() {
@@ -247,6 +282,29 @@ class SettingsViewModel(private val dependencies: AppDependencies) : ViewModel()
 
     fun setLogPhone(isOn: Boolean) {
         viewModelScope.launch { dependencies.settings.setLogPhone(isOn) }
+    }
+
+    /** Turning it on first says what it does not do. */
+    fun setTestsImpacts(isOn: Boolean) {
+        if (isOn) {
+            impactTestEdit.update { it.copy(question = ImpactTestQuestion.TurnOn) }
+        } else {
+            viewModelScope.launch { dependencies.settings.setTestsImpacts(false) }
+        }
+    }
+
+    fun askToCountAgain() = impactTestEdit.update { it.copy(question = ImpactTestQuestion.CountAgain) }
+
+    fun cancelImpactTest() = impactTestEdit.update { it.copy(question = null) }
+
+    fun confirmImpactTest() {
+        val question = impactTestEdit.value.question
+        cancelImpactTest()
+        when (question) {
+            ImpactTestQuestion.TurnOn -> viewModelScope.launch { dependencies.settings.setTestsImpacts(true) }
+            ImpactTestQuestion.CountAgain -> dependencies.impactLogs.clearTotals()
+            null -> Unit
+        }
     }
 
     fun confirmLogTrips() = changeLocationAccess { tripLogSwitch.confirm() }

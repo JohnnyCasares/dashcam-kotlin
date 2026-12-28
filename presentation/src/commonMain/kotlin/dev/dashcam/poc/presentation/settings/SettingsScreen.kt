@@ -61,6 +61,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val impactTest by viewModel.impactTest.collectAsStateWithLifecycle()
     LifecycleResumeEffect(viewModel) {
         viewModel.refresh()
         onPauseOrDispose {}
@@ -88,6 +89,8 @@ fun SettingsScreen(
             onCancel = viewModel::cancelLogTrips,
         )
     }
+
+    impactTest?.question?.let { ImpactTestDialog(it, viewModel) }
 
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         TopBar(title = Strings.SETTINGS, onBack = onBack)
@@ -127,6 +130,7 @@ fun SettingsScreen(
                     Detail(Strings.LOG_PHONE_TEXT)
                 }
             }
+            impactTest?.let { impactTestSection(it, viewModel) }
             if (state.notificationsOff) {
                 item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle(Strings.NOTIFICATION_SECTION) }
                 item(span = { GridItemSpan(maxLineSpan) }) {
@@ -217,7 +221,7 @@ private fun LazyGridScope.tripLogSection(tripLog: TripLogSettingUiState, note: S
 
 /** The whole card is the switch, except for the [button], if there is one. */
 @Composable
-private fun SwitchCard(
+internal fun SwitchCard(
     title: String,
     isOn: Boolean,
     onChange: (Boolean) -> Unit,

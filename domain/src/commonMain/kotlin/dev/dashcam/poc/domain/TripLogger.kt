@@ -72,9 +72,6 @@ class TripLogger(
         access.value = currentAccess()
     }
 
-    /** While a recording starts again, the car goes on, and so does the line on the map. */
-    private val SessionState.isTripGoingOn get() = phase is Phase.Recording || isStartingAgain
-
     /** Curves get a little shorter on a warm phone, but nothing is missing. */
     private fun intervalFor(level: CoolLevel) = if (level >= CoolLevel.Warm) INTERVAL_WHEN_WARM_MS else INTERVAL_MS
 

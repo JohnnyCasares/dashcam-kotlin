@@ -1,5 +1,6 @@
 package dev.dashcam.poc.presentation
 
+import dev.dashcam.poc.domain.AccelerationSensor
 import dev.dashcam.poc.domain.AppPermission
 import dev.dashcam.poc.domain.AppSettings
 import dev.dashcam.poc.domain.CameraMode
@@ -8,15 +9,17 @@ import dev.dashcam.poc.domain.CoolChoice
 import dev.dashcam.poc.domain.CoolLevel
 import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.ExpiredVideos
+import dev.dashcam.poc.domain.ImpactTest
+import dev.dashcam.poc.domain.ImpactTotals
+import dev.dashcam.poc.domain.LowPictureRate
+import dev.dashcam.poc.domain.Notice
 import dev.dashcam.poc.domain.PermissionStatus.Denied
 import dev.dashcam.poc.domain.PermissionStatus.Granted
 import dev.dashcam.poc.domain.PermissionStatus.PermanentlyDenied
-import dev.dashcam.poc.domain.LowPictureRate
 import dev.dashcam.poc.domain.PictureRate
 import dev.dashcam.poc.domain.RateObstacle
 import dev.dashcam.poc.domain.RecordingLimits
 import dev.dashcam.poc.domain.RecordingSession
-import dev.dashcam.poc.domain.Notice
 import dev.dashcam.poc.domain.RetentionPeriod
 import dev.dashcam.poc.domain.RetentionUnit
 import dev.dashcam.poc.domain.SpaceNews
@@ -28,6 +31,8 @@ import dev.dashcam.poc.domain.WhenFull
 import dev.dashcam.poc.domain.Zoom
 import dev.dashcam.poc.presentation.settings.CamerasUiState
 import dev.dashcam.poc.presentation.settings.CoolUiState
+import dev.dashcam.poc.presentation.settings.ImpactTestQuestion
+import dev.dashcam.poc.presentation.settings.ImpactTestUiState
 import dev.dashcam.poc.presentation.settings.PictureRateUiState
 import dev.dashcam.poc.presentation.settings.QualitySupport
 import dev.dashcam.poc.presentation.settings.RetentionChoice
@@ -35,6 +40,14 @@ import dev.dashcam.poc.presentation.settings.SettingsViewModel
 import dev.dashcam.poc.presentation.settings.SoundUiState
 import dev.dashcam.poc.presentation.settings.TripLogProblem
 import dev.dashcam.poc.presentation.settings.TripLogSettingUiState
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.days
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -46,14 +59,6 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.days
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsViewModelTest {
@@ -63,6 +68,9 @@ class SettingsViewModelTest {
     private val capabilities = FakeCameraCapabilities()
     private val permissions = FakePermissionGateway(permissions())
     private val location = FakeLocationSource()
+    private val impactLogStore = FakeImpactLogStore()
+    private val impactTotals = FakeImpactTotals()
+    private var impactSensor: AccelerationSensor? = AccelerationSensor("Sensor", range = 16f)
     private val dispatcher = UnconfinedTestDispatcher()
 
     @BeforeTest
@@ -93,6 +101,7 @@ class SettingsViewModelTest {
                 tripLogger(session, settings, permissions, test.backgroundScope, location),
                 tripLogs(repository, session.state, test.backgroundScope),
                 phoneLogs(repository, session.state, test.backgroundScope),
+                impactLogs(repository, session.state, test.backgroundScope, impactLogStore, impactTotals, impactSensor),
                 momentKeeper(session, repository, cleanup, test.backgroundScope),
                 moments = emptyFlow(),
                 cool = MutableStateFlow(null),
@@ -109,6 +118,53 @@ class SettingsViewModelTest {
 
     private fun Harness.tripLog(isOn: Boolean, problem: TripLogProblem? = null, needsPhoneSettings: Boolean = false) =
         assertEquals(TripLogSettingUiState(isOn, isExplained = false, problem, needsPhoneSettings), state.tripLog)
+
+    @Test
+    fun theImpactTestIsOffAndTurnedOnOnlyAfterAQuestionEachTime() = settingsTest {
+        val off = ImpactTestUiState(isOn = false, ImpactTotals(), isFull = false, question = null)
+        assertEquals(off, viewModel.impactTest.value)
+        repeat(2) {
+            viewModel.setTestsImpacts(true)
+            assertEquals(off.copy(question = ImpactTestQuestion.TurnOn), viewModel.impactTest.value)
+            viewModel.cancelImpactTest()
+            assertEquals(off, viewModel.impactTest.value)
+            viewModel.setTestsImpacts(true)
+            viewModel.confirmImpactTest()
+            assertEquals(off.copy(isOn = true), viewModel.impactTest.value)
+            viewModel.setTestsImpacts(false)
+            assertEquals(off, viewModel.impactTest.value)
+        }
+    }
+
+    @Test
+    fun theImpactTestCountsAgainOnlyAfterAQuestion() = settingsTest {
+        val counted = ImpactTotals(listenedMs = 12 * 3_600_000L, reactions = 2)
+        impactTotals.add(counted.listenedMs, counted.reactions)
+        assertEquals("Listened for 12 h. It would have reacted 2 times.", Strings.impactTotals(counted))
+        viewModel.askToCountAgain()
+        viewModel.cancelImpactTest()
+        assertEquals(counted, viewModel.impactTest.value?.totals)
+        viewModel.askToCountAgain()
+        viewModel.confirmImpactTest()
+        assertEquals(ImpactTotals(), viewModel.impactTest.value?.totals)
+        assertEquals(false, viewModel.impactTest.value?.isOn)
+    }
+
+    @Test
+    fun saysWhenTheLogsOfTheImpactTestAreFull() = settingsTest {
+        impactLogStore.size = ImpactTest.MAX_BYTES
+        viewModel.refresh()
+        assertEquals(true, viewModel.impactTest.value?.isFull)
+        impactLogStore.size = null
+        viewModel.refresh()
+        assertEquals(false, viewModel.impactTest.value?.isFull, "Unknown is not full")
+    }
+
+    @Test
+    fun withoutASensorThereIsNoImpactTest() {
+        impactSensor = null
+        settingsTest { assertNull(viewModel.impactTest.value) }
+    }
 
     @Test
     fun coolModeSaysWhatItCanDoWithThisCamera() = settingsTest {

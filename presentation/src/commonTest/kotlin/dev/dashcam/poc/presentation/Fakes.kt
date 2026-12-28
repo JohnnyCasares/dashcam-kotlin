@@ -1,5 +1,8 @@
 package dev.dashcam.poc.presentation
 
+import dev.dashcam.poc.domain.Acceleration
+import dev.dashcam.poc.domain.AccelerationSensor
+import dev.dashcam.poc.domain.AccelerationSource
 import dev.dashcam.poc.domain.AppPermission
 import dev.dashcam.poc.domain.AppSettings
 import dev.dashcam.poc.domain.BackgroundCapture
@@ -12,6 +15,11 @@ import dev.dashcam.poc.domain.CoolChoice
 import dev.dashcam.poc.domain.CoolLevel
 import dev.dashcam.poc.domain.DualLayout
 import dev.dashcam.poc.domain.FinishCause
+import dev.dashcam.poc.domain.ImpactLogSharing
+import dev.dashcam.poc.domain.ImpactLogStore
+import dev.dashcam.poc.domain.ImpactLogs
+import dev.dashcam.poc.domain.ImpactTotals
+import dev.dashcam.poc.domain.ImpactTotalsStore
 import dev.dashcam.poc.domain.LateCommit
 import dev.dashcam.poc.domain.LocationSource
 import dev.dashcam.poc.domain.LocationUpdate
@@ -27,9 +35,9 @@ import dev.dashcam.poc.domain.PermissionStatus
 import dev.dashcam.poc.domain.PhoneLogSharing
 import dev.dashcam.poc.domain.PhoneLogStore
 import dev.dashcam.poc.domain.PhoneLogs
+import dev.dashcam.poc.domain.PictureRate
 import dev.dashcam.poc.domain.RecordedSound
 import dev.dashcam.poc.domain.RecorderEvent
-import dev.dashcam.poc.domain.PictureRate
 import dev.dashcam.poc.domain.Recording
 import dev.dashcam.poc.domain.RecordingDraft
 import dev.dashcam.poc.domain.RecordingRepository
@@ -311,6 +319,65 @@ fun phoneLogs(
     sharing: PhoneLogSharing = FakePhoneLogSharing(),
 ) = PhoneLogs(store, sharing, repository, session, scope) { throw it }
 
+class FakeImpactLogStore : ImpactLogStore {
+    val logs = mutableMapOf<Long, String>()
+    override val trips = MutableStateFlow<Set<Long>?>(null)
+
+    /** Null if storage does not answer. */
+    var size: Long? = 0
+
+    override suspend fun load() {
+        trips.value = logs.keys.toSet()
+    }
+
+    override suspend fun append(tripId: Long, head: String, lines: String) = error("not expected")
+    override suspend fun read(tripId: Long) = logs[tripId]
+    override suspend fun sizeBytes(): Long = size ?: throw IllegalStateException("no storage")
+
+    override suspend fun delete(tripId: Long): Boolean {
+        logs -= tripId
+        load()
+        return true
+    }
+}
+
+class FakeImpactTotals : ImpactTotalsStore {
+    override val totals = MutableStateFlow(ImpactTotals())
+
+    override fun add(listenedMs: Long, reactions: Int) {
+        totals.value = ImpactTotals(totals.value.listenedMs + listenedMs, totals.value.reactions + reactions)
+    }
+
+    override fun clear() {
+        totals.value = ImpactTotals()
+    }
+}
+
+class FakeImpactLogSharing : ImpactLogSharing {
+    val shared = mutableListOf<String>()
+
+    override suspend fun share(tripId: Long, log: String) {
+        shared += log
+    }
+
+    override suspend fun clear() = Unit
+}
+
+private class FakeAccelerationSource(override val sensor: AccelerationSensor?) : AccelerationSource {
+    override fun values(): Flow<Acceleration> = error("not expected")
+    override fun timeMs(tripId: Long, timeNs: Long) = error("not expected")
+}
+
+fun impactLogs(
+    repository: RecordingRepository,
+    session: StateFlow<SessionState>,
+    scope: CoroutineScope,
+    store: ImpactLogStore = FakeImpactLogStore(),
+    totals: ImpactTotalsStore = FakeImpactTotals(),
+    sensor: AccelerationSensor? = null,
+    sharing: ImpactLogSharing = FakeImpactLogSharing(),
+) = ImpactLogs(store, totals, sharing, FakeAccelerationSource(sensor), repository, session, scope) { throw it }
+
 class FakeMomentStore : MomentStore {
     override val trips = MutableStateFlow<Set<Long>?>(null)
     val files = mutableMapOf<Long, String>()
@@ -408,6 +475,10 @@ class FakeSettingsRepository : SettingsRepository {
 
     override suspend fun setLogPhone(logPhone: Boolean) {
         settings.value = settings.value.copy(logPhone = logPhone)
+    }
+
+    override suspend fun setTestsImpacts(testsImpacts: Boolean) {
+        settings.value = settings.value.copy(testsImpacts = testsImpacts)
     }
 
     override suspend fun setZoom(zoom: Zoom) {

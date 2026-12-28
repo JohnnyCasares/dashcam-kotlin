@@ -212,7 +212,7 @@ One file per trip in `no_backup/impact-tests/`, like the other logs: private, in
 | Head | Versions of Colmena and Android, phone model, name and range of the sensor, values a second | Once, below 1 KB |
 | **The rule would have reacted** | Time in the trip, highest acceleration, change of speed, how long it was strong, **and every value from 5 seconds before to 3 seconds after, on three axes** | About 25 KB each |
 | Nearly: half of the change of speed or more, but no reaction | One line with the same figures, without the values. At most one every 30 seconds and 300 per trip; after that they are only counted, and the count is written at the end | About 60 bytes each, 18 KB at most |
-| How long it listened | One line every 10 minutes, and at the end | About 1 KB in 5 hours |
+| How long it listened | One line at the start, every 10 minutes, and at the end | About 1 KB in 5 hours |
 
 **Never written:** position, speed of the car, street, sound, picture. Whether the car had been standing for 5 minutes may be added as yes, no or unknown, if the trip log is on (step 11, optional). The rule then notes it, but does not leave anything out.
 
@@ -230,7 +230,8 @@ One file per trip in `no_backup/impact-tests/`, like the other logs: private, in
 | Screen off, another app in front | The recording's service and its wake lock already keep the app running; without a running service Android gives no values behind. Android does not turn sensors off with the screen (same page), so Colmena must do that itself at the end |
 | Thread | Its own, never the one that writes the video or draws the page |
 | No sensor, or it fails | The switch is hidden, or the log says so. The recording never notices |
-| Battery | **Expected to be small, because the processor is awake for the camera anyway. Not measured.** Test 180 decides. If battery use or heat differs by more than two equal runs do, packets become longer |
+| Battery | **Expected to be small, because the processor is awake for the camera anyway. Not measured yet**, and the settings and the README say so. Test 180 decides, with real drives. If battery use or heat differs by more than two equal runs do, packets become longer |
+| Battery and heat log | Its last column, `impact_test`, is 1 while the switch was on. So two drives can be compared |
 
 ### C3. What the user reads
 
@@ -239,7 +240,7 @@ In the settings, all of it visible, not behind a link:
 > **Impact test**
 > For trying the app out. While you record, Colmena notes when it would have taken a jolt for a hard impact, and how strong the jolt was.
 > **This is only a test. It does not call for help, tells nobody, shows no alarm and protects no video.** It misses impacts, also hard ones, and it notes harmless jolts. In an emergency, call the emergency number yourself. To protect a video, use "Save moment".
-> No location. Stays on this phone. Uses more battery.
+> No location. Stays on this phone. Uses more battery; how much has not been measured yet.
 
 When it is turned on, a question with the same bold sentences: "Turn on" or "Cancel". After that, below the switch: "Listened for 12 hours. It would have reacted 2 times."
 
@@ -333,7 +334,7 @@ Part C:
 | 177 | Impact through the emulator's console, with another app in front and the screen off: one entry with its values. No clip is kept, no notification changes |
 | 178 | A log at each limit; deleting the last video of the trip deletes it; totals stay |
 | 179 | Text of C3 complete at 200 % and with a screen reader, portrait and landscape. The question comes each time it is turned on |
-| 180 | On a phone, behind another app and with the screen off: 40 minutes with and without, twice each, without a charger. Battery, temperature, pictures lost |
+| 180 | **Not measured yet. From real drives, not at a desk:** the battery and heat log on, some drives with the impact test and some without, none with a charger. The column `impact_test` tells them apart. Battery use, temperature, pictures lost |
 | 181 | On a phone: into and out of the holder, doors, speed bumps, normal drives. For each reaction: what was it? |
 
 **No phone we have can use both cameras.** So the gap, the heat and the saving of part A are only known from an emulator until somebody tries it on such a phone. The notes of the release say so.

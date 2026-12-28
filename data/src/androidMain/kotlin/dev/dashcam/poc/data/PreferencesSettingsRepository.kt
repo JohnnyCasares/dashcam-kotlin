@@ -96,6 +96,11 @@ class PreferencesSettingsRepository(private val preferences: SharedPreferences) 
         _settings.value = _settings.value.copy(logPhone = logPhone)
     }
 
+    override suspend fun setTestsImpacts(testsImpacts: Boolean) {
+        preferences.edit().putBoolean(IMPACT_TEST, testsImpacts).apply()
+        _settings.value = _settings.value.copy(testsImpacts = testsImpacts)
+    }
+
     private fun read(): AppSettings {
         val defaults = AppSettings()
         val storedKey = preferences.getString(VIDEO_QUALITY, null)
@@ -123,6 +128,7 @@ class PreferencesSettingsRepository(private val preferences: SharedPreferences) 
             recordSound = preferences.getBoolean(RECORD_SOUND, defaults.recordSound),
             logTrips = preferences.getBoolean(LOG_TRIPS, defaults.logTrips),
             logPhone = preferences.getBoolean(LOG_PHONE, defaults.logPhone),
+            testsImpacts = preferences.getBoolean(IMPACT_TEST, defaults.testsImpacts),
         )
     }
 
@@ -146,6 +152,7 @@ class PreferencesSettingsRepository(private val preferences: SharedPreferences) 
         const val RECORD_SOUND = "record_sound"
         const val LOG_TRIPS = "log_trips"
         const val LOG_PHONE = "log_phone"
+        const val IMPACT_TEST = "impact_test"
         const val CAMERA_MODE = "camera_mode"
         const val DUAL_LAYOUT = "dual_layout"
         const val CLIP_LENGTH = "clip_length"
