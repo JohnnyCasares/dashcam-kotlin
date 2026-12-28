@@ -2,6 +2,22 @@ package dev.dashcam.poc.domain
 
 import kotlin.math.sqrt
 
+/** What [ImpactDetector] goes by: how strong the last 150 ms were. */
+data class ImpactFigures(
+    /** The highest acceleration in g, with gravity. */
+    val highest: Float,
+    /** In km/h, over all axes. */
+    val changeOfSpeed: Float,
+    /** For how long the force was strong. */
+    val strongMs: Int,
+) {
+    fun orHigher(other: ImpactFigures) = ImpactFigures(
+        maxOf(highest, other.highest),
+        maxOf(changeOfSpeed, other.changeOfSpeed),
+        maxOf(strongMs, other.strongMs),
+    )
+}
+
 /**
  * Tells from the acceleration of the phone whether the car was hit. Why the limits are what they are, and what is
  * missed or taken for an impact by mistake, is in docs/PLAN-V11.md, section 4.
@@ -28,6 +44,10 @@ class ImpactDetector {
 
     private var lastImpactNs: Long? = null
 
+    /** As of the last value. Null if there was no jolt that is worth calculating, or if gravity is not known yet. */
+    var figures: ImpactFigures? = null
+        private set
+
     /**
      * Takes the acceleration in g on the three axes of the phone, with gravity. Returns true for the value with which
      * an impact is certain, and then not again for a second.
@@ -47,11 +67,13 @@ class ImpactDetector {
         }
         store(timeNs, x, y, z)
 
-        val isImpact = isWithin(WINDOW_NS, lastJoltNs, timeNs) &&
+        val push = if (isWithin(WINDOW_NS, lastJoltNs, timeNs)) pushBefore(timeNs) else null
+        figures = push?.figures
+        val isImpact = push != null &&
+            push.isImpact &&
             !isWithin(PAUSE_NS, lastImpactNs, timeNs) &&
             !isWithin(FALL_COUNTS_NS, lastFallNs, timeNs) &&
-            !hasStood(timeNs) &&
-            wasHit(timeNs)
+            !hasStood(timeNs)
         if (isImpact) lastImpactNs = timeNs
         return isImpact
     }
@@ -81,9 +103,17 @@ class ImpactDetector {
         if (timeNs - since >= MIN_FALL_NS) lastFallNs = timeNs
     }
 
-    /** Whether the speed has changed enough in the time before [nowNs], and by a force that was strong for long enough. */
-    private fun wasHit(nowNs: Long): Boolean {
-        val gravity = gravity ?: return false
+    /** [change] is that of the speed, as acceleration in g times nanoseconds. */
+    private class Push(private val highest: Float, private val change: Double, private val strongNs: Long) {
+        /** Whether the speed has changed enough, and by a force that was strong for long enough. */
+        val isImpact get() = strongNs >= MIN_STRONG_NS && change >= MIN_CHANGE_G_NS
+        val figures get() = ImpactFigures(highest, (change / G_NS_PER_KMH).toFloat(), (strongNs / MS).toInt())
+    }
+
+    /** What happened in the time before [nowNs]. */
+    private fun pushBefore(nowNs: Long): Push? {
+        val gravity = gravity ?: return null
+        var highest = length(xs[newest], ys[newest], zs[newest])
         var x = 0.0
         var y = 0.0
         var z = 0.0
@@ -91,6 +121,7 @@ class ImpactDetector {
         forEachStep(nowNs - WINDOW_NS) { older, newer, stepNs ->
             // Every value stands for half of the time to each of its neighbours.
             val halfNs = stepNs / 2
+            highest = maxOf(highest, length(xs[older], ys[older], zs[older]))
             for (i in intArrayOf(older, newer)) {
                 val dx = xs[i] - gravity[0]
                 val dy = ys[i] - gravity[1]
@@ -102,7 +133,7 @@ class ImpactDetector {
                 if (isStrong) strongNs += halfNs
             }
         }
-        return strongNs >= MIN_STRONG_NS && sqrt(x * x + y * y + z * z) >= MIN_CHANGE_G_NS
+        return Push(highest, sqrt(x * x + y * y + z * z), strongNs)
     }
 
     /** The median is not moved by single jolts. Null if there are too few values to tell. */
@@ -156,7 +187,8 @@ class ImpactDetector {
 
         const val WINDOW_NS = 150 * MS
 
-        /** 8 km/h, as acceleration in g times nanoseconds. */
+        /** 1 km/h, as acceleration in g times nanoseconds. */
+        const val G_NS_PER_KMH = 1 / 3.6 / 9.80665 * SECOND
         const val MIN_CHANGE_G_NS = 8 / 3.6 / 9.80665 * SECOND
         const val MIN_STRONG_NS = 40 * MS
 

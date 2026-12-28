@@ -4,6 +4,8 @@ import kotlin.math.sqrt
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -302,5 +304,42 @@ class ImpactDetectorTest {
 
     private companion object {
         val RANGES = listOf(4.0, 8.0, 16.0)
+    }
+
+    // The figures
+
+    @Test
+    fun itTellsHowStrongAnImpactWas() {
+        val detector = ImpactDetector()
+        val values = PhoneMotion(roughness = 0.0).hit(forward, 20.0, 100).measured(Turn(Vector.Up, 30.0), 16.0)
+        val figures = values.mapNotNull {
+            detector.addAcceleration(it.timeNs, it.x, it.y, it.z)
+            detector.figures
+        }.reduce(ImpactFigures::orHigher)
+        assertEquals(20.0, figures.changeOfSpeed.toDouble(), 0.2)
+        // 11.3 g ahead and gravity across it, a little less by the mean of ten milliseconds.
+        assertEquals(11.3, figures.highest.toDouble(), 0.3)
+        assertTrue(figures.strongMs in 60..80, "${figures.strongMs} ms")
+        assertNull(detector.figures, "More than a second later")
+    }
+
+    @Test
+    fun aHitThatIsTooWeakHasFiguresToo() {
+        val detector = ImpactDetector()
+        val values = PhoneMotion().hit(forward, 6.0, 100).measured(Turn(Vector.Up, 0.0), 16.0)
+        val figures = values.mapNotNull {
+            assertFalse(detector.addAcceleration(it.timeNs, it.x, it.y, it.z))
+            detector.figures
+        }.reduce(ImpactFigures::orHigher)
+        assertEquals(6.0, figures.changeOfSpeed.toDouble(), 0.6)
+    }
+
+    @Test
+    fun withoutAJoltThereAreNoFigures() {
+        val detector = ImpactDetector()
+        for (it in PhoneMotion().measured(Turn(Vector.Up, 0.0), 16.0)) {
+            detector.addAcceleration(it.timeNs, it.x, it.y, it.z)
+            assertNull(detector.figures)
+        }
     }
 }
