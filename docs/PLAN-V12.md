@@ -24,7 +24,7 @@ Extends the earlier plans; what is not mentioned stays. Three parts that do not 
 
 **Chosen: a.**
 
-**Length of the gap: 0.9 to 1.3 seconds on an emulator** (Android 13, two cameras, 12 changes, from the last picture before to the first one after, by the phone's clock):
+**Length of the gap: 0.9 to 1.6 seconds on an emulator** (two cameras, 14 changes, Android 13 if not said otherwise, from the last picture before to the first one after, by the phone's clock):
 
 | | Changes | Gap in seconds |
 |---|---|---|
@@ -35,6 +35,8 @@ Extends the earlier plans; what is not mentioned stays. Three parts that do not 
 | Screen off, 30 pictures | 2 | 1.08, 1.09 |
 | Screen off, 15 pictures | 1 | 1.17 |
 | Another app in front, activity destroyed | 1 | 1.18 |
+| Android 17: another app in front | 1 | 1.57 |
+| Android 17: screen off | 1 | 1.16 |
 
 The middle is 1.2. The estimate was 2 to 4, and a real phone that is very hot can be slower; nobody has measured one. If the rear camera fails at first, each failure adds up to 5 seconds and a pause of 1 second; with the rear camera made to fail always, both cameras recorded again after 9 seconds. The message gives the number that was measured in that recording. The limits below stay as they are: a real phone needs the room.
 
