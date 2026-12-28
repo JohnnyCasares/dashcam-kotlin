@@ -113,6 +113,7 @@ class ImpactTest(
             is ImpactNote.Reaction -> {
                 trip.counts = trip.counts.copy(reactions = trip.counts.reactions + 1)
                 totals.add(listenedMs = 0, reactions = 1)
+                if (trip.counts.reactions > MAX_REACTIONS) return null
                 val values = if (hasRoomForValues(trip)) ImpactLogCsv.values(note.values, note.timeNs) else ""
                 ImpactLogCsv.row(ImpactLogRow(timeMs, ImpactLogEvent.Reaction, trip.counts, note.figures)) + values
             }
@@ -157,6 +158,7 @@ class ImpactTest(
         const val MAX_BYTES = 20_000_000L
 
         private const val REPORT_MS = 10 * 60_000L
+        private const val MAX_REACTIONS = 1_000
         private const val MAX_WITH_VALUES = 50
         private const val MAX_NEARLY = 300
         private const val NEARLY_INTERVAL_NS = 30_000_000_000L

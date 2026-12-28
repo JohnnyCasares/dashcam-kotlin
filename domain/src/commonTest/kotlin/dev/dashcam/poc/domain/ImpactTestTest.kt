@@ -205,6 +205,17 @@ class ImpactTestTest {
     }
 
     @Test
+    fun onlyAThousandReactionsHaveALine() = impactTest {
+        record()
+        for (i in 0 until 1_003) feel(values(i * 4_000 until (i + 1) * 4_000, impact(i * 4_000 + 3_000)))
+        stop()
+        assertEquals(1_000, rows(ImpactLogEvent.Reaction).size)
+        assertEquals(1_003, rows().last().counts.reactions)
+        assertEquals(1_003, totals.totals.value.reactions)
+        assertTrue("the first 1000 in a recording have a line" in store.logs.getValue(TRIP))
+    }
+
+    @Test
     fun allLogsTogetherHaveALimit() = impactTest {
         store.otherBytes = ImpactTest.MAX_BYTES
         record()

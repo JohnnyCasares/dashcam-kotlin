@@ -16,7 +16,7 @@ object ImpactLogCsv {
             "Phone: ${phone.model}, ${phone.system}",
             "Sensor: ${sensor.name}, up to ${decimal(sensor.range.toDouble(), 1)} g on each axis, " +
                 "asked for $ACCELERATIONS_PER_SECOND values per second",
-            "reaction: Colmena would have taken this for a hard impact. nearly: at least half of the change of speed; " +
+            "reaction: Colmena would have taken this for a hard impact; the first 1000 in a recording have a line. nearly: at least half of the change of speed; " +
                 "there is a line for at most one in 30 seconds and 300 in a recording.",
             "highest_g is the acceleration with gravity. change_km_h and strong_ms are about 150 ms.",
             "listened_ms, values, longest_gap_ms, reactions and nearly count from the start of the recording.",

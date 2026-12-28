@@ -216,7 +216,7 @@ One file per trip in `no_backup/impact-tests/`, like the other logs: private, in
 
 **Never written:** position, speed of the car, street, sound, picture. Whether the car had been standing for 5 minutes may be added as yes, no or unknown, if the trip log is on (step 11, optional). The rule then notes it, but does not leave anything out.
 
-**Limits:** values for at most 50 reactions per trip (1.3 MB), after that only the line. At most 20 MB for all trips; then no more values are written, and Settings says so. Below the free space at which a recording would end, nothing is written.
+**Limits:** values for at most 50 reactions per trip (1.3 MB), after that only the line, and after 1,000 reactions only the count. At most 20 MB for all trips; then no more values are written, and Settings says so. Below the free space at which a recording would end, nothing is written.
 
 **Totals outlive the logs**, because old videos are deleted and take their logs with them, but the aim of plan v11 needs 60 hours: hours listened and number of reactions, two numbers in the settings, with "Start counting again".
 
@@ -244,7 +244,7 @@ In the settings, all of it visible, not behind a link:
 
 When it is turned on, a question with the same bold sentences: "Turn on" or "Cancel". After that, below the switch: "Listened for 12 hours. It would have reacted 2 times."
 
-On the trip page, a card "Impact test": number of reactions with their times, "Share" and "Delete". Under it: "Only a test. It called no help, and this test protected no video." (Another tap on "Save moment" may well have.) Before sharing: "The file shows your phone model, when you recorded and how the phone was shaken. No location, picture or sound."
+On the trip page, a card "Impact test": number of reactions with their times, "Share" and "Delete". Under it: "Only a test. It called no help, and this test protected no video." (Another tap on "Save moment" may well have.) Before sharing: "The file shows your phone model, the maker and the name of its sensor, the versions of Android and Colmena, when you recorded, how long the test listened and how the phone was shaken. No location, picture or sound."
 
 Never used: "crash detection", "detects crashes", "safety", "protects you".
 

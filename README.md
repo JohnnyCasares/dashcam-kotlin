@@ -128,7 +128,7 @@ also hard ones, and it notes harmless jolts. In an emergency, call the emergency
   the log as a CSV file, which also names your phone model, or delete it.
 - **In Settings** you see for how many hours it has listened and how often it would have reacted, over all recordings.
 - **Limits:** the course of the acceleration is stored for 50 reactions in a recording, and until all these logs together
-  have 20 MB. The log goes with the last video of its trip.
+  have 20 MB. After 1,000 reactions in a recording they are only counted. The log goes with the last video of its trip.
 - **It uses more battery. How much is not measured yet.** That needs real drives, with "Log battery and heat" turned on too:
   that log says whether the test was on.
 - An impact that cuts the power or ends the app within 3 seconds is not in the log.

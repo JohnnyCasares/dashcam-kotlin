@@ -202,7 +202,8 @@ object Strings {
     const val SHARE_IMPACT_LOG = "Share impact test"
     const val SHARE_IMPACT_LOG_TITLE = "Share this impact test?"
     const val SHARE_IMPACT_LOG_DETAILS =
-        "The file shows your phone model, when you recorded and how the phone was shaken. No location, picture or sound."
+        "The file shows your phone model, the maker and the name of its sensor, the versions of Android and Colmena, " +
+            "when you recorded, how long the test listened and how the phone was shaken. No location, picture or sound."
     const val DELETE_IMPACT_LOG = "Delete impact test"
     const val DELETE_IMPACT_LOG_TITLE = "Delete this impact test?"
     const val CLIP_LENGTH = "Clip length"
