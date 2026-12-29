@@ -30,11 +30,11 @@ class ImpactLogsTest {
     private val store = FakeImpactLogStore().apply { for (trip in 1L..2L) logs[trip] = "log $trip\n" }
     private val totals = FakeImpactTotals().apply { add(1_000, 1) }
     private val sharing = Sharing()
+    private val session = MutableStateFlow(SessionState())
     private val problems = mutableListOf<Throwable>()
 
     private fun logsTest(source: AccelerationSource = FakeAccelerationSource(), block: suspend TestScope.(ImpactLogs) -> Unit) =
         runTest {
-            val session = MutableStateFlow(SessionState())
             val logs = ImpactLogs(store, totals, sharing, source, repository, session, backgroundScope, problems::add)
             runCurrent()
             block(logs)
@@ -51,6 +51,20 @@ class ImpactLogsTest {
         logs.clearTotals()
         assertEquals(ImpactTotals(), logs.totals.value)
         assertEquals(setOf(2L), logs.trips.value)
+    }
+
+    @Test
+    fun theLogOfTheRunningTripIsNotFinished() = logsTest { logs ->
+        session.value = SessionState(currentTripId = 2)
+        runCurrent()
+        assertEquals(setOf(1L), logs.finished.trips.value)
+        assertEquals("log 1\n", logs.finished.read(1))
+        assertNull(logs.finished.read(2))
+        session.value = SessionState()
+        runCurrent()
+        assertEquals(setOf(1L, 2L), logs.finished.trips.value)
+        assertEquals("log 2\n", logs.finished.read(2))
+        assertNull(logs.finished.read(9))
     }
 
     @Test

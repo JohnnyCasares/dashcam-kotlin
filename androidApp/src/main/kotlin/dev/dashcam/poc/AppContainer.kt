@@ -190,7 +190,14 @@ class AppContainer(context: Context, limits: RecordingLimits, recorderOverrides:
             Dispatchers.Default,
             ::logImpactTestProblem,
         )
-        extension?.start(repository, session.state, settings.settings, tripLogs.finished)
+        extension?.start(
+            repository,
+            session.state,
+            settings.settings,
+            tripLogs.finished,
+            phoneLogs.finished,
+            impactLogs.finished,
+        )
         scope.launch { logSession() }
         scope.launch { logCooling() }
         scope.launch { tripLogger.state.collect { Log.i(TAG, "tripLog=$it") } }

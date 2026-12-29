@@ -10,7 +10,7 @@ Extends the earlier plans; what is not mentioned stays. **Cool mode** lets a rec
 
 | Situation | Behaviour |
 |---|---|
-| Settings, **Pictures per second** | "30" (default) or "15, keeps the phone cooler. Fast things are recorded less well". Counts from the next recording. Hidden if the camera offers no such rate |
+| Settings, **Pictures per second** | "30" (default) or "15, keeps the phone cooler. Movement looks less smooth". Counts from the next recording. Hidden if the camera offers no such rate |
 | Settings, **Cool mode** | "Automatic" (default) or "Off". Off: the phone's heat is still told, but nothing is changed |
 | The phone gets warm, any app in front | The next step of section 4. No sound, no vibration, no window over the map |
 | The recording notification | One more line, such as "Phone is hot: 15 pictures per second". Changes silently, and only **after** the step has worked. If the recording began with 30: "Phone is hot. The next recording uses 15 pictures per second" |

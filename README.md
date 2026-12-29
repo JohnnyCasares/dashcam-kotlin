@@ -23,8 +23,8 @@ the shared code already compiles for iOS, but there is no iOS app yet.
   much recording time is left with each. A change during a recording applies to the next one.
 - **15 instead of 30 pictures per second**, if the camera can do that, so that the phone stays cooler. On our test phone,
   with the rear camera and the screen off, 15 pictures per second kept the case about 3 °C cooler after 20 minutes than
-  30. Fast things, such as the number plates of other cars, are recorded less well. You choose it in Settings, and it
-  counts from the next recording.
+  30. Movement looks less smooth, and fast things such as the number plates of other cars are in fewer pictures. You
+  choose it in Settings, and it counts from the next recording.
 - **Cool mode**: when a recording begins on a hot phone, Colmena uses 15 pictures per second by itself, if the camera can.
   A recording that began with 30 keeps them until it ends, however hot the phone gets, except when the front camera is
   left out: with both cameras, a phone that stays very hot for two minutes goes on with only the rear one, in the same

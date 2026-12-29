@@ -16,6 +16,9 @@ class PhoneLogs(
     /** The trips that have one; null until known. */
     val trips: StateFlow<Set<Long>?> get() = store.trips
 
+    /** The files as they are. */
+    val finished: FinishedLogs<String> = store.finished(session, scope, store::read)
+
     init {
         scope.launch {
             attempt(onProblem) { sharing.clear() }

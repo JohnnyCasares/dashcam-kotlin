@@ -2,11 +2,12 @@ package dev.dashcam.poc.presentation
 
 import androidx.compose.runtime.Composable
 import dev.dashcam.poc.domain.AppSettings
-import dev.dashcam.poc.domain.FinishedTripLogs
+import dev.dashcam.poc.domain.FinishedLogs
 import dev.dashcam.poc.domain.Recording
 import dev.dashcam.poc.domain.RecordingRepository
 import dev.dashcam.poc.domain.SessionState
 import dev.dashcam.poc.domain.Trip
+import dev.dashcam.poc.domain.TripTrack
 import kotlinx.coroutines.flow.StateFlow
 
 /** Where the pages of an extension can lead. */
@@ -37,12 +38,17 @@ interface AppExtension {
     /** True while its pages want to be opened, after [onLink]. Showing [Pages] ends it. */
     val wantsToOpen: StateFlow<Boolean>
 
-    /** Called once, before anything else. Must return quickly: the app is being opened to record. */
+    /**
+     * Called once, before anything else. Must return quickly: the app is being opened to record. [phoneLogs] are about
+     * battery and heat.
+     */
     fun start(
         repository: RecordingRepository,
         session: StateFlow<SessionState>,
         settings: StateFlow<AppSettings>,
-        tripLogs: FinishedTripLogs,
+        tripLogs: FinishedLogs<TripTrack>,
+        phoneLogs: FinishedLogs<String>,
+        impactLogs: FinishedLogs<String>,
     )
 
     /** The app was opened with [link], for example from a notification of the extension. */

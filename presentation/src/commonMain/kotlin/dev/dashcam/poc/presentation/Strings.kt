@@ -429,7 +429,7 @@ object Strings {
 
     fun pictureRateDescription(rate: PictureRate) = when (rate) {
         PictureRate.Normal -> "Best for fast things"
-        PictureRate.Low -> "Keeps the phone cooler. Fast things are recorded less well"
+        PictureRate.Low -> "Keeps the phone cooler. Movement looks less smooth"
     }
 
     fun coolChoiceName(choice: CoolChoice) = when (choice) {

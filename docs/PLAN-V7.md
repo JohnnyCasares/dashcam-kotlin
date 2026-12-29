@@ -45,7 +45,7 @@ From the official pages on [service types](https://developer.android.com/develop
 | `TripLogStore` | `:domain`, files in `:data` | One log per trip |
 | `TripLogger` | `:domain` | Watches the session and the setting, and stores the points |
 | `TripLogs` | `:domain` | The stored logs for the pages; deletes those whose videos are gone |
-| `FinishedTripLogs` | `:domain` | Read-only access to the logs of ended trips, for what a build adds to the app |
+| `FinishedLogs` | `:domain` | Read-only access to the logs of ended trips, for what a build adds to the app. The logs of battery and heat and of the impact test have it too |
 | `TripLogSharing` | `:domain`, Android part in `:data` | Opens the share sheet |
 | `RecordingService` | `:androidApp` | Adds the type `location` while a log is wanted and permitted |
 

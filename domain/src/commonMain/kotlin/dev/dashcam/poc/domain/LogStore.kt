@@ -1,11 +1,14 @@
 package dev.dashcam.poc.domain
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 
 /** Logs that belong to trips. */
 interface LogStore {
@@ -43,6 +46,26 @@ internal suspend fun LogStore.followVideos(
             }
         }
     }
+}
+
+/** The logs of one kind, of trips that have ended, to read only. */
+interface FinishedLogs<out T : Any> {
+    /** Null while unknown. */
+    val trips: StateFlow<Set<Long>?>
+
+    /** Null if there is none, or if the trip is still being recorded. Throws if it cannot be read. */
+    suspend fun read(tripId: Long): T?
+}
+
+internal fun <T : Any> LogStore.finished(
+    session: StateFlow<SessionState>,
+    scope: CoroutineScope,
+    read: suspend (tripId: Long) -> T?,
+): FinishedLogs<T> = object : FinishedLogs<T> {
+    override val trips = combine(this@finished.trips, session) { logged, state -> logged?.minus(setOfNotNull(state.currentTripId)) }
+        .stateIn(scope, SharingStarted.Eagerly, null)
+
+    override suspend fun read(tripId: Long): T? = if (tripId == session.value.currentTripId) null else read.invoke(tripId)
 }
 
 /** Whatever is thrown would otherwise end the app, and a recording with it. */

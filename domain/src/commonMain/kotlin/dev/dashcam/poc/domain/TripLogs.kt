@@ -1,10 +1,7 @@
 package dev.dashcam.poc.domain
 
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
@@ -15,20 +12,14 @@ class TripLogs(
     private val store: TripLogStore,
     private val sharing: TripLogSharing,
     repository: RecordingRepository,
-    private val session: StateFlow<SessionState>,
+    session: StateFlow<SessionState>,
     scope: CoroutineScope,
     private val onProblem: (Throwable) -> Unit,
 ) {
     /** The trips that have one; null until known. */
     val trips: StateFlow<Set<Long>?> get() = store.trips
 
-    val finished: FinishedTripLogs = object : FinishedTripLogs {
-        override val trips = combine(store.trips, session) { logged, state -> logged?.minus(setOfNotNull(state.currentTripId)) }
-            .stateIn(scope, SharingStarted.Eagerly, null)
-
-        override suspend fun read(tripId: Long): TripTrack? =
-            if (tripId == session.value.currentTripId) null else store.read(tripId)
-    }
+    val finished: FinishedLogs<TripTrack> = store.finished(session, scope, store::read)
 
     init {
         scope.launch {

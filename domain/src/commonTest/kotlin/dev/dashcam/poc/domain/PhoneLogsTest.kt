@@ -8,6 +8,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -62,6 +63,20 @@ class PhoneLogsTest {
         session.value = SessionState(currentTripId = 1)
         list(3)
         assertEquals(setOf(1L), store.logs.keys, "The running trip has no video yet")
+    }
+
+    @Test
+    fun theLogOfTheRunningTripIsNotFinished() = logsTest { logs ->
+        session.value = SessionState(currentTripId = 2)
+        runCurrent()
+        assertEquals(setOf(1L), logs.finished.trips.value)
+        assertEquals("log 1\n", logs.finished.read(1))
+        assertNull(logs.finished.read(2))
+        session.value = SessionState()
+        runCurrent()
+        assertEquals(setOf(1L, 2L), logs.finished.trips.value)
+        assertEquals("log 2\n", logs.finished.read(2))
+        assertNull(logs.finished.read(9))
     }
 
     @Test

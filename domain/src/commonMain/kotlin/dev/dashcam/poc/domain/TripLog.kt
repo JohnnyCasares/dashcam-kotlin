@@ -43,15 +43,6 @@ interface TripLogStore : LogStore {
     suspend fun read(tripId: Long): TripTrack?
 }
 
-/** The logs of trips that have ended, to read only. */
-interface FinishedTripLogs {
-    /** Null while unknown. */
-    val trips: StateFlow<Set<Long>?>
-
-    /** Null if there is none, or if the trip is still being recorded. Throws if it cannot be read. */
-    suspend fun read(tripId: Long): TripTrack?
-}
-
 /** Hands a copy of a log to another app that the user chooses. */
 interface TripLogSharing {
     /** Throws if the copy cannot be made or no app can be asked. */

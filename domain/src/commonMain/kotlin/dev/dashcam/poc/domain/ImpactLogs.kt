@@ -18,6 +18,9 @@ class ImpactLogs(
     /** The trips that have one; null until known. */
     val trips: StateFlow<Set<Long>?> get() = store.trips
 
+    /** The files as they are. */
+    val finished: FinishedLogs<String> = store.finished(session, scope, store::read)
+
     val totals: StateFlow<ImpactTotals> get() = totalsStore.totals
 
     /** False if the phone has no sensor for it. */
