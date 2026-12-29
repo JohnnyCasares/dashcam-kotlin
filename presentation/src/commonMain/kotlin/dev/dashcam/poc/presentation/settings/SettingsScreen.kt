@@ -56,7 +56,7 @@ import dev.dashcam.poc.presentation.formatSize
 fun SettingsScreen(
     viewModel: SettingsViewModel,
     extension: (@Composable () -> Unit)?,
-    tripLogNote: String?,
+    logNote: String?,
     recordingBar: @Composable () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -82,7 +82,7 @@ fun SettingsScreen(
     if (state.tripLog.isExplained) {
         ConfirmDialog(
             title = Strings.LOG_TRIPS_TITLE,
-            text = Strings.logTripsDetails(tripLogNote),
+            text = Strings.logTripsDetails(logNote),
             confirm = Strings.TURN_ON,
             isDestructive = false,
             onConfirm = viewModel::confirmLogTrips,
@@ -122,15 +122,15 @@ fun SettingsScreen(
             }
             camerasSection(state, viewModel)
             soundSection(state.sound, viewModel::setSound)
-            tripLogSection(state.tripLog, tripLogNote, viewModel)
+            tripLogSection(state.tripLog, logNote, viewModel)
             videosSection(state, viewModel)
             item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle(Strings.PHONE_LOG) }
             item(span = { GridItemSpan(maxLineSpan) }) {
                 SwitchCard(title = Strings.LOG_PHONE, isOn = state.logsPhone, onChange = viewModel::setLogPhone) {
-                    Detail(Strings.LOG_PHONE_TEXT)
+                    Detail(Strings.logPhoneText(logNote))
                 }
             }
-            impactTest?.let { impactTestSection(it, viewModel) }
+            impactTest?.let { impactTestSection(it, logNote, viewModel) }
             if (state.notificationsOff) {
                 item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle(Strings.NOTIFICATION_SECTION) }
                 item(span = { GridItemSpan(maxLineSpan) }) {

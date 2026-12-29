@@ -23,7 +23,7 @@ data class ImpactTestUiState(
     val question: ImpactTestQuestion?,
 )
 
-internal fun LazyGridScope.impactTestSection(state: ImpactTestUiState, viewModel: SettingsViewModel) {
+internal fun LazyGridScope.impactTestSection(state: ImpactTestUiState, note: String?, viewModel: SettingsViewModel) {
     item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle(Strings.IMPACT_TEST) }
     item(span = { GridItemSpan(maxLineSpan) }) {
         val hasCounted = state.totals != ImpactTotals()
@@ -42,7 +42,7 @@ internal fun LazyGridScope.impactTestSection(state: ImpactTestUiState, viewModel
                 style = MaterialTheme.typography.bodyMedium,
             )
             Detail(Strings.IMPACT_TEST_LIMITS)
-            Detail(Strings.IMPACT_TEST_COST)
+            Detail(Strings.impactTestCost(note))
             if (hasCounted) Detail(Strings.impactTotals(state.totals))
             if (state.isFull) Warning(Strings.IMPACT_LOGS_FULL)
         }

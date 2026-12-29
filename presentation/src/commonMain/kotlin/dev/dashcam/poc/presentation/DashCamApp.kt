@@ -187,7 +187,7 @@ fun DashCamApp(dependencies: AppDependencies, platformViews: PlatformViews) {
                                 extension = extension?.let {
                                     { it.Section(onOpenExtension) }
                                 },
-                                tripLogNote = extension?.tripLogNote,
+                                logNote = extension?.logNote,
                                 recordingBar = recordingBar,
                                 onBack = { pages.slideTo(MainPage.Record) },
                             )

@@ -128,11 +128,14 @@ object Strings {
     const val DELETE_LOG_DETAILS = "The videos stay. This can't be undone."
     const val PHONE_LOG = "Battery and heat"
     const val LOG_PHONE = "Log battery and heat"
-    const val LOG_PHONE_TEXT =
+    private const val STAYS_HERE = "Stays on this phone."
+
+    /** [note] is what to say instead of that it stays on this phone, if anything. So it is for the other logs. */
+    fun logPhoneText(note: String?) =
         "For trying the app out. While you record, saves about twice a minute how battery, charger, temperature and " +
             "free space are, how bright the screen is, whether screen and sound are on and Colmena is on the screen, " +
-            "how the clips are recorded, and whether the impact test is on. Also your phone model and the recording settings. No location. Stays on " +
-            "this phone."
+            "how the clips are recorded, and whether the impact test is on. Also your phone model and the recording " +
+            "settings. No location. ${note ?: STAYS_HERE}"
     const val BATTERY = "Battery"
     const val BATTERY_USE = "Battery use"
     const val TEMPERATURE = "Battery temperature"
@@ -186,8 +189,8 @@ object Strings {
     val IMPACT_TEST_LIMITS get() =
         "It misses impacts, also hard ones, and it notes harmless jolts. In an emergency, call the emergency number " +
             "yourself. To protect a video, use \"$SAVE_MOMENT\"."
-    const val IMPACT_TEST_COST =
-        "No location. Stays on this phone. Uses more battery; how much has not been measured yet."
+    fun impactTestCost(note: String?) =
+        "No location. ${note ?: STAYS_HERE} Uses more battery; how much has not been measured yet."
     const val IMPACT_LOGS_FULL =
         "The logs of this test have reached 20 MB. New jolts are still noted, but without their course. To make room, " +
             "delete some of these logs on the pages of your trips."
@@ -259,9 +262,8 @@ object Strings {
         TripLogState.Unavailable -> "Trip log: not available"
     }
 
-    /** With what to say instead of that it stays on this phone, if anything. */
     fun logTripsText(note: String?) =
-        "Saves where you drive and how fast while you record. ${note ?: "Stays on this phone."} Uses more battery."
+        "Saves where you drive and how fast while you record. ${note ?: STAYS_HERE} Uses more battery."
 
     fun logTripsDetails(note: String?): String {
         val whereItStays =

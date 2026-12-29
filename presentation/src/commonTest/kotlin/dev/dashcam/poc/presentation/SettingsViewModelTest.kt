@@ -43,6 +43,7 @@ import dev.dashcam.poc.presentation.settings.TripLogSettingUiState
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -696,7 +697,7 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun aBuildCanSaySomethingElseAboutWhereTheTripLogStays() {
+    fun theSentenceAboutWhereTheLogsStayCanBeAnother() {
         assertEquals(
             "Saves where you drive and how fast while you record. Stays on this phone. Uses more battery.",
             Strings.logTripsText(note = null),
@@ -716,5 +717,10 @@ class SettingsViewModelTest {
                 "you to allow the location; choose the precise one to get a route.",
             Strings.logTripsDetails("A note."),
         )
+        for (text in listOf(Strings::logPhoneText, Strings::impactTestCost)) {
+            assertContains(text(null), "No location. Stays on this phone.")
+            assertContains(text("A note."), "No location. A note.")
+            assertFalse("Stays on" in text("A note."))
+        }
     }
 }
